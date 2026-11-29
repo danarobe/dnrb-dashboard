@@ -6306,6 +6306,7 @@ async function cnLoad(force) {
   if (!cnState.data) $('cn-check-list').innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 불러오는 중…</p></div>';
   try {
     cnState.data = await anGet(Object.assign({ action: 'cn_list' }, force ? { nocache: 1 } : {}));
+    cnState.at = Date.now(); madeCnAdopt(cnState.data);   // 주문 점검 화면도 같은 최신 자료로 (2026-11-29)
     const ships = cnState.data.ships || [];
     // 입고 검수의 기본 보기 = '전체'(입고가 2건 이상일 때 — 2026-10-07 사용자 요청). 입고가 하나뿐이면 그 입고.
     { const sid = cnState.shipId; if ((sid === 'sum' && ships.length < 2) || (sid === 'all' && cnPendingShips().length < 2) || (sid !== 'all' && sid !== 'sum' && !ships.some(x => x.id === sid))) cnState.shipId = cnDefaultShip(); }   // 기본 = 검수할 입고(완료 전 차수)
@@ -14295,19 +14296,60 @@ function madeInit() {
   if (!madeState.filesLoaded) madeFilesLoad();
   setTimeout(madeFitWrap, 60);
   autoInit();   // [자동화 실행] 버튼·진행 표시 (2026-11-02)
-  madeCnLoad(false);   // 중국 상품 분류용(2026-10-23) — 제작 상품에서 빼고, 중국 상품 보기·주문 점검 탭 제외에 쓴다
+  if (madeState.cnDirty) { madeState.cnDirty = false; madeStkRender(); if (madeState.tab === 'order' && madeState.rows) madeRender(); }   // 중국 사입/제작 관리에서 자료가 바뀌었으면 들어올 때 표를 새로(2026-11-29)
+  if (!madeState.cn) madeCnLoad(false); else madeCnFresh();   // 중국 상품 분류용(2026-10-23) — 제작 상품에서 빼고, 중국 상품 보기·주문 점검 탭 제외에 쓴다. 이미 읽었어도 1분이 지났으면 다시(2026-11-29)
 }
 // 주문 점검 탭(이지픽 바로주문)은 자체제작만 — 중국 사입/제작 관리에 등록된 상품은 이름에 made가 있어도 뺀다(2026-10-23 사용자 지정)
 function madeOrderRowsSet(all) { madeState.rowsAll = all; const nos = madeCnNos(); madeState.rows = all.filter(r => !nos.has(r.product_no)); }
 function madeCnNos() { const d = madeState.cn, s = new Set(); if (!d) return s; for (const a of Object.values(d.c24 || {})) for (const h of a || []) s.add(h.product_no); return s; }
-async function madeCnLoad(force) {
+/* 중국 사입 자료를 늘 최신으로(2026-11-29 사용자 신고 — 같은 옵션의 입고 예정이 화면마다 달랐음: 주문서 파일을 올리기 전에 열어 둔 화면이 옛 자료를 계속 썼다).
+   예전엔 화면을 연 뒤 처음 한 번만 읽었다. 지금은 ① 중국 사입/제작 관리가 자료를 다시 읽으면 여기도 그 자료로(madeCnAdopt) ② 이 메뉴에 들어올 때·칩을 누를 때·창으로 돌아올 때
+   읽은 지 1분이 넘었으면 조용히 다시 읽고(madeCnFresh), 내용이 바뀌었을 때만 표를 다시 그린다. 분류 칩 옆에 읽은 시각과 [다시 읽기]. */
+const MADE_CN_MAXAGE = 60 * 1000;
+function madeCnSig(d) {   // 입고 예정 계산에 쓰이는 내용만 — 바뀌었는지 비교용
+  return JSON.stringify([(d.order_lines || []).map(l => [l.order_id, l.sname, l.color, l.size, l.qty]), (d.lines || []).map(l => [l.shipment_id, l.sname, l.color, l.size, l.qty_sent]),
+    (d.discards || []).map(x => [x.sname, x.color, x.size, x.qty]), (d.ships || []).map(x => [x.id, x.arrived, x.arrived_at, x.ship_date, x.arrival_date]),
+    (d.orders || []).map(o => [o.id, o.order_date, o.title]), Object.entries(d.prods || {}).map(([k, p]) => [k, p && p.inactive, p && p.cell_map]), d.c24 || {}]);
+}
+function madeCnAdopt(d) {   // 중국 사입/제작 관리가 방금 읽은 자료를 그대로 씀(그 메뉴가 열려 있을 때라 표는 다음에 들어올 때 그려짐)
+  try { if (!d) return; madeState.cn = d; madeState.cnAt = Date.now(); madeState.cnErr = ''; madeState.cnDirty = true; if (madeState.rowsAll) madeOrderRowsSet(madeState.rowsAll); } catch (e) { /* 아직 준비 전이면 다음에 읽음 */ }
+}
+function madeCnAsofHtml() {
+  if (!madeState.cn || !madeState.cnAt) return '';
+  const t = new Date(madeState.cnAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' });
+  return `<span title="주문서·입고·폐기 내용이에요. 이 화면을 볼 때 읽은 지 1분이 넘었으면 자동으로 다시 읽어요.">중국 주문·입고 자료 ${t}에 읽음</span> <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="madeCnLoad(true)">다시 읽기</button>`;
+}
+function madeCnFresh() {   // 읽은 지 1분이 넘었으면 조용히 다시 (실패해도 1분 안에는 다시 시도하지 않음)
+  if (madeState.cnLoading || !madeState.cn) return;
+  if (Date.now() - Math.max(madeState.cnAt || 0, madeState.cnTryAt || 0) > MADE_CN_MAXAGE) madeCnLoad(true, true);
+}
+function madeCnFreshIfOpen() { const s = $('sec-madechk'); if (s && s.offsetParent !== null) madeCnFresh(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) madeCnFreshIfOpen(); });
+window.addEventListener('focus', madeCnFreshIfOpen);
+async function madeCnLoad(force, quiet) {   // quiet = 조용히 다시 읽기(불러오는 중 표시 없음, 바뀐 게 없으면 표를 그대로 둠)
   if (madeState.cnLoading || (madeState.cn && !force)) return;
-  madeState.cnLoading = true; madeState.cnErr = ''; madeStkRender();
-  try { madeState.cn = (!force && cnState.data) ? cnState.data : await anGet(Object.assign({ action: 'cn_list' }, force ? { nocache: 1 } : {})); }
-  catch (e) { madeState.cnErr = e.message || String(e); }
+  quiet = !!quiet && !!madeState.cn;
+  madeState.cnLoading = true; if (!quiet) { madeState.cnErr = ''; madeStkRender(); }
+  const before = quiet ? madeCnSig(madeState.cn) : null;
+  let changed = true;
+  try {
+    const fromCn = !force && cnState.data && Date.now() - (cnState.at || 0) < MADE_CN_MAXAGE;   // 중국 사입/제작 관리가 방금 읽은 자료면 그대로
+    const d = fromCn ? cnState.data : await anGet(Object.assign({ action: 'cn_list' }, force && !quiet ? { nocache: 1 } : {}));
+    if (quiet) changed = madeCnSig(d) !== before;
+    madeState.cn = d; madeState.cnAt = fromCn ? cnState.at : Date.now(); madeState.cnErr = '';
+  }
+  catch (e) { if (quiet) changed = false; else madeState.cnErr = e.message || String(e); }
   finally {
-    madeState.cnLoading = false; madeStkRender();
-    if (madeState.rowsAll) { madeOrderRowsSet(madeState.rowsAll); if (madeState.tab === 'order') madeRender(); }
+    madeState.cnLoading = false; madeState.cnTryAt = Date.now();
+    const paint = () => { const y = window.scrollY; madeStkRender(); if (quiet) window.scrollTo(0, y); if (madeState.rowsAll) { madeOrderRowsSet(madeState.rowsAll); if (madeState.tab === 'order') madeRender(); } };
+    if (!quiet) paint();
+    else if (!changed) { const el = $('made-cn-asof'); if (el) el.innerHTML = madeCnAsofHtml(); }
+    else {
+      const ae = document.activeElement, typing = ae && ae.closest && ae.closest('#made-stk-result') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.type !== 'checkbox';
+      if (typing) { let n = 0; const t = setInterval(() => { if (document.activeElement !== ae || ++n > 600) { clearInterval(t); setTimeout(paint, 200); } }, 500); }   // 적는 중인 칸을 지우지 않게 — 칸에서 나오면 그림
+      else paint();
+      showToast('중국 주문·입고 자료가 바뀌어 숫자를 다시 계산했어요');
+    }
   }
 }
 async function madeFetch() {
@@ -14776,7 +14818,7 @@ function madeStkKindHeader(res) {
   const k = madeState.stkKind, kb = $('made-stk-kind'); if (!kb) return;
   const n1 = res ? res.groups.length : null, n2 = res && res.cn ? res.cn.groups.length : null;
   const b = (key, label, icon, n) => `<button onclick="madeStkKindSet('${key}')" style="border:1.5px solid ${k === key ? 'transparent' : '#c7d2fe'};background:${k === key ? '#4f46e5' : '#fff'};color:${k === key ? '#fff' : '#4338ca'};border-radius:10px;padding:7px 16px;font-size:.84rem;font-weight:800;cursor:pointer;"><i class="${icon}"></i> ${label}${n != null ? ` <span style="opacity:.8;font-weight:700;">${n}</span>` : ''}</button>`;
-  kb.innerHTML = b('made', '제작 상품', 'fa-solid fa-industry', n1) + b('cn', '중국 상품', 'fa-solid fa-ship', n2) + (madeState.cnLoading ? ' <span style="font-size:.74rem;color:#6b7280;align-self:center;"><i class="fa-solid fa-spinner fa-spin"></i> 중국 사입 자료 불러오는 중…</span>' : madeState.cnErr ? ` <span style="font-size:.74rem;color:#b91c1c;align-self:center;">중국 사입 자료를 못 불러왔어요 — ${escHtml(madeState.cnErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="madeCnLoad(true)">다시</button></span>` : '');
+  kb.innerHTML = b('made', '제작 상품', 'fa-solid fa-industry', n1) + b('cn', '중국 상품', 'fa-solid fa-ship', n2) + (madeState.cnLoading ? ' <span style="font-size:.74rem;color:#6b7280;align-self:center;"><i class="fa-solid fa-spinner fa-spin"></i> 중국 사입 자료 불러오는 중…</span>' : madeState.cnErr ? ` <span style="font-size:.74rem;color:#b91c1c;align-self:center;">중국 사입 자료를 못 불러왔어요 — ${escHtml(madeState.cnErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="madeCnLoad(true)">다시</button></span>` : `<span id="made-cn-asof" style="font-size:.74rem;color:#6b7280;align-self:center;">${madeCnAsofHtml()}</span>`);
   $('made-stk-desc').innerHTML = k === 'cn'
     ? `· <b>중국 사입/제작 관리</b>에 등록된 상품이에요(상품명에 made·자체제작이 있어도 여기). 카페24 연결(또는 셀메이트 사입상품명이 품번으로 시작)로 셀메이트 재고 줄과 이어요.<br>
        · <b>중국 입고 예정</b> = <b>미송</b>(주문 − 중국출고 − 폐기) + <b>운송 중</b>(출고됐지만 아직 [입고 완료] 전) + <b>셀메이트 반영 전</b>(올린 셀메이트 파일보다 나중에 [입고 완료]한 차수 — 파일 재고에 아직 없어서). 가용·입고 후·부족·주의는 제작 상품과 같은 기준이에요.<br>
@@ -14788,6 +14830,7 @@ function madeStkKindHeader(res) {
 }
 function madeStkRender() {
   const box = $('made-stk-result'); if (!box) return;
+  madeCnFresh();   // 칩을 누르는 등 표를 그릴 때마다 — 중국 사입 자료가 1분 넘게 지났으면 조용히 다시 읽음(2026-11-29)
   if (madeState.stkKind === 'cn') { madeCnRender(); return; }
   if (!madeState.files.cell) {
     madeStkKindHeader(null); $('made-cn-buyall').style.display = 'none';
