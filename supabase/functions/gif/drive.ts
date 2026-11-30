@@ -114,6 +114,7 @@ export async function listRoots() {
   for (const f of d.files ?? []) {
     if (!ID_RE.test(f.id)) continue;
     const drv = typeof f.driveId === "string" && ID_RE.test(f.driveId) ? f.driveId : "";
+    if (drv && ROOT_IDS.includes(drv)) continue;   // 통째로 지정한 공유 드라이브 안의 같은 이름 폴더는 따로 내놓지 않는다(그 드라이브로 들어가면 있음) — 지정 폴더가 '기존 01_보정완료 + 공유 드라이브' 둘로 보이게
     named.push({ id: f.id, name: String(f.name ?? "").normalize("NFC"), k: await signId("d", f.id), where: drv ? ((await driveName(drv)) || "공유 드라이브") : "" });
   }
   // 같은 이름이 둘 이상이면(2026-11-30 — 기존 '01_보정완료'와 새 공유 드라이브 안의 '01_보정완료') 어디 것인지 붙여 준다

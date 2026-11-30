@@ -538,6 +538,11 @@
       try { last = JSON.parse(localStorage.getItem(LAST)) || []; } catch {}
       const okLast = Array.isArray(last) && last.length && last.every(f => f && typeof f.id === 'string' && typeof f.k === 'string' && typeof f.name === 'string')
         && roots.some(r => r.id === last[0].id);
+      // 지정 폴더 구성이 지난번과 달라졌으면(새 공유 드라이브가 추가됨 등) 이번 한 번은 지정 폴더 목록부터 보여 준다 — 보던 폴더로 바로 들어가면 새로 생긴 곳을 모르고 지나침
+      const sig = roots.map(r => r.id).sort().join(',');
+      let prevSig = null;
+      try { prevSig = localStorage.getItem(LAST + '_roots'); localStorage.setItem(LAST + '_roots', sig); } catch {}
+      if (roots.length > 1 && prevSig !== sig) return showRoots();
       if (okLast) { stack = last.map(f => ({ id: f.id, name: f.name, k: f.k })); return load(); }
       if (roots.length === 1) { stack = [{ id: roots[0].id, name: roots[0].name, k: roots[0].k }]; return load(); }
       showRoots();
