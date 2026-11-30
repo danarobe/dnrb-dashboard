@@ -1696,7 +1696,7 @@
         <div id="cn-check-list"><div class="empty-state"><p>불러오는 중…</p></div></div>
       </div>
       <div id="cn-pane-order" class="cn-pane" style="display:none;">
-        <div class="cn-help"><span class="cn-help-k">주문 = 모든 주문서 합</span><span class="cn-help-k">잔여 = 주문 − 중국출고</span><details><summary>사용법</summary><ul><li>엑셀 열: 품번 A · 그림 B · 색상 C · 사이즈 D · 수량 E (<b>−1</b> = 취소)</li><li>파일이 없으면 <b>일자만 먼저 등록</b> → 파일을 올리면 <b style="color:#dc2626;">업로드 필요</b>가 사라져요</li><li><b>▸ 옵션 보기</b> = 주문서에 담긴 수량</li></ul></details></div>
+        <div class="cn-help"><span class="cn-help-k">주문 = 모든 주문서 합</span><span class="cn-help-k">잔여 = 주문 − 중국출고</span><details><summary>사용법</summary><ul><li>엑셀 열: 품번 A · 그림 B · 색상 C · 사이즈 D · 수량 E (<b>−1</b> = 취소)</li><li>줄 오른쪽 칸에 <b style="color:#b91c1c;">환불</b>이라고 적힌 줄은 그 수량을 주문에서 빼요</li><li>파일이 없으면 <b>일자만 먼저 등록</b> → 파일을 올리면 <b style="color:#dc2626;">업로드 필요</b>가 사라져요</li><li><b>▸ 옵션 보기</b> = 주문서에 담긴 수량</li></ul></details></div>
         <div id="cn-order-body"></div>
       </div>
       <div id="cn-pane-buy" class="cn-pane" style="display:none;">
@@ -6820,11 +6820,16 @@ function cnOrderTabRender() {   // '주문서' 탭 — 주문일 최근 순, 주
           ${canEdit ? `<span style="margin-left:auto;display:flex;gap:6px;"><button class="toggle-btn" style="font-size:.7rem;padding:2px 9px;" title="엑셀을 다시 골라 이 주문서의 수량을 새 파일 내용으로 바꿔요(이름·주문일·메모는 그대로)" onclick="event.preventDefault();cnOrderReplacePick(${o.id})"><i class="fa-solid fa-file-arrow-up"></i> 파일 바꾸기</button><button class="toggle-btn" style="font-size:.7rem;padding:2px 9px;" onclick="event.preventDefault();cnOrderEditOpen(${o.id})"><i class="fa-solid fa-pen"></i> 정보 수정</button><button class="toggle-btn" style="font-size:.7rem;padding:2px 9px;color:#dc2626;" onclick="event.preventDefault();cnOrderDelete(${o.id})">삭제</button></span>` : ''}
         </summary>
         <div class="table-wrap" style="margin-top:8px;max-height:360px;overflow:auto;"><table style="width:100%;font-size:.76rem;"><thead><tr><th style="text-align:left;">품번</th><th style="text-align:left;">색상</th><th style="text-align:left;">사이즈</th><th>주문 수량</th></tr></thead>
-        <tbody>${ols.map(x => `<tr><td style="text-align:left;">${escHtml(x.sname)}</td><td style="text-align:left;">${escHtml(x.color || '')}</td><td style="text-align:left;">${escHtml(x.size || '')}</td><td style="text-align:right;${x.qty < 0 ? 'color:#b91c1c;font-weight:700;' : ''}">${fmt(x.qty)}${x.qty < 0 ? ' <span style="font-size:.66rem;">취소</span>' : ''}</td></tr>`).join('')}</tbody></table></div>
+        <tbody>${ols.map(x => `<tr><td style="text-align:left;">${escHtml(x.sname)}</td><td style="text-align:left;">${escHtml(x.color || '')}</td><td style="text-align:left;">${escHtml(x.size || '')}</td><td style="text-align:right;${x.qty < 0 ? 'color:#b91c1c;font-weight:700;' : ''}">${fmt(x.qty)}${x.qty < 0 ? ' <span style="font-size:.66rem;">취소·환불</span>' : ''}</td></tr>`).join('')}</tbody></table></div>
       </details>`; }).join('')}</div>`;
 }
 /* ── 주문서 엑셀 읽기·올리기·수정 (10-14에 만들었던 것을 그대로 다시 — '직접 정리' 기능만 뺌) ── */
-function cnParseOrderGrid(grid) {
+/* '환불' 표시(2026-11-30 사용자 요청): 검수 중 불량 등으로 취소할 수량은 주문서 줄 오른쪽(매장·위챗 칸을 합친 칸)에 '환불'이라고 적혀 온다.
+   그 줄의 수량(E열)은 양수로 적혀 있어도 주문에서 빼야 하는 수량 → 마이너스로 읽는다(마이너스 수량 = 앞선 주문에서 취소와 같은 길).
+   합친 칸은 왼쪽 위 칸에만 글자가 있으므로 합친 범위의 모든 줄을 환불 줄로 본다. 품번·색상·사이즈·수량 칸의 글자는 보지 않는다. */
+const CN_REFUND_RE = /^(환불|退款)(완료|처리|건)?$/;
+const cnRefundMark = v => CN_REFUND_RE.test(String(v == null ? '' : v).normalize('NFC').replace(/\s+/g, ''));
+function cnParseOrderGrid(grid, opts) {
   const txt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   let hr = -1, col = { name: 0, color: 2, size: 3, qty: 4 };   // 머리글을 못 찾으면 A 품번 · C 색상 · D 사이즈 · E 수량(사용자 지정)
   for (let r = 0; r < Math.min(grid.length, 10); r++) {
@@ -6832,7 +6837,22 @@ function cnParseOrderGrid(grid) {
     const ci = cells.findIndex(c => c === '색상'), qi = cells.findIndex(c => c === '수량');
     if (ci >= 0 && qi >= 0) { hr = r; const find = (names, def) => { const i = cells.findIndex(c => names.includes(c)); return i >= 0 ? i : def; }; col = { name: find(['품번', '상품명', '사입상품명'], 0), color: ci, size: find(['싸이즈', '사이즈', '비고'], ci + 1), qty: qi }; break; }
   }
-  const lines = [], skipped = [], rowNames = [];
+  const lines = [], skipped = [], rowNames = [], loose = [];
+  const keyCols = new Set([col.name, col.color, col.size, col.qty]), refundRows = new Set(), looseRows = new Map();
+  for (let r = hr + 1; r < grid.length; r++) {
+    const row = grid[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      if (keyCols.has(c)) continue;
+      const t = txt(row[c]); if (!t) continue;
+      if (cnRefundMark(t)) refundRows.add(r); else if (/환불|退款/.test(t.normalize('NFC'))) looseRows.set(r, t);
+    }
+  }
+  const r0 = (opts && opts.r0) || 0;
+  for (const m of (opts && opts.merges) || []) {
+    const r1 = m.s.r - r0, r2 = m.e.r - r0;
+    if (r1 <= hr || r2 <= r1 || keyCols.has(m.s.c)) continue;
+    if (cnRefundMark((grid[r1] || [])[m.s.c])) for (let r = r1; r <= r2; r++) refundRows.add(r);
+  }
   let cur = '';
   for (let r = hr + 1; r < grid.length; r++) {
     const row = grid[r] || [];
@@ -6846,9 +6866,31 @@ function cnParseOrderGrid(grid) {
     if (q == null || !Number.isInteger(q)) { skipped.push(`${r + 1}행 (${cur} ${color} ${size}): 수량을 읽지 못함 "${qT}"`); continue; }
     if (!cur) { skipped.push(`${r + 1}행: 품번이 없음`); continue; }
     if (q === 0) continue;
+    if (refundRows.has(r)) { lines.push({ sname: cur, color: color || null, size: size || null, qty: -Math.abs(q), refund: true }); continue; }
+    if (looseRows.has(r)) loose.push(`${r + 1}행 (${cur} ${color} ${size}): "${looseRows.get(r)}"`);
     lines.push({ sname: cur, color: color || null, size: size || null, qty: q });
   }
-  return { lines, skipped, headerFound: hr >= 0, rowNames };
+  return { lines, skipped, headerFound: hr >= 0, rowNames, loose };
+}
+// 올리기·파일 바꾸기 확인 상자에 넣는 '환불' 안내 — 빼는 수량, 그리고 지금까지 주문한 수량보다 많이 빼는 옵션(색 이름이 다르게 적힌 경우 등)
+function cnOrderRefundHtml(p) {
+  const rf = p.lines.filter(l => l.refund), out = [];
+  if (rf.length) {
+    const d = cnState.data || {}, base = new Map(), byName = new Map(), need = new Map();
+    const add = l => { const k = cnLKey(l); base.set(k, (base.get(k) || 0) + l.qty); const n = String(l.sname).trim(); let m = byName.get(n); if (!m) byName.set(n, m = new Map()); m.set(k, [l.color, l.size].filter(Boolean).join(' / ') || '옵션 없음'); };
+    for (const l of d.order_lines || []) if (l.order_id !== p.replace) add(l);
+    for (const l of p.lines) if (!l.refund) add(l);
+    for (const l of rf) { const k = cnLKey(l), e = need.get(k) || { l, q: 0 }; e.q += -l.qty; need.set(k, e); }
+    const bad = [...need].filter(([k, e]) => (base.get(k) || 0) < e.q);
+    out.push(`<div style="border:1.5px solid #fecaca;background:#fef2f2;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:.78rem;color:#7f1d1d;">
+      <div style="font-weight:800;"><i class="fa-solid fa-rotate-left"></i> '환불' 표시 ${fmt(rf.length)}줄 · ${fmt(rf.reduce((t, l) => t - l.qty, 0))}장 — 주문 수량에서 빼요</div>
+      <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 6px;">${rf.map(l => `<span style="background:#fff;border:1px solid #fecaca;border-radius:12px;padding:2px 9px;overflow-wrap:anywhere;">${escHtml(l.sname)} ${escHtml([l.color, l.size].filter(Boolean).join(' / '))} <b>−${fmt(-l.qty)}</b></span>`).join('')}</div>
+      ${bad.length ? `<div style="margin-top:8px;padding-top:7px;border-top:1px dashed #fca5a5;"><b><i class="fa-solid fa-triangle-exclamation"></i> 주문한 수량보다 많이 빼는 옵션 ${fmt(bad.length)}개</b> — 색상·사이즈 이름이 주문서와 다르게 적혔을 수 있어요. 이대로 저장하면 그 이름의 옵션이 마이너스 주문으로 따로 생겨요.
+        ${bad.map(([k, e]) => { const has = base.get(k) || 0, n = String(e.l.sname).trim(), others = [...(byName.get(n) || new Map())].filter(([k2]) => k2 !== k && (base.get(k2) || 0) > 0).map(([k2, label]) => `${label} ${fmt(base.get(k2))}장`); return `<div style="margin-top:4px;">· <b>${escHtml(e.l.sname)} ${escHtml([e.l.color, e.l.size].filter(Boolean).join(' / '))}</b> — 환불 ${fmt(e.q)}장, ${has > 0 ? `지금까지 주문 ${fmt(has)}장` : '주문한 적 없는 옵션'}${others.length ? ` <span style="color:#6b7280;">(이 품번에서 주문한 옵션: ${escHtml(others.slice(0, 8).join(', '))}${others.length > 8 ? ' …' : ''})</span>` : ''}</div>`; }).join('')}</div>` : ''}
+    </div>`);
+  }
+  if ((p.loose || []).length) out.push(`<details style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><summary style="cursor:pointer;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> '환불'이라는 글자가 있지만 환불 표시로 보지 않은 줄 ${p.loose.length}개 — 수량을 그대로 더했어요</summary>${p.loose.slice(0, 30).map(t => `<div>${escHtml(t)}</div>`).join('')}<div style="color:#6b7280;">칸에 '환불' 두 글자만 적혀 있을 때 환불 줄로 읽어요.</div></details>`);
+  return out.join('');
 }
 function cnOrderReplacePick(oid) {   // [파일 바꾸기](2026-11-23) — 엑셀을 골라 그 주문서의 옵션 줄을 새 내용으로
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls';
@@ -6864,14 +6906,14 @@ async function cnOrderPick(input, targetId, replaceId) {   // targetId = 일자�
   try {
     const XLSX = await loadSheetJS(), buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
-    let parts = wb.SheetNames.map((sn, i) => ({ sheet: sn, index: i, ...cnParseOrderGrid(XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' })) }));
+    let parts = wb.SheetNames.map((sn, i) => { const ws = wb.Sheets[sn]; return { sheet: sn, index: i, ...cnParseOrderGrid(XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }), { merges: ws['!merges'] || [], r0: ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s.r : 0 }) }; });
     const withHead = parts.filter(p => p.headerFound && p.lines.length);
     parts = withHead.length ? withHead : parts.slice(0, 1).filter(p => p.lines.length);   // 머리글(색상·수량)이 있는 시트는 모두, 하나도 없으면 첫 시트를 A·C·D·E 순서로
     if (!parts.length) throw new Error('주문 옵션 줄을 찾지 못했어요 — 품번·색상·수량 열이 있는지 확인해 주세요');
     const lines = parts.flatMap(p => p.lines.map(l => ({ ...l, sheet: p.sheet })));
     const thumbs = {};
     for (const p of parts) { try { const t = await cnExtractThumbs(buf, XLSX, p.rowNames, p.index); for (const [k, v] of Object.entries(t)) if (!thumbs[k]) thumbs[k] = v; } catch (e2) { /* 사진은 못 꺼내도 주문서는 올린다 */ } }
-    cnState.pendingOrder = { target: targetId || null, replace: replaceId || null, file_name: file.name.normalize('NFC'), title: file.name.replace(/\.(xlsx|xls)$/i, '').normalize('NFC'), parts, lines, skipped: parts.flatMap(p => p.skipped.map(t => `[${p.sheet}] ${t}`)), headerFound: withHead.length > 0, thumbs };
+    cnState.pendingOrder = { target: targetId || null, replace: replaceId || null, file_name: file.name.normalize('NFC'), title: file.name.replace(/\.(xlsx|xls)$/i, '').normalize('NFC'), parts, lines, skipped: parts.flatMap(p => p.skipped.map(t => `[${p.sheet}] ${t}`)), loose: parts.flatMap(p => (p.loose || []).map(t => `[${p.sheet}] ${t}`)), headerFound: withHead.length > 0, thumbs };
     cnOrderPanelRender();
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) { panel.innerHTML = `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:10px 14px;font-size:.82rem;color:#b91c1c;margin-bottom:12px;">주문서를 읽지 못했어요 — ${escHtml(e.message)}</div>`; }
@@ -6891,9 +6933,10 @@ function cnOrderPanelRender() {
     ${!p.headerFound ? '<div style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> 머리글(색상·수량)을 못 찾아 첫 시트를 A 품번 · C 색상 · D 사이즈 · E 수량 순서로 읽었어요 — 아래 내용이 맞는지 확인해 주세요.</div>' : ''}
     ${dupKeys ? `<div style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> 같은 품번·색상·사이즈가 두 번 이상 나오는 옵션이 ${dupKeys}개 있어요 — 수량을 더해서 비교해요.</div>` : ''}
     ${p.skipped.length ? `<details style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><summary style="cursor:pointer;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> 읽지 못한 줄 ${p.skipped.length}개</summary>${p.skipped.slice(0, 30).map(t => `<div>${escHtml(t)}</div>`).join('')}</details>` : ''}
+    ${cnOrderRefundHtml(p)}
     <details style="font-size:.76rem;margin-bottom:10px;"><summary style="cursor:pointer;color:#4f46e5;font-weight:700;">읽은 내용 미리 보기</summary>
       <div class="table-wrap" style="max-height:260px;overflow:auto;margin-top:6px;"><table style="width:100%;font-size:.76rem;"><thead><tr><th style="text-align:left;">품번</th><th style="text-align:left;">색상</th><th style="text-align:left;">사이즈</th><th>주문 수량</th></tr></thead>
-      <tbody>${p.lines.map(l => `<tr><td style="text-align:left;">${escHtml(l.sname)}</td><td style="text-align:left;">${escHtml(l.color || '')}</td><td style="text-align:left;">${escHtml(l.size || '')}</td><td style="text-align:right;">${fmt(l.qty)}</td></tr>`).join('')}</tbody></table></div></details>
+      <tbody>${p.lines.map(l => `<tr><td style="text-align:left;">${escHtml(l.sname)}</td><td style="text-align:left;">${escHtml(l.color || '')}</td><td style="text-align:left;">${escHtml(l.size || '')}</td><td style="text-align:right;${l.qty < 0 ? 'color:#b91c1c;font-weight:700;' : ''}">${fmt(l.qty)}${l.qty < 0 ? ` <span style="font-size:.66rem;">${l.refund ? '환불' : '취소'}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>
     ${cnOrderTargetHtml(p)}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;">
       ${inp('cn-ord-title', '주문서 이름', p.title, '예: 9월 광저우 주문')}${inp('cn-ord-date', '주문일 (비워도 돼요)', cnOrderTargetDate(p.target), '', 'date')}${inp('cn-ord-note', '메모', '', '')}
@@ -6912,7 +6955,7 @@ function cnOrderReplaceHtml(p) {
   const diff = [];
   for (const k of new Set([...a.keys(), ...b.keys()])) { const x = a.get(k), y = b.get(k), was = x ? x.qty : 0, now = y ? y.qty : 0; if (was !== now) diff.push({ ...(y || x), was, now }); }
   diff.sort((u, v) => String(u.sname).localeCompare(String(v.sname), 'ko', { numeric: true }) || String(u.color).localeCompare(String(v.color), 'ko') || String(u.size).localeCompare(String(v.size), 'ko'));
-  const ch = v => v.was === 0 ? '<span style="color:#047857;font-weight:700;">새로 생김</span>' : v.now === 0 ? '<span style="color:#b91c1c;font-weight:700;">빠짐</span>' : `<b style="color:${v.now > v.was ? '#047857' : '#b91c1c'};">${v.now > v.was ? '+' : '−'}${fmt(Math.abs(v.now - v.was))}</b>`;
+  const ch = v => v.was === 0 ? (v.now < 0 ? '<span style="color:#b91c1c;font-weight:700;">환불·취소로 뺌</span>' : '<span style="color:#047857;font-weight:700;">새로 생김</span>') : v.now === 0 ? '<span style="color:#b91c1c;font-weight:700;">빠짐</span>' : `<b style="color:${v.now > v.was ? '#047857' : '#b91c1c'};">${v.now > v.was ? '+' : '−'}${fmt(Math.abs(v.now - v.was))}</b>`;
   return `<div style="border:1.5px solid #c4b5fd;background:#faf5ff;border-radius:14px;padding:14px 16px;margin-bottom:14px;">
     <div style="font-size:.9rem;font-weight:800;color:#5b21b6;"><i class="fa-solid fa-file-arrow-up"></i> 주문서 파일 바꾸기 — ${escHtml(o.title)}</div>
     <div style="font-size:.78rem;color:#6b7280;margin:4px 0 8px;">${o.order_date ? `주문일 ${escHtml(o.order_date)}` : '주문일 미입력'} · 지금 파일 ${escHtml(o.file_name || '—')} → 새 파일 <b>${escHtml(p.file_name)}</b> · 이름·주문일·메모는 그대로예요</div>
@@ -6923,6 +6966,7 @@ function cnOrderReplaceHtml(p) {
       <div class="table-wrap" style="max-height:300px;overflow:auto;margin-top:6px;"><table style="width:100%;font-size:.76rem;"><thead><tr><th style="text-align:left;">품번</th><th style="text-align:left;">색상</th><th style="text-align:left;">사이즈</th><th>지금</th><th>새 파일</th><th>변화</th></tr></thead>
       <tbody>${diff.map(v => `<tr><td style="text-align:left;">${escHtml(v.sname)}</td><td style="text-align:left;">${escHtml(v.color)}</td><td style="text-align:left;">${escHtml(v.size)}</td><td style="text-align:right;">${fmt(v.was)}</td><td style="text-align:right;">${fmt(v.now)}</td><td style="text-align:right;">${ch(v)}</td></tr>`).join('')}</tbody></table></div></details>`
       : '<div style="font-size:.78rem;color:#047857;margin-bottom:10px;"><i class="fa-solid fa-circle-check"></i> 수량이 달라지는 옵션이 없어요 — 바꿔도 숫자는 그대로예요(파일 이름만 바뀜).</div>'}
+    ${cnOrderRefundHtml(p)}
     <div style="font-size:.74rem;color:#6b7280;margin-bottom:8px;">바꾸면 입고 검수의 주문·잔여, 미송 점검, 수량 흐름이 새 수량으로 다시 계산돼요. 예전 내용은 기록으로 남겨 둬요.</div>
     <div style="display:flex;gap:8px;"><button class="toggle-btn" id="cn-ord-replace" style="background:#7c3aed;color:#fff;border-color:#7c3aed;" onclick="cnOrderReplaceSave()"><i class="fa-solid fa-file-arrow-up"></i> 이 파일로 바꾸기</button>
       <button class="toggle-btn" onclick="cnState.pendingOrder=null;cnOrderPanelRender()">취소</button></div>
