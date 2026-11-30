@@ -98,15 +98,28 @@ export async function listRoots() {
   // 맥에서 올린 폴더 이름은 자모가 풀린 꼴(NFD)로 저장되기도 해서 두 꼴 모두로 찾는다
   const names = [...new Set(ROOT_NAMES.flatMap((n) => [n.normalize("NFC"), n.normalize("NFD")]))];
   const q = `(${names.map((n) => `name = '${n.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`).join(" or ")}) and mimeType = '${FOLDER_MIME}' and trashed = false`;
-  const res = await gget("files", { q, fields: "files(id, name)", pageSize: "50", corpora: "allDrives", supportsAllDrives: "true", includeItemsFromAllDrives: "true" });
+  const res = await gget("files", { q, fields: "files(id, name, driveId)", pageSize: "50", corpora: "allDrives", supportsAllDrives: "true", includeItemsFromAllDrives: "true" });
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw new DriveError("drive_list", 502);
-  const roots = [];
+  // 공유 드라이브 이름(같은 이름의 폴더가 여러 곳에 있을 때 구분해 보여 주려고)
+  const driveNames = new Map<string, string>();
+  const driveName = async (id: string): Promise<string> => {
+    if (driveNames.has(id)) return driveNames.get(id)!;
+    let nm = "";
+    try { const r = await gget(`drives/${id}`, { fields: "name" }); const j = await r.json().catch(() => ({})); if (r.ok && j.name) nm = String(j.name).normalize("NFC"); } catch { /* 이름 없이 */ }
+    driveNames.set(id, nm);
+    return nm;
+  };
+  const named: { id: string; name: string; k: string; where: string }[] = [];
   for (const f of d.files ?? []) {
     if (!ID_RE.test(f.id)) continue;
-    roots.push({ id: f.id, name: String(f.name ?? "").normalize("NFC"), k: await signId("d", f.id) });
+    const drv = typeof f.driveId === "string" && ID_RE.test(f.driveId) ? f.driveId : "";
+    named.push({ id: f.id, name: String(f.name ?? "").normalize("NFC"), k: await signId("d", f.id), where: drv ? ((await driveName(drv)) || "공유 드라이브") : "" });
   }
-  roots.sort(byName);
+  // 같은 이름이 둘 이상이면(2026-11-30 — 기존 '01_보정완료'와 새 공유 드라이브 안의 '01_보정완료') 어디 것인지 붙여 준다
+  const cnt = new Map<string, number>();
+  for (const r of named) cnt.set(r.name, (cnt.get(r.name) ?? 0) + 1);
+  const roots = named.map((r) => ({ id: r.id, name: (cnt.get(r.name) ?? 0) > 1 ? `${r.name} (${r.where || "기존 드라이브"})` : r.name, k: r.k })).sort(byName);
   // 번호로 지정한 폴더·공유 드라이브 — 이름 순 목록 뒤에 붙인다
   let missing = 0;
   for (const id of ROOT_IDS) {
@@ -114,13 +127,9 @@ export async function listRoots() {
     const r1 = await gget(`files/${id}`, { fields: "id, name, mimeType, driveId", supportsAllDrives: "true" });
     const f = await r1.json().catch(() => ({}));
     if (!r1.ok || f.mimeType !== FOLDER_MIME) { missing++; continue; }
-    let name = String(f.name ?? "");
-    if (f.driveId === id) {   // 공유 드라이브의 맨 위 폴더 → 드라이브 이름으로 보여 준다
-      const r2 = await gget(`drives/${id}`, { fields: "name" });
-      const dj = await r2.json().catch(() => ({}));
-      if (r2.ok && dj.name) name = String(dj.name);
-    }
-    roots.push({ id, name: name.normalize("NFC") || "공유 드라이브", k: await signId("d", id) });
+    let name = String(f.name ?? "").normalize("NFC");
+    if (f.driveId === id) name = (await driveName(id)) || name;   // 공유 드라이브의 맨 위 폴더 → 드라이브 이름으로 보여 준다
+    roots.push({ id, name: name || "공유 드라이브", k: await signId("d", id) });
   }
   return { roots, missing };
 }
