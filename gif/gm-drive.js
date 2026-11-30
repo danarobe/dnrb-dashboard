@@ -123,7 +123,7 @@
     const bigCache = new Map();        // 사진 id → 큰 미리보기 주소를 주는 약속
     const got = new Map();             // 받아 둔 원본 (다시 시도할 때 또 받지 않게)
     let stack = [];                    // 지금 위치: [{id, name, k}, …] (맨 앞 = 지정 폴더)
-    let roots = [];
+    let roots = [], pendingN = 0, pendingMail = null;   // pending = 지정했지만 아직 서비스 계정에 공유되지 않은 폴더·공유 드라이브(서버 missing)
     let items = [];                    // 지금 화면에 보이는 사진: [{im, fid, chain, path, ord}]
     let picked = new Map();            // 고른 사진: id → {im, fid, chain, path, ord, seq} — 폴더를 옮겨도 남는다
     let pickSeq = 0;
@@ -233,7 +233,7 @@
         crumbs.append(b);
       };
       const inFolder = view === 'folder';
-      if (roots.length > 1) add('지정 폴더', () => showRoots(), inFolder && !stack.length);
+      if (roots.length > 1 || pendingN) add('지정 폴더', () => showRoots(), inFolder && !stack.length);
       stack.forEach((f, i) => add(f.name, () => { stack = stack.slice(0, i + 1); load(); }, inFolder && i === stack.length - 1));
       if (!inFolder) add('선택한 사진', null, true);
     }
@@ -248,7 +248,20 @@
       const wrap = el('div', 'gdv-folders');
       roots.forEach(f => wrap.append(folderBtn(f)));
       body.append(wrap);
+      if (pendingN) {   // 아직 연결 안 된 공유 드라이브 안내(2026-11-30)
+        const note = el('div', 'gdv-msg');
+        note.style.cssText = 'text-align:left;padding:14px 4px 4px;font-size:12.5px;line-height:1.7;';
+        note.innerHTML = `<b>아직 연결되지 않은 공유 드라이브가 ${pendingN}개 있어요.</b><br>구글 드라이브에서 그 공유 드라이브의 <b>멤버 관리</b>에 아래 주소를 <b>뷰어</b>로 추가하면 여기에 나타나요.<br>`;
+        if (pendingMail) note.append(mailBox(pendingMail));
+        body.append(note);
+      }
       syncFoot();
+    }
+    function mailBox(mail) {
+      const box2 = el('span', 'gdv-mail'); box2.append(el('span', null, mail));
+      const cp = btn(null, '복사');
+      cp.onclick = async () => { try { await navigator.clipboard.writeText(mail); cp.textContent = '복사됨'; setTimeout(() => { cp.textContent = '복사'; }, 1500); } catch {} };
+      box2.append(cp); return box2;
     }
     function folderBtn(f) {
       const b = btn('gdv-folder'); b.title = f.name;
@@ -513,16 +526,11 @@
       let d;
       try { d = await api('/api/drive/list'); } catch (e) { if (mySeq === seq && !closed) fail(e); return; }
       if (mySeq !== seq || closed) return;
-      roots = d.roots || [];
+      roots = d.roots || []; pendingN = Number(d.missing) || 0; pendingMail = d.shareEmail || null;
       if (!roots.length) {
         const name = esc((d.rootNames || []).map(n => `"${n}"`).join(', '));
         const m = message(`<b>${name} 폴더가 아직 연결되지 않았어요.</b><br>구글 드라이브에서 이 폴더를 아래 주소에 <b>뷰어</b>로 공유하면 여기에 나타나요.<br>`);
-        if (d.shareEmail) {
-          const box2 = el('span', 'gdv-mail'); box2.append(el('span', null, d.shareEmail));
-          const cp = btn(null, '복사');
-          cp.onclick = async () => { try { await navigator.clipboard.writeText(d.shareEmail); cp.textContent = '복사됨'; setTimeout(() => { cp.textContent = '복사'; }, 1500); } catch {} };
-          box2.append(cp); m.append(box2);
-        }
+        if (d.shareEmail) m.append(mailBox(d.shareEmail));
         return;
       }
       // 지난번에 보던 폴더가 지금도 지정 폴더 아래면 거기서 시작한다

@@ -374,8 +374,9 @@ async function drive(sub: string, q: URLSearchParams) {
     if (sub === "list") {
       const folder = q.get("folder");
       if (!folder) {
-        const roots = await listRoots();
-        return json({ roots, rootNames: ROOT_NAMES, shareEmail: roots.length ? null : driveShareEmail() });
+        const { roots, missing } = await listRoots();
+        // missing = 번호로 지정했는데 서비스 계정에 안 보이는 폴더·공유 드라이브 수 → 화면이 공유할 주소를 안내
+        return json({ roots, rootNames: ROOT_NAMES, missing, shareEmail: roots.length && !missing ? null : driveShareEmail() });
       }
       return json(await listFolder(await checkId("d", folder, q.get("k"))));
     }

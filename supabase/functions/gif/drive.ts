@@ -6,6 +6,9 @@
 
 /** 지정 폴더 이름 (사용자 지정 2026-11-26 — 우선 '01_보정완료'). 늘리려면 여기에 이름을 추가. */
 export const ROOT_NAMES = ["01_보정완료"];
+/** 번호로 지정한 폴더(2026-11-30 사용자 요청 — 새 공유 드라이브). 이름이 아니라 드라이브 주소의 번호로 지정한다(공유 드라이브의 맨 위는 이름으로 찾아지지 않음).
+ *  서비스 계정이 그 드라이브의 멤버(뷰어)가 아니면 안 보이고, 응답의 missing 수로 알린다. 늘리려면 여기에 번호를 추가. */
+export const ROOT_IDS = ["0AESF8qRjk9PZUk9PVA"];
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const IMG_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/avif"]);
@@ -103,7 +106,23 @@ export async function listRoots() {
     if (!ID_RE.test(f.id)) continue;
     roots.push({ id: f.id, name: String(f.name ?? "").normalize("NFC"), k: await signId("d", f.id) });
   }
-  return roots.sort(byName);
+  roots.sort(byName);
+  // 번호로 지정한 폴더·공유 드라이브 — 이름 순 목록 뒤에 붙인다
+  let missing = 0;
+  for (const id of ROOT_IDS) {
+    if (!ID_RE.test(id) || roots.some((r) => r.id === id)) continue;
+    const r1 = await gget(`files/${id}`, { fields: "id, name, mimeType, driveId", supportsAllDrives: "true" });
+    const f = await r1.json().catch(() => ({}));
+    if (!r1.ok || f.mimeType !== FOLDER_MIME) { missing++; continue; }
+    let name = String(f.name ?? "");
+    if (f.driveId === id) {   // 공유 드라이브의 맨 위 폴더 → 드라이브 이름으로 보여 준다
+      const r2 = await gget(`drives/${id}`, { fields: "name" });
+      const dj = await r2.json().catch(() => ({}));
+      if (r2.ok && dj.name) name = String(dj.name);
+    }
+    roots.push({ id, name: name.normalize("NFC") || "공유 드라이브", k: await signId("d", id) });
+  }
+  return { roots, missing };
 }
 
 /** 폴더 바로 아래의 폴더와 사진 */
