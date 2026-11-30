@@ -39,6 +39,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   rscan_actions: ["admin"],                   // 수거 완료 처리 기록 (2026-09-28) — 관리자 읽기 전용(아래 규칙), 쓰기는 cafe24-analytics만
   agent_users: ["admin", "staff", "cs"],      // AI 에이전트 접근 허용 목록 (2026-09-28) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙)
   alba_leave_approvers: ["admin"],            // 알바 휴가 승인 담당 목록 (2026-11-13) — 관리자만 읽기·쓰기(직원은 서버 wm-me가 판단)
+  npm_users: ["admin", "staff", "cs"],        // 상품 관리 메뉴 보기 허용 목록 (2026-11-30) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 메뉴 표시만 정함(권한은 상품 관리 시스템의 역할)
   hire_users: ["admin", "staff", "cs"],       // 알바 채용·면접비 접근 허용 목록 (2026-10-14) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 서버 wm-hire가 같은 표로 강제
   cxl_users: ["admin", "staff", "cs"],        // 취소·반품 접수 접근 허용 목록 (2026-10-08) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙)
   stable_apply_log: ["admin"],                // 안정재고 → 셀메이트 반영 기록 (2026-09-28) — 관리자 읽기·추가만(수정·삭제 불가, 처리자는 서버가 기입)
@@ -101,7 +102,7 @@ Deno.serve(async (req) => {
       const raw = rr.ok ? String(((await rr.json()) as Record<string, unknown>[])[0]?.role ?? "") : "";
       if (raw !== "logistics") return json({ error: "접근 권한이 없습니다" }, 403);
     }
-    if ((table === "agent_users" || table === "cxl_users" || table === "hire_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
+    if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
       const own = new URLSearchParams(p.split("?")[1] ?? "").get("user_id") === `eq.${me.id}`;
       if (m !== "GET" || !own) return json({ error: "접근 권한이 없습니다" }, 403);
     }

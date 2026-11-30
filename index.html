@@ -3169,6 +3169,7 @@
         <div id="users-agents" style="display:none;margin-bottom:16px;"></div>
         <div id="users-cxl" style="display:none;margin-bottom:16px;"></div>
         <div id="users-hire" style="display:none;margin-bottom:16px;"></div>
+        <div id="users-npm" style="display:none;margin-bottom:16px;"></div>
         <div id="users-alvl" style="display:none;margin-bottom:16px;"></div>
         <div id="users-seal" style="display:none;margin-bottom:16px;"></div>
       </div>
@@ -3823,6 +3824,49 @@ async function hireUserToggle(uid) {
     hireUsersPanel();
   } catch (e) { showToast('저장 실패: ' + e.message); }
 }
+/* 상품 관리 메뉴 보기 허용 (2026-11-30 사용자 요청) — 관리자·MD/컨텐츠·물류팀은 항상, 그 밖(CS팀)은 npm_users 목록에 있을 때만 '상품 관리' 메뉴가 보인다.
+   여기는 메뉴 표시만 정한다. 상품 관리 시스템에서 할 수 있는 일은 그 시스템의 사용자 관리(역할)가 정하고, CS팀 계정은 그 시스템에 계정이 미리 있어야 넘어가진다. */
+const npmAccessState = { me: false, rows: null, users: null };
+const npmAllowed = () => !!SESSION && (isAdmin() || isStaff() || SESSION.role === 'logistics' || npmAccessState.me);
+async function npmAccessLoad() {
+  npmAccessState.me = false;
+  if (!SESSION) return;
+  if (!isAdmin() && !isStaff() && SESSION.role !== 'logistics') {
+    try {
+      const rows = await dbProxy(`npm_users?user_id=eq.${encodeURIComponent(SESSION.id)}&select=user_id`);
+      npmAccessState.me = !!(rows && rows.length);
+    } catch { /* 조회 실패 시 숨김 유지 */ }
+  }
+  $('menu-npm').style.display = npmAllowed() ? '' : 'none';
+  if (typeof menuSecSync === 'function') menuSecSync();
+}
+async function npmUsersPanel() {
+  const box = $('users-npm');
+  if (!box || !isAdmin()) return;
+  box.style.display = '';
+  try {
+    const [rows, all] = await Promise.all([dbProxy('npm_users?select=user_id'), grantUsers()]);
+    npmAccessState.users = all.filter(u => u.role !== 'admin' && grantVisible(u));
+    npmAccessState.rows = new Set((rows || []).map(r => r.user_id));
+  } catch (e) { box.innerHTML = `<div style="font-size:.76rem;color:#b91c1c;">상품 관리 메뉴 허용 목록을 불러오지 못했어요 — ${escHtml(e.message)}</div>`; return; }
+  const always = { staff: 'MD/컨텐츠', marketer: 'MD/컨텐츠', logistics: '물류팀' };
+  const chips = npmAccessState.users.map(u => {
+    if (always[u.role]) return `<span title="${always[u.role]}은 항상 보여요" style="border:1.5px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:99px;padding:4px 12px;font-size:.76rem;font-weight:600;white-space:nowrap;"><i class="fa-solid fa-lock" style="font-size:.66rem;"></i> ${escHtml(u.name)} <span style="font-weight:500;font-size:.68rem;">${always[u.role]}</span></span>`;
+    const on = npmAccessState.rows.has(u.id);
+    return `<button data-uid="${escHtml(u.id)}" onclick="npmUserToggle(this.dataset.uid)" aria-pressed="${on}" style="border:1.5px solid ${on ? 'transparent' : '#d1d5db'};background:${on ? '#4f46e5' : '#fff'};color:${on ? '#fff' : '#4b5563'};border-radius:99px;padding:4px 12px;font-size:.76rem;font-weight:600;cursor:pointer;">${on ? '<i class="fa-solid fa-check" style="font-size:.66rem;"></i> ' : ''}${escHtml(u.name)}</button>`;
+  }).join(' ');
+  box.innerHTML = `<div style="background:#f8f9ff;border:1.5px solid #e0e7ff;border-radius:12px;padding:12px 14px;">
+    <div style="font-size:.82rem;font-weight:800;color:#4338ca;margin-bottom:4px;"><i class="fa-solid fa-box-open"></i> 상품 관리 메뉴 보기 허용</div>
+    <div style="font-size:.74rem;color:#6b7280;margin-bottom:8px;line-height:1.6;">관리자·<b>MD/컨텐츠</b>·<b>물류팀</b>은 항상 보여요. 이름을 누르면 그 직원(CS팀)에게도 <b>상품 관리</b> 메뉴가 보여요(다시 누르면 해제). 여기서는 메뉴만 열어 줘요 — <b>상품 관리 시스템의 사용자 관리에 그 직원 계정(같은 아이디)이 있어야</b> 넘어가지고, 할 수 있는 일도 거기서 정한 역할을 따라요.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${chips || '<span style="font-size:.76rem;color:#6b7280;">관리자가 아닌 계정이 없어요</span>'}</div></div>`;
+}
+async function npmUserToggle(uid) {
+  try {
+    if (npmAccessState.rows.has(uid)) { await dbProxy(`npm_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' }); showToast('상품 관리 메뉴 보기를 해제했어요'); }
+    else { await dbProxy('npm_users?on_conflict=user_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: uid, added_by: SESSION.name }) }); showToast('상품 관리 메뉴가 보이게 했어요'); }
+    npmUsersPanel();
+  } catch (e) { showToast('저장 실패: ' + e.message); }
+}
 const adDashState = { allowed: null, users: null, perms: {} };
 async function adDashAccessLoad() {
   if (!SESSION || isAdmin()) return;
@@ -4009,7 +4053,7 @@ function applyRole() {
   $('menu-addash').style.display = isAdmin() ? '' : 'none';   // 광고관리자(친구 광고 대시보드 SSO) = 관리자 + 허용 목록(ad_dashboard_users) — 목록은 adDashAccessLoad()가 확인해 켬 (2026-09-11 사용자 지정)
   $('menu-rwatch').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none'; // 반품 관리 = 관리자 + MD
   $('menu-madechk').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none'; // 자체제작 주문 점검 = 관리자 + MD (2026-09-03)
-  $('menu-npm').style.display = isAdmin() || isStaff() || SESSION?.role === 'logistics' ? '' : 'none';
+  $('menu-npm').style.display = npmAllowed() ? '' : 'none';   // 관리자·MD/컨텐츠·물류팀 + 허용 목록(npm_users — npmAccessLoad가 확인해 켬, 2026-11-30)
   $('menu-upcal').style.display = upcalAllowed() ? '' : 'none';   // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23 — 서버 npm-calendar도 같은 기준)    // 상품 관리(SSO 링크) = 관리자 + MD + 물류팀(2026-09-07, 자체제작 관리만)
   $('menu-gif').style.display = gifAllowed() ? '' : 'none';   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26 — 서버 gif 함수도 같은 기준)
   $('menu-profit').style.display = isAdmin() && !isCS() ? '' : 'none';
@@ -4080,6 +4124,7 @@ async function loadUsers() {
   agentUsersPanel(); // AI 에이전트 접근 허용 칩 (2026-09-28)
   cxlUsersPanel();   // 취소·반품 접수 접근 허용 칩 (2026-10-08)
   hireUsersPanel();  // 알바 채용·면접비 접근 허용 칩 (2026-10-14)
+  npmUsersPanel();   // 상품 관리 메뉴 보기 허용 칩 (2026-11-30)
   alvlUsersPanel();  // 알바 휴가 승인 담당 칩 (2026-11-13)
   wmHireOfP = null; wmHireOfLoad();   // 채용 기록 연결도 새로
   try {
@@ -24136,6 +24181,7 @@ function bootApp() {
   agentAccessLoad();    // AI 에이전트 허용 목록 확인 → 메뉴 표시 (관리자 외, 2026-09-28)
   cxlAccessLoad();      // 취소·반품 접수 허용 목록 확인 → 메뉴 표시 (관리자 외, 2026-10-08)
   hireAccessLoad();     // 알바 채용·면접비 허용 목록 확인 → 메뉴 표시 (관리자·물류팀 외, 2026-10-14)
+  npmAccessLoad();      // 상품 관리 메뉴 허용 목록 확인 → 메뉴 표시 (CS팀, 2026-11-30)
   notifLoad(true);   // @멘션 알림 배지
   pushPrepare();   // 휴대폰 알림용 서비스 워커를 미리 등록·준비 — '켜기'를 누른 순간 바로 구독할 수 있게 (2026-11-13)
   if (isAdmin()) loadCrArchive();    // 취소·반품 기록은 관리자만
