@@ -9,6 +9,9 @@ export const ROOT_NAMES = ["01_보정완료"];
 /** 번호로 지정한 폴더(2026-11-30 사용자 요청 — 새 공유 드라이브). 이름이 아니라 드라이브 주소의 번호로 지정한다(공유 드라이브의 맨 위는 이름으로 찾아지지 않음).
  *  서비스 계정이 그 드라이브의 멤버(뷰어)가 아니면 안 보이고, 응답의 missing 수로 알린다. 늘리려면 여기에 번호를 추가. */
 export const ROOT_IDS = ["0AESF8qRjk9PZUk9PVA"];
+/** GIF 메이커에 절대 보이지 않게 할 폴더(2026-12-01 사용자 결정 — '99_리뷰백업'). 목록에서 빼고, 번호와 서명이 맞아도 거절한다(checkId).
+ *  그 아래 폴더·사진은 서명이 나갈 길이 없어 함께 막힌다. 지우지 말 것. */
+export const HIDDEN_IDS = new Set(["1GJm1kMb_WXCuiRi9AiAT1y3rlZqNdHiz"]);
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const IMG_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/avif"]);
@@ -86,6 +89,7 @@ function sameStr(a: string, b: string): boolean {
 export const signId = (kind: "d" | "f", id: string) => hmac(`${kind}|${id}`);
 export async function checkId(kind: "d" | "f", id: unknown, k: unknown): Promise<string> {
   if (typeof id !== "string" || !ID_RE.test(id) || typeof k !== "string" || !sameStr(await signId(kind, id), k)) throw new DriveError("bad_id", 400);
+  if (HIDDEN_IDS.has(id)) throw new DriveError("drive_not_found", 404);
   return id;
 }
 const thumbHostOk = (u: URL) => u.protocol === "https:" && /(^|\.)googleusercontent\.com$/.test(u.hostname) && !u.username && !u.password && !u.port;
@@ -112,7 +116,7 @@ export async function listRoots() {
   };
   const named: { id: string; name: string; k: string; where: string }[] = [];
   for (const f of d.files ?? []) {
-    if (!ID_RE.test(f.id)) continue;
+    if (!ID_RE.test(f.id) || HIDDEN_IDS.has(f.id)) continue;
     const drv = typeof f.driveId === "string" && ID_RE.test(f.driveId) ? f.driveId : "";
     if (drv && ROOT_IDS.includes(drv)) continue;   // 통째로 지정한 공유 드라이브 안의 같은 이름 폴더는 따로 내놓지 않는다(그 드라이브로 들어가면 있음) — 지정 폴더가 '기존 01_보정완료 + 공유 드라이브' 둘로 보이게
     named.push({ id: f.id, name: String(f.name ?? "").normalize("NFC"), k: await signId("d", f.id), where: drv ? ((await driveName(drv)) || "공유 드라이브") : "" });
@@ -124,7 +128,7 @@ export async function listRoots() {
   // 번호로 지정한 폴더·공유 드라이브 — 이름 순 목록 뒤에 붙인다
   let missing = 0;
   for (const id of ROOT_IDS) {
-    if (!ID_RE.test(id) || roots.some((r) => r.id === id)) continue;
+    if (!ID_RE.test(id) || HIDDEN_IDS.has(id) || roots.some((r) => r.id === id)) continue;
     const r1 = await gget(`files/${id}`, { fields: "id, name, mimeType, driveId", supportsAllDrives: "true" });
     const f = await r1.json().catch(() => ({}));
     if (!r1.ok || f.mimeType !== FOLDER_MIME) { missing++; continue; }
@@ -137,6 +141,7 @@ export async function listRoots() {
 
 /** 폴더 바로 아래의 폴더와 사진 */
 export async function listFolder(folderId: string) {
+  if (HIDDEN_IDS.has(folderId)) throw new DriveError("drive_not_found", 404);
   const folders: { id: string; name: string; k: string }[] = [];
   const images: { id: string; name: string; size: number; w: number; h: number; k: string; t: string; tk: string }[] = [];
   let other = 0, page = "";
@@ -151,7 +156,7 @@ export async function listFolder(folderId: string) {
     if (res.status === 404) throw new DriveError("drive_not_found", 404);
     if (!res.ok) throw new DriveError("drive_list", 502);
     for (const f of d.files ?? []) {
-      if (!ID_RE.test(f.id)) continue;
+      if (!ID_RE.test(f.id) || HIDDEN_IDS.has(f.id)) continue;
       const name = String(f.name ?? "").normalize("NFC");
       if (f.mimeType === FOLDER_MIME) folders.push({ id: f.id, name, k: await signId("d", f.id) });
       else if (IMG_MIME.has(f.mimeType)) {
