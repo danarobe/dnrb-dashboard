@@ -30,7 +30,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   profit_settings: ["admin"],      // 순익 시나리오 세율·요율·단가 가정 (2026-10-21, migrations/0060)
   project_tasks: ["admin"],     // 프로젝트 관리 업무 (관리자 전용 — 사용자 결정 2026-08-19)
   board_topics: ["admin"],      // 대표 회의보드 안건 (관리자 전용 — 사용자 결정 2026-08-19, 대표끼리 서로 수정 가능이라 AUTHOR_FIELDS 미적용)
-  made_products: ["admin", "staff"],
+  made_products: ["admin", "staff", "cs"],   // cs(물류·CS팀)는 읽기만(아래 규칙) — 입고 검수의 '입고 등록용 엑셀'이 셀메이트 옵션 짝을 계산할 때 읽음 (2026-12-01)
   made_item_flags: ["admin", "staff"],   // 주문 점검 — 상품별 '남은 수량 소진 후 품절'·최소 주문 수량(기입 날짜) (2026-11-20, migrations/0086)
   rscan_naver: ["admin", "staff", "cs"],      // 반품 송장 스캔 — 네이버페이센터 엑셀에서 만든 수거 송장 표 (2026-09-22, 물류팀 포함)
   rscan_settings: ["admin", "staff", "cs"],   // 반품 송장 스캔 — 경고 사유 설정 (읽기 전원, 쓰기 admin은 커스텀 규칙)
@@ -44,7 +44,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   cxl_users: ["admin", "staff", "cs"],        // 취소·반품 접수 접근 허용 목록 (2026-10-08) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙)
   stable_apply_log: ["admin"],                // 안정재고 → 셀메이트 반영 기록 (2026-09-28) — 관리자 읽기·추가만(수정·삭제 불가, 처리자는 서버가 기입)
   soldout_fix_log: ["admin", "cs"],           // 품절 재고 점검 → 셀메이트 변경 기록 (2026-09-29) — 관리자 + 물류팀(cs 중 원래 역할 logistics만, 아래 규칙) 읽기·추가만
-  made_check_files: ["admin", "staff"],   // 자체제작 재고·입고 점검 — 셀메이트 CSV·이지픽 엑셀 파싱 결과 공유 저장 (2026-09-21)
+  made_check_files: ["admin", "staff", "cs"],   // 자체제작 재고·입고 점검 — 셀메이트 CSV·이지픽 엑셀 파싱 결과 공유 저장 (2026-09-21)
   made_watch_products: ["admin", "staff"],  // 자체제작 외 함께 점검할 지정 상품 (2026-09-21)   // 자체제작 주문 점검 — 제작처(중국/국내)·리드타임 태그. 읽기·쓰기 admin+MD (2026-09-03 사용자 요청으로 MD에도 지정 권한)
   purchase_requests: ["admin", "staff", "cs"],   // 직원 구매요청 (2026-08-31) — 등록 전원, 상태·입금·확인은 아래 커스텀 규칙
   purchase_managers: ["admin", "staff", "cs"],   // 구매요청 상태 변경 담당자 목록 — 읽기 전원(화면 분기용), 쓰기는 admin만(커스텀 규칙)
@@ -101,6 +101,11 @@ Deno.serve(async (req) => {
       const rr = await fetch(`${SB_URL}/rest/v1/app_users?id=eq.${encodeURIComponent(me.id)}&select=role`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
       const raw = rr.ok ? String(((await rr.json()) as Record<string, unknown>[])[0]?.role ?? "") : "";
       if (raw !== "logistics") return json({ error: "접근 권한이 없습니다" }, 403);
+    }
+    // 물류·CS팀(cs)은 주문 점검 자료를 읽기만 — 재고 파일은 셀메이트 재고(kind=cell)만 (2026-12-01 입고 등록용 엑셀의 바코드)
+    if ((table === "made_products" || table === "made_check_files") && me.role === "cs") {
+      const qs0 = new URLSearchParams(p.split("?")[1] ?? "");
+      if (m !== "GET" || (table === "made_check_files" && qs0.get("kind") !== "eq.cell")) return json({ error: "접근 권한이 없습니다" }, 403);
     }
     if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
       const own = new URLSearchParams(p.split("?")[1] ?? "").get("user_id") === `eq.${me.id}`;

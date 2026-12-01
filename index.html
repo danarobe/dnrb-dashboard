@@ -1697,7 +1697,8 @@
           <span id="cn-check-chips" class="qp"></span>
           <span id="cn-check-line" class="qp"></span>
           <input id="cn-check-q" type="search" placeholder="사입상품명·색상 찾기" oninput="renderSoon('cnCheckRender')" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:.8rem;min-width:170px;" />
-          <button class="toggle-btn" style="margin-left:auto;" onclick="cnCheckXlsx(this)" title="지금 보이는 표 그대로(입고·칩·찾기 반영) 엑셀로 저장해요"><i class="fa-solid fa-file-excel"></i> 엑셀 저장</button>
+          <button class="toggle-btn" style="margin-left:auto;" onclick="cnInboundXlsx(this)" title="셀메이트에 입고를 잡을 때 쓰는 엑셀 — 실입고 수량과 셀메이트 바코드번호를 옵션마다 한 줄로 저장해요(지금 보이는 입고·칩·찾기 그대로)"><i class="fa-solid fa-barcode"></i> 입고 등록용 엑셀 저장</button>
+          <button class="toggle-btn" onclick="cnCheckXlsx(this)" title="지금 보이는 표 그대로(입고·칩·찾기 반영) 엑셀로 저장해요"><i class="fa-solid fa-file-excel"></i> 엑셀 저장</button>
         </div>
         <div id="cn-check-list"><div class="empty-state"><p>불러오는 중…</p></div></div>
       </div>
@@ -8290,6 +8291,71 @@ async function cnXlsxSave(name, title, sub, head, rows, widths, totals) {
   const blob = await wb.outputAsync(), url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = `${name}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+/* 입고 등록용 엑셀(2026-12-01 사용자 요청 — 실입고를 다 적은 뒤 셀메이트에 엑셀로 입고를 잡을 수 있게):
+   A 카페24 등록 상품명 · B 사입상품명 · C 사입 옵션명 · D 카페24 연동 옵션명(셀메이트 옵션 이름) · E 실입고 수량 · F 바코드번호(셀메이트 옵션별).
+   · 줄 = 지금 입고 검수 표에 보이는 옵션(입고·칩·찾기 그대로), 같은 옵션이 여러 입고에 있으면 실입고를 더해 한 줄. 실입고를 안 적은 옵션과 0장은 뺀다(저장 전에 알림).
+   · 바코드·옵션 짝 = '중국 사입 / 제작 주문 점검 › 재고·입고 점검 › 중국 상품'과 같은 계산(madeCnCompute — 카페24 연결·셀메이트 상품명·색 약칭 자동 짝·직접 고른 짝 cell_map).
+     셀메이트 재고 파일(made_check_files의 cell — 매일 자동화가 올림)을 누를 때마다 새로 읽는다. 짝을 못 찾은 옵션은 D·F를 비우고 노란 줄.
+   · 1행 = 머리글, 2행부터 자료(제목 줄 없음 — 그대로 복사해 쓰기 쉽게). 바코드는 글자로 넣는다(앞자리 0·긴 숫자가 바뀌지 않게). */
+async function cnInboundXlsx(btn) {
+  const d = cnState.data; if (!d) return;
+  const lines = cnCheckRowsForXlsx().filter(l => !l._ordOnly);
+  if (!lines.length) { showToast('저장할 옵션이 없어요'); return; }
+  if (cnIsSum() && !confirm("'전체' 보기는 모든 입고를 합친 수량이에요.\n셀메이트 입고는 보통 입고 하나를 골라서 잡아요. 그래도 이 합계로 저장할까요?")) return;
+  // 옵션마다 한 줄(표 순서 그대로) — 실입고를 적은 줄만 더한다
+  const by = new Map();
+  for (const l of lines) {
+    const k = cnLKey(l);
+    let e = by.get(k); if (!e) by.set(k, e = { l, k, qty: 0, any: false });
+    if (l.qty_actual != null) { e.qty += Number(l.qty_actual) || 0; e.any = true; }
+  }
+  const all = [...by.values()], todo = all.filter(e => !e.any), zero = all.filter(e => e.any && e.qty <= 0), use = all.filter(e => e.any && e.qty > 0);
+  if (!use.length) { showToast(todo.length ? '실입고 수량을 적은 옵션이 아직 없어요' : '실입고가 1장 이상인 옵션이 없어요'); return; }
+  if (todo.length && !confirm(`실입고를 아직 안 적은 옵션이 ${todo.length}개 있어요 — 그 옵션은 엑셀에서 빠져요.\n(${todo.slice(0, 6).map(e => `${e.l.sname} ${cnOpt(e.l)}`).join(', ')}${todo.length > 6 ? ' …' : ''})\n\n적은 옵션 ${use.length}개만 저장할까요?`)) return;
+  if (btn) btn.disabled = true;
+  const keepCn = madeState.cn;
+  try {
+    const [files, tags] = await Promise.all([dbProxy('made_check_files?kind=eq.cell&select=*'), madeState.tags.size ? null : dbProxy('made_products?select=*')]);
+    const cell = (files || [])[0];
+    if (!cell || !Array.isArray(cell.rows) || !cell.rows.length) { showToast('셀메이트 재고 파일이 아직 없어 바코드를 붙일 수 없어요 — 중국 사입 / 제작 주문 점검에서 재고 파일을 먼저 올려 주세요'); return; }
+    if (tags) madeState.tags = new Map(tags.map(t => [t.product_no, t]));
+    madeState.cn = d;   // 옵션 짝 계산은 지금 화면의 중국 사입 자료로
+    const res = madeCnCompute(cell.rows, new Map(), new Map());
+    const pair = new Map();   // 중국 옵션 키 → { 셀메이트 상품명, 셀메이트 줄 }
+    // 자동 짝은 '셀메이트 한 줄에 중국 옵션 하나'라서, 같은 색이 사이즈 표기만 다르게 두 번 올라온 옵션(예: '진회'와 '진회 / FREE')은 한쪽이 비어 있다.
+    //   그런 옵션은 색이 맞는 셀메이트 줄이 딱 하나일 때만 그 줄로 본다(FREE·단일 같은 '한 사이즈' 표기는 사이즈 없음으로). 직접 '짝 없음'으로 고른 옵션은 그대로 비움.
+    const low = v => String(v || '').replace(/\s+/g, '').toLowerCase();
+    const guess = (o, g) => {
+      const ko = madeCnKo(o.color), words = [ko, ...(MADE_CN_KO[ko] || [])].filter(Boolean).map(low);
+      const zs = String(o.size || '').trim(), z = /^(free|f|프리|단일|one\s*size|os)?$/i.test(zs) ? '' : zs.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hit = g.cellRows.filter(r => { const n = low(r.opt); return words.some(w => n.includes(w)) && (!z || new RegExp(`(^|[^a-z0-9])${z}([^a-z0-9]|$)`).test(String(r.opt || '').toLowerCase())); });
+      return hit.length === 1 ? hit[0] : null;
+    };
+    for (const g of (res ? res.groups : [])) for (const o of g.cnOpts) pair.set(o.k, { name: g.linked ? g.name : '', row: o.idx >= 0 ? g.cellRows[o.idx] : (g.linked && o.how === 'miss' ? guess(o, g) : null) });
+    const out = use.map(e => {
+      const p = pair.get(e.k) || { name: '', row: null }, c24 = [...new Set(((d.c24 || {})[e.l.sname] || []).map(h => String(h.product_name || '').trim()).filter(Boolean))];
+      const code = p.row && p.row.code != null ? String(p.row.code).trim() : '';
+      return { v: [c24.join(' / ') || p.name || '', e.l.sname, cnOpt(e.l), p.row ? String(p.row.opt || '') : '', e.qty, code], miss: !code };
+    });
+    await loadXlsxPopulate();
+    const ships = new Map((d.ships || []).map(x => [x.id, x]));
+    const which = cnIsSum() ? '전체합계' : cnIsAll() ? '검수할입고' : String(((ships.get(cnState.shipId) || {}).order_round || (ships.get(cnState.shipId) || {}).title || '입고')).replace(/[\\/:*?"<>|\s]+/g, '');
+    const name = `중국사입_입고등록용_${which}_${cnXlsxDay()}`;
+    const wb = await XlsxPopulate.fromBlankAsync(), ws = wb.sheet(0).name('입고 등록용');
+    ['카페24 등록 상품명', '사입상품명', '사입 옵션명', '카페24 연동 옵션명', '실입고 수량', '바코드번호'].forEach((h, i) => ws.cell(1, i + 1).value(h).style({ bold: true, fill: 'eef2ff', border: true, horizontalAlignment: 'center' }));
+    out.forEach((r, ri) => {
+      r.v.forEach((v, ci) => { const c = ws.cell(2 + ri, ci + 1); if (v !== '' && v != null) c.value(v); if (ci === 5) c.style('numberFormat', '@'); if (r.miss) c.style('fill', 'fef9c3'); });
+    });
+    [46, 14, 20, 30, 11, 16].forEach((w, i) => ws.column(i + 1).width(w));
+    ws.freezePanes(0, 1);
+    const blob = await wb.outputAsync(), url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `${name}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    const miss = out.filter(r => r.miss).length, at = cell.uploaded_at || cell.updated_at;
+    showToast(`입고 등록용 엑셀 저장 — 옵션 ${fmt(out.length)}개 · ${fmt(out.reduce((t, r) => t + r.v[4], 0))}장${miss ? ` · 바코드를 못 찾은 옵션 ${miss}개(노란 줄)` : ''}${zero.length ? ` · 0장 ${zero.length}개 제외` : ''}${at ? ` · 셀메이트 재고 파일 ${unshipKst(at)} 기준` : ''}`);
+  } catch (e) { showToast('엑셀 저장 실패: ' + e.message); }
+  finally { madeState.cn = keepCn; if (btn) btn.disabled = false; }
 }
 const cnLineLabel = sname => ({ made: 'made', normal: '일반' })[cnLineOf(sname)] || '';
 const cnXlsxDay = () => hireToday().replace(/-/g, '');
