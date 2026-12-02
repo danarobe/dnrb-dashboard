@@ -3886,6 +3886,60 @@ Deno.serve(async (req) => {
       return json({ period: { start: sd, end: ed }, parents: addp, parents_failed: failed, children: out, skipped: children.filter((c) => parentsOf.has(c)).length - targets.length });
     }
 
+    // ── 첫 판매 시각 (2026-12-01, 상품 전략 에이전트 "첫 판매 48시간 이내 상품은 급증 TOP10에서 빼고 따로"): admin·에이전트 전용, 읽기만 ──
+    //   GET ?action=firstsale&product_nos=…(≤150)&end_date=D → 기준 시각 = D 24:00(KST), 48시간 = D-1 00:00부터.
+    //   상품마다 ① 등록일 ~ D-2에 **결제된** 주문이 하나라도 있으면 sold_before(최근 조각부터 80일씩, 하나 찾으면 끝)
+    //   ② 없으면 D-1 ~ D의 결제 주문을 끝까지 읽어 가장 이른 결제 시각 = first_sale_at.
+    //   카페24가 product_no 조건을 무시해도 틀리지 않게 품목(items)의 상품번호를 다시 확인한다. 못 읽은 상품은 error(추측하지 않음).
+    if (action === "firstsale") {
+      if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
+      const e = url.searchParams.get("end_date") ?? "";
+      const nos = [...new Set((url.searchParams.get("product_nos") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 150);
+      if (!nos.length || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return json({ error: "product_nos·end_date 필수" }, 400);
+      const endMs = new Date(e).getTime(), from = ymd(endMs - dayMs), before = endMs - 2 * dayMs;
+      const created = new Map<number, string>();
+      for (let i = 0; i < nos.length; i += 100) {
+        const b = await apiGet(`${API_BASE}/admin/products?product_no=${nos.slice(i, i + 100).join(",")}&fields=product_no,created_date&limit=100`, token);
+        for (const x of (b.products ?? []) as Record<string, unknown>[]) created.set(Number(x.product_no), String(x.created_date ?? "").slice(0, 10));
+      }
+      const page = async (no: number, a: string, b: string, limit: number, offset: number) => {
+        const body = await apiGet(`${API_BASE}/admin/orders?start_date=${a}&end_date=${b}&date_type=pay_date&product_no=${no}&embed=items&fields=order_id,payment_date,items&limit=${limit}&offset=${offset}`, token);
+        const list = (body.orders ?? []) as Record<string, any>[];
+        const hits = list.filter((o) => ((o.items ?? []) as Record<string, any>[]).some((it) => Number(it.product_no) === no));
+        // 조건이 먹었으면 거의 다 그 상품 주문이다(품목이 교환돼 빠진 몇 건은 예외) — 20건 이상인데 절반도 안 되면 조건이 무시된 것
+        if (list.length >= 20 && hits.length * 2 < list.length) throw new Error("상품 조건이 적용되지 않은 주문 목록");
+        return { n: list.length, hits };
+      };
+      const out: Record<string, { sold_before?: boolean; first_sale_at?: string | null; orders_48h?: number; error?: string }> = {};
+      let fi = 0;
+      const fWorker = async () => {
+        while (fi < nos.length) {
+          const no = nos[fi++];
+          try {
+            const c = created.get(no) ?? "";
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(c)) { out[String(no)] = { error: "상품 등록일을 못 읽음" }; continue; }
+            const cMs = new Date(c).getTime();
+            let sold = false;
+            for (let b = before; b >= cMs && !sold; b -= MAX_RANGE_DAYS * dayMs) {
+              const a = Math.max(cMs, b - (MAX_RANGE_DAYS - 1) * dayMs);
+              const r = await page(no, ymd(a), ymd(b), 20, 0);
+              sold = r.hits.length > 0;
+            }
+            if (sold) { out[String(no)] = { sold_before: true }; continue; }
+            let first: string | null = null, orders = 0;
+            for (let offset = 0; offset < CAFE24_MAX_OFFSET; offset += 500) {
+              const r = await page(no, from, e, 500, offset);
+              for (const o of r.hits) { orders++; const t = String(o.payment_date ?? ""); if (t && (!first || new Date(t).getTime() < new Date(first).getTime())) first = t; }
+              if (r.n < 500) break;
+            }
+            out[String(no)] = { sold_before: false, first_sale_at: first, orders_48h: orders };
+          } catch (err) { out[String(no)] = { error: String((err as Error)?.message ?? err).slice(0, 160) }; }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, nos.length) }, fWorker));
+      return json({ from: `${from}T00:00:00+09:00`, to: `${ymd(endMs + dayMs)}T00:00:00+09:00`, products: out });
+    }
+
     // ── 상품 기본 정보 배치 조회 (관리자 전용): 진열 계산용 ──
     if (action === "productinfo") {
       if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
