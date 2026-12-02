@@ -2936,14 +2936,14 @@
       <h2><span><i class="fa-solid fa-industry" style="color:#4f46e5;font-size:.9em;"></i></span> 중국 사입 / 제작 주문 점검</h2>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
         <button class="toggle-btn" id="btn-madechk" onclick="madeFetch()"><i class="fa-solid fa-cloud-arrow-down"></i> 카페24 판매 수집</button>
-        <!-- 자동화 실행 (2026-11-02 사용자 요청): 대표 맥의 daily-ops 대기 프로그램에 실행을 부탁 — 셀메이트 주문 처리 8단계 → 재고 엑셀 → 이지픽 엑셀 → 파일 올리기 → 카페24 판매 수집. 관리자만 보임 -->
+        <!-- 자동화 실행 (2026-11-02 사용자 요청): 대표 맥의 daily-ops 대기 프로그램에 실행을 부탁 — 셀메이트 주문 처리 8단계 → 재고 엑셀 → 이지픽 엑셀 → 파일 올리기 → 카페24 판매 수집. 버튼은 대표 계정(admin)만, 진행·결과 상자는 관리자·MD/컨텐츠 모두(2026-12-02) -->
         <button class="toggle-btn" id="btn-automation" onclick="autoRunStart()" style="display:none;background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-robot"></i> 자동화 실행</button>
       </div>
     </div>
     <div class="section-body">
       <div id="auto-status" style="display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.7;"></div>
-      <!-- 소메뉴 (2026-09-21 사용자 요청): ① 재고·입고 점검(맨 위) ② 주문 점검. 파일(셀메이트 CSV·이지픽 엑셀)은 두 탭이 공유하고 서버(made_check_files)에 저장돼 팀 전체가 같은 파일을 본다 -->
-      <div id="made-tabs" style="display:flex;gap:2px;border-bottom:2px solid #e5e7eb;margin-bottom:14px;flex-wrap:wrap;"></div>
+      <!-- 소메뉴: 재고·입고 점검 하나뿐(2026-12-02 사용자 요청으로 '주문 점검' 소메뉴를 없앰 — 탭 줄도 숨김). 파일(셀메이트 CSV·이지픽 엑셀)은 서버(made_check_files)에 저장돼 팀 전체가 같은 파일을 본다 -->
+      <div id="made-tabs" style="display:none;"></div>
       <div id="made-files" ondragover="event.preventDefault();this.style.background='#eef2ff'" ondragleave="this.style.background=''" ondrop="event.preventDefault();this.style.background='';handleMadeFiles(event.dataTransfer.files)"
            style="border:2px dashed #c7d2fe;border-radius:12px;padding:12px 14px;margin-bottom:14px;background:#fafbff;">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
@@ -2968,15 +2968,6 @@
         <div id="made-watch-panel" style="display:none;margin-bottom:12px;"></div>
         <div id="made-stk-result"><div class="empty-state"><p>셀메이트 재고 CSV를 올리면 점검 결과가 여기에 표시됩니다.</p></div></div>
         <div id="made-stk-extra"></div>
-      </div>
-      <div id="made-pane-order" class="made-pane" style="display:none;">
-      <div style="font-size:.8rem;color:#6b7280;margin-bottom:12px;line-height:1.7;">
-        · 상품명에 <b>자체제작</b>/<b>made</b>가 든 상품의 <b>어제까지 3일·7일 일평균 순판매량</b>(결제−취소, 주문일 기준)을 자동 계산합니다. 판매 시작 7일 미만 신상은 <b>첫 판매일부터의 실제 판매일수</b>로 나눠 저평가를 막아요.<br>
-        · 셀메이트 재고 CSV를 올리면 <b>가용재고(현재고−미발송)</b>와 <b>안정재고</b>를 비교해 옵션별 주문 필요 여부·권장 주문량을 계산합니다.<br>
-        · <b>안정재고</b> = 일평균 3개 이상 옵션은 <b>일평균 × 리드타임</b>, 3개 미만은 <b>일평균 × 3일</b>. <b>권장 주문량</b> = 안정재고 − (가용재고 + 입고 예정) (상품의 최소 주문 수량보다 작으면 최소 주문 수량).<br>
-        · 이지픽 <b>제작상품관리 엑셀</b>을 함께 올리면 옵션별 <b>잔여수량(주문 − 입고)</b>을 추가 입고 예정으로 잡아, 입고까지 끝났을 때 안정재고 대비 <b>몇 장이 부족하고 몇 장이 남는지</b>(과부족)를 보여줍니다. 판정·권장 주문량도 입고 예정을 뺀 뒤의 부족분만 계산해요.</div>
-      <div id="made-summary" style="display:none;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;"></div>
-      <div id="made-result"><div class="empty-state"><p>'카페24 판매 수집'을 누르면 자체제작 상품의 판매 데이터를 불러옵니다.</p></div></div>
       </div>
     </div>
   </div>
@@ -14378,10 +14369,12 @@ const MADE_LEAD = { cn: 10, kr: 5 };   // 기본 리드타임(달력일) — 202
 const MADE_ORIGIN = { cn: '중국', kr: '국내' };
 const madeState = { rows: null, rowsAll: null, tags: new Map(), stock: null, ez: null, loading: false, open: new Set(), tab: 'stk', files: {}, watch: new Map(), flags: new Map(), flagBulk: new Set(), stkFilter: 'all', eolView: 'all', sales: null, salesLoading: false, salesErr: '',
   stkKind: (() => { try { return localStorage.getItem('dnrb_made_kind') === 'cn' ? 'cn' : 'made'; } catch (e) { return 'made'; } })(), cn: null, cnLoading: false, cnErr: '', cnFilter: 'all', cnMapOpen: new Set() };   // stkKind·cn = 중국 상품 분류(2026-10-23)   // sales = 재고·입고 점검 탭용 최근 7일 하루 평균 주문(madeavg scope=all, 2026-09-30)   // ez = 이지픽 제작상품 엑셀(옵션별 잔여수량 = 입고 예정), files = 서버에 저장된 공용 파일(cell/ez), watch = 지정 상품
-const MADE_TABS = [['stk', '재고·입고 점검', null, 'fa-solid fa-boxes-stacked'], ['order', '주문 점검', null, 'fa-solid fa-clipboard-check']];
+// '주문 점검' 소메뉴는 2026-12-02 사용자 요청으로 없앰(더 쓰지 않음) — 화면 틀(#made-pane-order)을 지웠고 madeRender 는 틀이 없으면 아무것도 안 한다.
+// 그 탭의 계산 코드(madeRender·madeOrderRowsSet 등)는 재고·입고 점검이 같이 쓰는 함수와 얽혀 있어 남겨 둠(화면에서 닿는 길 없음).
+const MADE_TABS = [['stk', '재고·입고 점검', null, 'fa-solid fa-boxes-stacked']];
 function madeSetTab(k) {
+  k = 'stk';
   madeState.tab = k;
-  uiTabs('made-tabs', MADE_TABS, k, 'madeSetTab');
   document.querySelectorAll('.made-pane').forEach(el => { el.style.display = 'none'; });
   const pane = $('made-pane-' + k); if (pane) pane.style.display = 'block';
   setTimeout(madeFitWrap, 30);   // 숨어 있을 때 그린 표의 폭 다시 재기
@@ -14454,25 +14447,33 @@ function madeToggleOpts(no) {
 /* ══ 자동화 실행 (2026-11-02 사용자 요청 — "버튼 하나 누르면 자동으로") ══
    버튼 = automation_runs 에 requested 행 하나 → 대표 맥의 ~/daily-ops 대기 프로그램(LaunchAgent com.danarobe.daily-ops-worker)이 10초마다 보고 실행
    → 같은 행에 step(지금 단계)·steps(끝난 단계)·result/error 를 적는다. 화면은 5초마다 읽어 버튼·상태 상자에 보여 준다.
-   automation_workers.last_seen(30초마다 신호)이 2분 넘게 없으면 맥이 꺼진 것 → 버튼 비활성. 관리자만(db 프록시도 admin). */
-const autoState = { worker: null, run: null, timer: null, loading: false, wasBusy: false };
+   automation_workers.last_seen(30초마다 신호)이 2분 넘게 없으면 맥이 꺼진 것 → 버튼 비활성.
+   2026-12-02 사용자 요청: [자동화 실행]을 누르는 것은 대표 계정(id admin) 하나만(다른 관리자도 안 됨 — 서버 db 프록시가 같은 규칙으로 막음).
+   다른 관리자·MD/컨텐츠는 버튼 없이 진행·결과 상자만 보고, 대표가 돌린 자동화가 끝나면 이 화면의 파일이 저절로 새로 읽힌다(finSeen). */
+const autoState = { worker: null, run: null, timer: null, loading: false, wasBusy: false, finSeen: undefined };
+const autoCanRun = () => isAdmin() && !!SESSION && SESSION.id === 'admin';
+const autoCanSee = () => isAdmin() || isStaff();
 async function autoInit() {
-  const btn = $('btn-automation'); if (!btn) return;
-  if (!isAdmin()) { btn.style.display = 'none'; return; }
-  btn.style.display = '';
+  const btn = $('btn-automation'), box = $('auto-status'); if (!btn) return;
+  btn.style.display = autoCanRun() ? '' : 'none';
+  if (!autoCanSee()) { if (box) box.style.display = 'none'; return; }
   await autoRefresh();
-  if (!autoState.timer) autoState.timer = setInterval(() => { if (location.hash === '#madechk') autoRefresh(); }, 5000);
+  if (!autoState.timer) autoState.timer = setInterval(() => { if (location.hash === '#madechk' && autoCanSee()) autoRefresh(); }, 5000);
 }
 async function autoRefresh() {
   try {
-    const [workers, runs] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=*'), dbProxy('automation_runs?order=id.desc&limit=1&select=*')]);
+    const [workers, runs] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=name,last_seen'), dbProxy('automation_runs?order=id.desc&limit=1&select=*')]);
     autoState.worker = (workers || [])[0] || null; autoState.run = (runs || [])[0] || null;
   } catch (e) { /* 읽기 실패는 다음 주기에 */ }
   const r = autoState.run, busy = !!r && (r.status === 'requested' || r.status === 'running');
   if (autoState.wasBusy && !busy && r) {   // 방금 끝남 → 파일 새로 읽기 + 알림
     showToast(r.status === 'done' ? `자동화 완료 — ${r.result || ''}` : `자동화 실패 — ${r.error || ''}`);
-    if (r.status === 'done') madeFilesLoad();
   }
+  // 끝난 자동화가 내가 마지막으로 본 것과 다르면 파일을 새로 읽는다 — 화면을 켜 둔 채 대표가 돌렸거나, 다른 메뉴에 있다가 돌아온 경우도(실행 번호로 비교 — PC 시계와 무관)
+  if (r && !busy) {
+    if (autoState.finSeen === undefined) autoState.finSeen = r.id;
+    else if (autoState.finSeen !== r.id) { autoState.finSeen = r.id; madeFilesLoad(); }
+  } else if (busy && autoState.finSeen === undefined) autoState.finSeen = null;   // 실행 중에 들어옴 → 끝나면 새로 읽기
   autoState.wasBusy = busy;
   autoRender();
 }
@@ -14480,7 +14481,7 @@ function autoAlive() { const w = autoState.worker; return !!w && Date.now() - ne
 function autoWhen(iso) { return iso ? new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; }
 function autoRender() {
   const btn = $('btn-automation'), box = $('auto-status'); if (!btn || !box) return;
-  const r = autoState.run, alive = autoAlive(), busy = !!r && (r.status === 'requested' || r.status === 'running');
+  const r = autoState.run, can = autoCanRun(), alive = autoAlive() || !can, busy = !!r && (r.status === 'requested' || r.status === 'running');   // 보기만 하는 사람에게는 '맥이 꺼져 있어요' 경고를 띄우지 않는다(할 수 있는 일이 없음)
   btn.disabled = busy || !alive || autoState.loading;
   btn.style.opacity = (busy || !alive) ? '.6' : '1';
   btn.title = !alive ? '대표 맥의 대기 프로그램이 꺼져 있어요 (2분 넘게 신호 없음)' : busy ? '지금 실행 중이에요' : '셀메이트 주문 처리 8단계 → 재고 엑셀 → 이지픽 엑셀 → 파일 올리기 → 카페24 판매 수집을 한 번에 (약 2~3분)';
@@ -14494,13 +14495,14 @@ function autoRender() {
     lines.push(r.status === 'done'
       ? `<span style="color:#047857;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 마지막 자동화 ${autoWhen(r.finished_at)} 완료</span> — ${escHtml(r.result || '')} <span style="color:#6b7280;">(${escHtml(r.requested_by_name || '')})</span>`
       : `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> 마지막 자동화 ${autoWhen(r.finished_at || r.requested_at)} 실패</span> — ${escHtml(r.error || '')} <span style="color:#6b7280;">(${escHtml(r.requested_by_name || '')})</span>`);
-  } else lines.push('아직 자동화를 실행한 적이 없어요. [자동화 실행]을 누르면 대표 맥에서 셀메이트 주문 처리 → 엑셀 2건 → 파일 올리기 → 카페24 판매 수집이 한 번에 돌아가요.');
+  } else lines.push(can ? '아직 자동화를 실행한 적이 없어요. [자동화 실행]을 누르면 대표 맥에서 셀메이트 주문 처리 → 엑셀 2건 → 파일 올리기 → 카페24 판매 수집이 한 번에 돌아가요.' : '아직 자동화를 실행한 적이 없어요.');
+  if (!can) lines.push('<span style="color:#6b7280;"><i class="fa-solid fa-lock" style="font-size:.9em;"></i> 자동화 실행은 대표 계정만 누를 수 있어요 — 끝나면 이 화면의 재고·이지픽 파일이 저절로 새로 읽혀요.</span>');
   box.style.display = ''; box.style.background = !alive ? '#fef2f2' : busy ? '#ecfdf5' : (r && r.status === 'failed') ? '#fef2f2' : '#f9fafb';
   box.style.border = `1px solid ${!alive || (r && r.status === 'failed' && !busy) ? '#fecaca' : busy ? '#a7f3d0' : '#e5e7eb'}`;
   box.innerHTML = lines.join('<br>');
 }
 async function autoRunStart() {
-  if (!isAdmin()) return;
+  if (!autoCanRun()) { showToast('자동화 실행은 대표 계정만 누를 수 있어요'); return; }
   if (!autoAlive()) { showToast('대표 맥의 대기 프로그램이 꺼져 있어요 — 맥을 켠 뒤 다시 눌러 주세요'); return; }
   const r = autoState.run; if (r && (r.status === 'requested' || r.status === 'running')) { showToast('이미 실행 중이에요'); return; }
   autoState.loading = true; autoRender();
@@ -14829,7 +14831,8 @@ function madeStkCompute() {
   return { groups: [...groups.values()], noCode, unmatched, ezByCode, salesOrphans, cn };
 }
 /* ── 옵션별 '남은 수량 소진 후 품절' 체크 · 최소 주문 수량 + 기입 날짜 (2026-11-20 사용자 요청, 11-21 옵션별 + 일괄 기입) ──
-   made_item_flags(팀 공유, 관리자·MD). 키 = 묶음 키(셀메이트 상품명 stkNorm — 셀메이트 미등록 중국 상품은 'cn:'+품번) + '\u0001' + 옵션 이름
+   made_item_flags(팀 공유, 관리자·MD). **누가·언제 = 서버가 기록(2026-12-02)**: 화면은 값(eol·moq·moq_mode)만 보내고, db 프록시가 로그인 이름을 붙이면 DB 트리거(migrations/0098)가
+   바뀐 칸에만 eol_at/by · moq_at/by · mode_at/by 를 찍는다(체크를 풀거나 수량을 지운 것도 '마지막으로 바꾼 사람'으로 남음). 저장 응답으로 받은 줄을 그대로 화면 상태에 넣는다. 키 = 묶음 키(셀메이트 상품명 stkNorm — 셀메이트 미등록 중국 상품은 'cn:'+품번) + '\u0001' + 옵션 이름
    (셀메이트 옵션 그대로, 단일 = 빈 글자 / 미등록 중국 상품은 '품번 색상 / 사이즈'). 주문 점검 탭은 셀메이트 매칭(madeStockOf)으로 같은 키를 찾는다.
    상품 줄의 [일괄 기입]을 켜면 그 상품의 모든 옵션에 한 번에 적는다(옵션마다 한 줄씩 저장 — 기입 날짜도 옵션마다).
    소진 후 품절 = 그 옵션은 다시 주문하지 않음 → 중국 상품 [주문하기에 담기]에서 빠지고, 주문 점검 탭 판정 '소진 후 품절'(권장 주문량 없음). 부족·주의 표시는 그대로. */
@@ -14842,7 +14845,13 @@ function madeFlagDay(t) {
   const s = d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), y = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 4);
   return s.slice(0, 4) === y ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : s;
 }
-function madeFlagMeta(at, by, word) { return at ? `<span class="mf-meta" title="${madeFlagDay(at)} ${word}${by ? ' · ' + escHtml(by) : ''}">${madeFlagDay(at)} ${word}</span>` : ''; }
+// 날짜 + 마지막으로 적은 사람(이름이 있으면 이름을, 없으면(예전 기록) 낱말을 보여 줌 — showWord 면 둘 다: 풀었음·지웠음처럼 낱말이 꼭 필요할 때)
+function madeFlagMeta(at, by, word, showWord) {
+  if (!at) return '';
+  const d = madeFlagDay(at), who = by ? escHtml(by) : '';
+  let full = d; try { full = new Date(at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { /* 날짜만 */ }
+  return `<span class="mf-meta" title="${escHtml(full)} ${word}${who ? ' · ' + who : ' · 기입한 사람 기록 없음'}">${d} ${who ? (showWord ? word + ' · ' + who : who) : word}</span>`;
+}
 // 묶음(상품)의 옵션 목록 [{key, name}] — 제작 상품·셀메이트 연결 중국 상품 = 셀메이트 옵션, 미등록 중국 상품 = 입고 예정 있는 중국 옵션(표에 보이는 줄)
 function madeFlagOpts(g) {
   if (g.rows && g.rows.length) return g.rows.map(r => ({ key: madeFlagKey(g.key, r.opt), name: `${g.name} / ${r.opt || '단일'}` }));
@@ -14856,7 +14865,10 @@ function madeFlagModeHtml(mode, attrs, fn) {   // mode = 'each' | 'total' | null
 // 옵션 줄의 칸: [□ 남은 수량 소진 후 품절] · 최소 주문 수량 [ ]장 (+ 날짜)
 function madeFlagOptCtl(key, name) {
   const f = madeFlag(key) || {}, ed = madeFlagEdit(), k = escHtml(key), n = escHtml(name || '');
-  const em = f.eol ? madeFlagMeta(f.eol_at, f.eol_by, '체크') : '', mm = f.moq ? madeFlagMeta(f.moq_at, f.moq_by, '기입') : '';
+  const em = f.eol ? madeFlagMeta(f.eol_at, f.eol_by, '체크') : madeFlagMeta(f.eol_at, f.eol_by, '해제', true);   // 풀어도 누가 풀었는지 남음
+  let mm = f.moq ? madeFlagMeta(f.moq_at, f.moq_by, '기입') : madeFlagMeta(f.moq_at, f.moq_by, '지움', true);
+  // 각각/통합을 바꾼 사람 — 수량을 적은 사람·날과 같으면 한 번만 보여 줌
+  if (f.mode_at && (!f.moq || f.mode_by !== f.moq_by || madeFlagDay(f.mode_at) !== madeFlagDay(f.moq_at))) mm += madeFlagMeta(f.mode_at, f.mode_by, MADE_MOQ_MODE[f.moq_mode === 'total' ? 'total' : 'each'] + ' 선택', true);
   const eol = ed ? `<label class="mf-eol${f.eol ? ' on' : ''}" title="남은 수량 소진 후 품절 — 체크하면 이 옵션은 다시 주문하지 않아요(주문하기 담기에서 빠짐)"><input type="checkbox" data-k="${k}" data-n="${n}"${f.eol ? ' checked' : ''} onchange="madeFlagEol(this)" aria-label="${n} 남은 수량 소진 후 품절"> 소진 후 품절</label>`
     : (f.eol ? '<span class="mf-eol on">소진 후 품절</span>' : '');
   const mode = f.moq_mode === 'total' ? 'total' : 'each';
@@ -14866,7 +14878,7 @@ function madeFlagOptCtl(key, name) {
   return `<div class="mf-ctl mf-opt">${eol ? `<span class="mf-item">${eol}${em}</span>` : ''}${moq ? `<span class="mf-item">${moq}${mm}</span>` : ''}</div>`;
 }
 const madeFlagTd = (key, name) => `<td class="mf-td">${madeFlagOptCtl(key, name)}</td>`;   // 옵션 줄 맨 오른쪽 칸(2026-11-22 — 이름 아래에 두면 줄이 길어져 오른쪽 숫자가 어느 옵션 것인지 헷갈림)
-const MADE_FLAG_TH = '<th class="mf-th" style="text-align:left;">소진 후 품절 ·<br>최소 주문 수량<span class="sub" style="display:block;font-size:.66rem;font-weight:500;color:#6b7280;">옵션별 · 날짜 = 기입일</span></th>';
+const MADE_FLAG_TH = '<th class="mf-th" style="text-align:left;">소진 후 품절 ·<br>최소 주문 수량<span class="sub" style="display:block;font-size:.66rem;font-weight:500;color:#6b7280;">옵션별 · 날짜·이름 = 마지막 기입</span></th>';
 // 상품 줄: 옵션 상태 요약 + [□ 일괄 기입] — 켜면 모든 옵션에 한 번에 적는 칸
 function madeFlagGroupCtl(g) {
   const opts = madeFlagOpts(g); if (!opts.length) return '';
@@ -14931,24 +14943,24 @@ function madeFlagGroupOf(gk) {
 function madeFlagBulkToggle(el) { const k = el.dataset.g; el.checked ? madeState.flagBulk.add(k) : madeState.flagBulk.delete(k); madeStkRerender(el); }
 function madeFlagRow(key, name, patch) {
   const cur = madeFlag(key) || {};
-  return { item_key: key, item_name: name || cur.item_name || null, eol: !!cur.eol, eol_at: cur.eol_at ?? null, eol_by: cur.eol_by ?? null,
-    moq: cur.moq ?? null, moq_at: cur.moq_at ?? null, moq_by: cur.moq_by ?? null, moq_mode: cur.moq_mode === 'total' ? 'total' : 'each', ...patch, updated_at: new Date().toISOString() };
+  return { item_key: key, item_name: name || cur.item_name || null, eol: !!cur.eol, moq: cur.moq ?? null, moq_mode: cur.moq_mode === 'total' ? 'total' : 'each', ...patch };   // 날짜·이름은 서버가 찍는다
 }
 async function madeFlagSaveRows(rows, el) {   // 여러 줄을 한 번에 저장(일괄 기입) — 실패하면 아무것도 안 바뀜
   const view = madeViewAnchor(el);   // 저장 뒤 다시 그려도 보던 자리 그대로
   if (el) el.disabled = true;
   let ok = false;
   try {
-    await dbProxy('made_item_flags?on_conflict=item_key', { method: 'POST', body: JSON.stringify(rows.length === 1 ? rows[0] : rows), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
-    for (const r of rows) madeState.flags.set(r.item_key, r);
+    const saved = await dbProxy('made_item_flags?on_conflict=item_key', { method: 'POST', body: JSON.stringify(rows.length === 1 ? rows[0] : rows), headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+    const back = new Map((Array.isArray(saved) ? saved : []).map(x => [x.item_key, x]));   // 서버가 날짜·이름을 찍은 줄
+    for (const r of rows) madeState.flags.set(r.item_key, back.get(r.item_key) || { ...(madeFlag(r.item_key) || {}), ...r });
     ok = true;
   } catch (e) { showToast('저장 실패: ' + e.message); }
   madeStkRender(); if (madeState.rows) madeRender();
   madeViewRestore(view);
   return ok;
 }
-const madeFlagEolPatch = on => on ? { eol: true, eol_at: new Date().toISOString(), eol_by: (SESSION && SESSION.name) || '' } : { eol: false, eol_at: null, eol_by: null };
-const madeFlagMoqPatch = n => n == null ? { moq: null, moq_at: null, moq_by: null } : { moq: n, moq_at: new Date().toISOString(), moq_by: (SESSION && SESSION.name) || '' };
+const madeFlagEolPatch = on => ({ eol: !!on });
+const madeFlagMoqPatch = n => ({ moq: n == null ? null : n });
 function madeFlagMoqRead(el, back) {   // 칸 값 → 정수 | null(비움) | undefined(틀림)
   const raw = String(el.value || '').trim(), n = raw === '' ? null : Number(raw);
   if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 1000000)) { showToast('최소 주문 수량은 1 이상 정수로 적어 주세요'); el.value = back ?? ''; return undefined; }
@@ -15090,12 +15102,12 @@ function madeStkRender() {
   else {
     const numCell = (v, opt) => `<td style="text-align:right;${opt || ''}">${v}</td>`;
     const avgCell = (v, bold) => madeState.salesLoading && !madeState.sales ? '<span style="color:#6b7280;">…</span>'
-      : v == null ? `<span style="color:#6b7280;" title="${madeState.sales ? '카페24에서 같은 상품을 못 찾았어요(상품명이 다르면 주문 점검 탭에서 셀메이트 수동 매칭)' : '판매 수치를 불러오지 못했어요'}">—</span>`
+      : v == null ? `<span style="color:#6b7280;" title="${madeState.sales ? '카페24에서 같은 상품을 못 찾았어요(상품명이 다르면 표 위 노란 안내에서 그 상품 이름을 눌러 맞춰 주세요)' : '판매 수치를 불러오지 못했어요'}">—</span>`
       : `<span style="${bold ? 'font-weight:800;' : ''}color:${v > 0 ? '#4338ca' : '#9ca3af'};"${v === 0 ? ' title="최근 7일 주문 없음"' : ''}>${madeAvgFmt(v)}</span>`;
     const salesNote = madeState.salesErr ? `<div style="font-size:.74rem;color:#b91c1c;margin-bottom:6px;">하루 평균 주문을 불러오지 못했어요 — ${escHtml(madeState.salesErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="madeSalesFetch()">다시 불러오기</button></div>`
       : madeState.salesLoading ? '<div style="font-size:.74rem;color:#6b7280;margin-bottom:6px;"><i class="fa-solid fa-spinner fa-spin"></i> 카페24에서 최근 7일 하루 평균 주문을 불러오는 중…</div>'
-      : madeState.sales ? `<div style="font-size:.72rem;color:#6b7280;margin-bottom:6px;">하루 평균 주문 = 최근 7일(${escHtml(madeState.sales.end)}까지) 카페24 주문 − 취소 ÷ 7 · 7일 안에 처음 팔린 신상품은 판매한 날수로 나눔 · 주문 점검 탭과 같은 기준</div>`
-        + (salesOrphans.length ? `<div style="font-size:.74rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> 카페24에서 팔리는데 셀메이트 파일의 상품과 이름이 맞지 않아 평균을 못 붙인 자체제작 상품 ${salesOrphans.length}개: ${salesOrphans.slice(0, 6).map(r => `<b>${escHtml(r.product_name)}</b>(하루 ${madeAvgFmt(r.avg7)})`).join(', ')}${salesOrphans.length > 6 ? ' …' : ''} — 주문 점검 탭에서 '셀메이트 상품 찾기'로 매칭하면 여기에도 붙어요.</div>` : '')
+      : madeState.sales ? `<div style="font-size:.72rem;color:#6b7280;margin-bottom:6px;">하루 평균 주문 = 최근 7일(${escHtml(madeState.sales.end)}까지) 카페24 주문 − 취소 ÷ 7 · 7일 안에 처음 팔린 신상품은 판매한 날수로 나눔</div>`
+        + (salesOrphans.length ? `<div style="font-size:.74rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> 카페24에서 팔리는데 셀메이트 파일의 상품과 이름이 맞지 않아 평균을 못 붙인 자체제작 상품 ${salesOrphans.length}개: ${salesOrphans.map(r => madeFlagEdit() ? `<button type="button" onclick="madeMatchOpen(${Number(r.product_no)})" title="눌러서 셀메이트 상품과 맞추기" style="border:1px solid #fcd34d;background:#fff;color:#92400e;border-radius:6px;padding:1px 7px;margin:2px 2px 2px 0;font-size:.72rem;font-weight:700;cursor:pointer;">${escHtml(r.product_name)} <span style="font-weight:500;">(하루 ${madeAvgFmt(r.avg7)})</span></button>` : `<b>${escHtml(r.product_name)}</b>(하루 ${madeAvgFmt(r.avg7)})`).join(' ')}${madeFlagEdit() ? ' — 이름을 누르면 셀메이트 상품과 맞출 수 있어요.' : ''}</div>` : '')
       : '';
     let html = salesNote + (madeRecentLegend() ? `<div style="font-size:.72rem;color:#6b7280;margin-bottom:6px;">${madeRecentLegend()}</div>` : '') + `<div class="table-wrap made-cn-wrap"><table class="made-cn-tbl mo-tbl">
       <thead><tr><th style="text-align:left;">상품 / 옵션</th><th>바코드번호<div style="font-size:.66rem;font-weight:500;color:#6b7280;">셀메이트</div></th><th>하루 평균 주문<div style="font-size:.66rem;font-weight:500;color:#6b7280;">최근 7일·어제까지</div></th><th>현재재고</th><th>미발송</th><th>가용<div style="font-size:.66rem;font-weight:500;color:#6b7280;">재고−미발송</div></th>
@@ -15516,7 +15528,7 @@ async function madeSetTag(no, patch) {
   try {
     await dbProxy('made_products?on_conflict=product_no', { method: 'POST', body: JSON.stringify(row), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
     madeState.tags.set(no, row);
-    madeRender();
+    madeRender(); madeStkRender();
   } catch (e) { showToast('저장 실패: ' + e.message); }
 }
 function madeSetOrigin(no, v) { madeSetTag(no, { origin: v || null }); }
@@ -15530,7 +15542,7 @@ function madeStockOf(r, tag) {
 }
 function madeMatchOpen(no) {
   if (!madeState.stock) { showToast('먼저 셀메이트 재고 CSV를 올려주세요'); return; }
-  const r = (madeState.rows || []).find(x => x.product_no === no);
+  const r = (madeState.rows || []).find(x => x.product_no === no) || ((madeState.sales || {}).rows || []).find(x => x.product_no === no);
   if (!r) return;
   const tag = madeState.tags.get(no) || {};
   const old = $('made-match-modal'); if (old) old.remove();
@@ -15571,6 +15583,7 @@ async function madeMatchSet(no, name) {
 function madeLeadOf(tag) { return (tag && tag.lead_days) || (tag && tag.origin ? MADE_LEAD[tag.origin] : null); }
 
 function madeRender() {
+  if (!$('made-result')) return;   // '주문 점검' 소메뉴 없앰(2026-12-02) — 그릴 곳이 없음
   const rows = madeState.rows || [];
   const hasStock = !!madeState.stock;
   // 옵션 단위 판정 (발주는 옵션별 — 2026-09-03 사용자 지정) → 상품 판정 = 옵션 중 최악, 권장 = 옵션 합

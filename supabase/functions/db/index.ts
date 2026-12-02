@@ -55,8 +55,8 @@ const TABLE_ROLES: Record<string, string[]> = {
   agent_reports: ["admin"],   // 매출 분석 에이전트 리포트 (2026-09-10) — 매출 절대액이 들어 있어 관리자만. 쓰기는 sales-agent 함수(service_role)
   agent_actions: ["admin"],   // 에이전트 할 일 완료 체크 (2026-09-11, ~/dnrb-agents) — 관리자가 읽고 씀(upsert on_conflict=agent,action_id)
   detail_reviews: ["admin"],  // 상세페이지 점검 결과 (2026-09-13, ~/dnrb-agents) — 읽기만(쓰기는 detail-agent 함수 service_role)
-  automation_runs: ["admin"],      // 매일 작업 자동화 실행 요청·진행·결과 (2026-11-02, ~/daily-ops, migrations/0076) — 관리자가 요청, 맥 대기 프로그램이 같은 계정으로 갱신
-  automation_workers: ["admin"],   // 맥 대기 프로그램 생존 신호 (2026-11-02) — 화면은 읽기, 맥이 upsert
+  automation_runs: ["admin", "staff"],      // 매일 작업 자동화 실행 요청·진행·결과 (2026-11-02, ~/daily-ops, migrations/0076) — 요청·갱신은 대표 계정(admin)만(맥 대기 프로그램도 그 계정), 다른 관리자·MD는 보기만(아래 규칙, 2026-12-02)
+  automation_workers: ["admin", "staff"],   // 맥 대기 프로그램 생존 신호 (2026-11-02) — 화면은 읽기, 맥이 upsert. 대표 계정 외에는 이름·마지막 신호 시각만 읽기
 };
 // 본인 것만 쓰기·수정·삭제 가능한 테이블과 작성자 컬럼 (클라이언트 규칙을 서버에서 강제)
 const AUTHOR_FIELDS: Record<string, string> = {
@@ -107,6 +107,11 @@ Deno.serve(async (req) => {
       const qs0 = new URLSearchParams(p.split("?")[1] ?? "");
       if (m !== "GET" || (table === "made_check_files" && qs0.get("kind") !== "eq.cell")) return json({ error: "접근 권한이 없습니다" }, 403);
     }
+    // 자동화 실행(2026-12-02 사용자 요청) — 누르는 것(요청)·진행 갱신은 대표 계정(id admin) 하나만. 다른 관리자·MD/컨텐츠는 진행·결과를 보기만 한다
+    if ((table === "automation_runs" || table === "automation_workers") && me.id !== "admin") {
+      if (m !== "GET") return json({ error: "자동화 실행은 대표 계정만 할 수 있어요" }, 403);
+      if (table === "automation_workers" && new URLSearchParams(p.split("?")[1] ?? "").get("select") !== "name,last_seen") return json({ error: "접근 권한이 없습니다" }, 403);   // 맥 이름(host)은 안 보냄
+    }
     if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
       const own = new URLSearchParams(p.split("?")[1] ?? "").get("user_id") === `eq.${me.id}`;
       if (m !== "GET" || !own) return json({ error: "접근 권한이 없습니다" }, 403);
@@ -143,6 +148,19 @@ Deno.serve(async (req) => {
         const row: Record<string, unknown> = { user_id: me.id, ok: src.ok === true, standalone: src.standalone === true };
         for (const [k, n] of Object.entries(TXT)) row[k] = src[k] == null ? null : String(src[k]).slice(0, n);
         body = row;
+      }
+    }
+    // 주문 점검의 소진 후 품절·최소 주문 수량·각각/통합(2026-12-02 사용자 요청) — 누가 마지막으로 적었는지는 서버가 기록한다:
+    // 화면이 보낸 날짜·이름 칸은 버리고 updated_by 를 로그인 계정 이름으로 덮어쓴다 → DB 트리거(migrations/0098)가 값이 바뀐 칸에만 날짜·이름을 찍는다. 지우기는 관리자만
+    if (table === "made_item_flags" && m !== "GET") {
+      if (m === "DELETE" && me.role !== "admin") return json({ error: "기록은 관리자만 지울 수 있습니다" }, 403);
+      if (m !== "DELETE") {
+        if (!body || typeof body !== "object") return json({ error: "잘못된 요청" }, 400);
+        for (const r of (Array.isArray(body) ? body : [body]) as Record<string, unknown>[]) {
+          if (!r || typeof r !== "object") return json({ error: "잘못된 요청" }, 400);
+          for (const k of ["eol_at", "eol_by", "moq_at", "moq_by", "mode_at", "mode_by", "updated_at"]) delete r[k];
+          r.updated_by = String(me.name ?? "").slice(0, 60);
+        }
       }
     }
     if (table === "stable_apply_log" || table === "soldout_fix_log") {   // 반영·변경 기록 — 추가만 가능, 처리자 이름은 로그인 계정으로 서버가 덮어쓴다
