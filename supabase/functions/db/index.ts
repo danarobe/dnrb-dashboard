@@ -122,6 +122,9 @@ Deno.serve(async (req) => {
     // ① 리소스 임베딩(select=*,app_users(*) 같은 FK 따라가기) 금지 — 화이트리스트 밖 테이블(app_users 비밀번호 해시 등)이 읽히는 통로
     if (/\(/.test(qsAll.get("select") ?? "") || [...qsAll.keys()].some((k) => k.includes("."))) return json({ error: "허용되지 않은 조회" }, 400);
     // ② 조건 없는 PATCH/DELETE 금지 — 표 전체를 지우거나 바꾸는 요청 차단
+    // ①-2 쓰기 요청의 columns=(넣을 칸 고르기) 금지 — 서버가 본문에 덮어쓴 처리자·작성자 칸(updated_by·by_name·requester_name·user_id 등)이 빠져
+    //   남의 이름으로 남거나 비게 되는 길을 모든 표에서 막는다(보안 점검 2026-12-02 — 화면·연동 어디서도 쓰지 않는 기능)
+    if (m !== "GET" && qsAll.has("columns")) return json({ error: "허용되지 않은 요청" }, 400);
     const FILTER_FREE = new Set(["select", "order", "limit", "offset", "columns", "on_conflict"]);
     if ((m === "PATCH" || m === "DELETE") && ![...qsAll.keys()].some((k) => !FILTER_FREE.has(k))) return json({ error: "조건 없는 수정·삭제는 허용되지 않습니다" }, 400);
     // ③ Prefer 헤더는 알려진 값만
@@ -155,8 +158,6 @@ Deno.serve(async (req) => {
     // 화면이 보낸 날짜·이름 칸은 버리고 updated_by 를 로그인 계정 이름으로 덮어쓴다 → DB 트리거(migrations/0098)가 값이 바뀐 칸에만 날짜·이름을 찍는다. 지우기는 관리자만
     if (table === "made_item_flags" && m !== "GET") {
       if (m === "DELETE" && me.role !== "admin") return json({ error: "기록은 관리자만 지울 수 있습니다" }, 403);
-      // columns= 로 '넣을 칸'을 고르면 서버가 붙인 updated_by 가 빠져 앞 사람 이름으로 기록될 수 있다 → 쓰기에는 금지(보안 점검 2026-12-02)
-      if (new URLSearchParams(p.split("?")[1] ?? "").has("columns")) return json({ error: "허용되지 않은 요청" }, 400);
       if (m !== "DELETE") {
         if (!body || typeof body !== "object") return json({ error: "잘못된 요청" }, 400);
         for (const r of (Array.isArray(body) ? body : [body]) as Record<string, unknown>[]) {
