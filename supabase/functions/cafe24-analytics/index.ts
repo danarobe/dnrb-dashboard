@@ -3901,14 +3901,20 @@ Deno.serve(async (req) => {
       const endMs = new Date(e).getTime();
       const todayKstFs = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
       if (!Number.isFinite(endMs) || ymd(endMs) !== e || e >= todayKstFs) return json({ error: "end_date는 어제까지의 올바른 날짜여야 해요" }, 400);
-      const hitFs = await fromCache(); if (hitFs) return json(hitFs);
+      // 보안 검토 2차(2026-12-02): 직원에게 열면서 — ① 저장 결과 무시(nocache)는 관리자만 ② 상품별 결과를 30분 저장해 같은 상품을 다시 훑지 않음
+      //   ③ 한 번 부를 때 카페24 주문 조회는 최대 600번(넘으면 남은 상품은 '확인 못 함') ④ 직원에게는 실패 사유를 '확인 못 함'으로만
+      const isAdminFs = authed.role === "admin";
+      const hitFs = isAdminFs ? await fromCache() : await cacheGet(cacheKey, CACHE_TTL_MS); if (hitFs) return json(hitFs);
+      const fsKey = (no: number) => `fs:${no}:${e}`;
       const from = ymd(endMs - dayMs), before = endMs - 2 * dayMs;
+      let budget = 600;
       const created = new Map<number, string>();
       for (let i = 0; i < nos.length; i += 100) {
         const b = await apiGet(`${API_BASE}/admin/products?product_no=${nos.slice(i, i + 100).join(",")}&fields=product_no,created_date&limit=100`, token);
         for (const x of (b.products ?? []) as Record<string, unknown>[]) created.set(Number(x.product_no), String(x.created_date ?? "").slice(0, 10));
       }
       const page = async (no: number, a: string, b: string, limit: number, offset: number) => {
+        if (budget-- <= 0) throw new Error("이번 조회의 카페24 호출 한도를 다 써서 확인하지 못함");
         const body = await apiGet(`${API_BASE}/admin/orders?start_date=${a}&end_date=${b}&date_type=pay_date&product_no=${no}&embed=items&fields=order_id,payment_date,items&limit=${limit}&offset=${offset}`, token);
         const list = (body.orders ?? []) as Record<string, any>[];
         const hits = list.filter((o) => ((o.items ?? []) as Record<string, any>[]).some((it) => Number(it.product_no) === no));
@@ -3921,6 +3927,8 @@ Deno.serve(async (req) => {
       const fWorker = async () => {
         while (fi < nos.length) {
           const no = nos[fi++];
+          const saved = (noCache && isAdminFs) ? null : await cacheGet(fsKey(no), CACHE_TTL_MS);
+          if (saved) { out[String(no)] = saved as typeof out[string]; continue; }
           try {
             const c = created.get(no) ?? "";
             if (!/^\d{4}-\d{2}-\d{2}$/.test(c)) { out[String(no)] = { error: "상품 등록일을 못 읽음" }; continue; }
@@ -3932,7 +3940,7 @@ Deno.serve(async (req) => {
               const r = await page(no, ymd(a), ymd(b), 20, 0);
               sold = r.hits.length > 0;
             }
-            if (sold) { out[String(no)] = { sold_before: true }; continue; }
+            if (sold) { out[String(no)] = { sold_before: true }; await cacheSet(fsKey(no), out[String(no)]); continue; }
             if (b >= cMs) { out[String(no)] = { error: "등록이 너무 오래돼 과거 판매를 다 확인하지 못함" }; continue; }
             let first: string | null = null, orders = 0;
             for (let offset = 0; offset < CAFE24_MAX_OFFSET; offset += 500) {
@@ -3941,10 +3949,12 @@ Deno.serve(async (req) => {
               if (r.n < 500) break;
             }
             out[String(no)] = { sold_before: false, first_sale_at: first, orders_48h: orders };
+            await cacheSet(fsKey(no), out[String(no)]);
           } catch (err) { out[String(no)] = { error: String((err as Error)?.message ?? err).slice(0, 160) }; }
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, nos.length) }, fWorker));
+      if (!isAdminFs) for (const x of Object.values(out)) if (x.error) x.error = "확인 못 함";
       const fsBody = { from: `${from}T00:00:00+09:00`, to: `${ymd(endMs + dayMs)}T00:00:00+09:00`, products: out };
       return Object.values(out).some((x) => x.error) ? json(fsBody) : await respond(fsBody);   // 실패가 섞인 결과는 저장하지 않음
     }
