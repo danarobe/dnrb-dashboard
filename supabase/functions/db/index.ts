@@ -92,6 +92,9 @@ Deno.serve(async (req) => {
     //   '?'가 둘 이상이면 검사는 두 번째 '?' 앞까지만 보고, ';'는 DB API가 '&'처럼 나눌 수 있고, '#' 뒤는 전달되지 않는다 → 이런 글자가 날것으로 든 주소는 거절
     //   (화면은 값을 encodeURIComponent 로 넣으므로 %3F·%3B·%23 으로 가고, 그것은 양쪽이 같은 뜻으로 읽는다)
     if (p.indexOf("?") !== p.lastIndexOf("?") || p.includes("#") || p.includes(";")) return json({ error: "잘못된 요청" }, 400);
+    //   탭·줄바꿈 같은 제어 글자도 거절 — 주소로 보낼 때 조용히 빠져서 'col<탭>umns' 가 검사는 지나고 DB API에는 'columns' 로 간다
+    // deno-lint-ignore no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(p)) return json({ error: "잘못된 요청" }, 400);
     if (!/^[a-z_]+$/.test(table) || !TABLE_ROLES[table]) return json({ error: "허용되지 않은 테이블" }, 403);
     // AI 에이전트 표(보고서·할 일·상세 점검)는 관리자 + 허용 목록(agent_users)의 직원 (2026-09-28 사용자 요청)
     const AGENT_TABLES = new Set(["agent_reports", "agent_actions", "detail_reviews"]);
@@ -124,7 +127,9 @@ Deno.serve(async (req) => {
     // ── 보안 점검(2026-09-22) — 쿼리스트링 제한 ──
     const qsAll = new URLSearchParams(p.split("?")[1] ?? "");
     // ① 리소스 임베딩(select=*,app_users(*) 같은 FK 따라가기) 금지 — 화이트리스트 밖 테이블(app_users 비밀번호 해시 등)이 읽히는 통로
-    if (/\(/.test(qsAll.get("select") ?? "") || [...qsAll.keys()].some((k) => k.includes("."))) return json({ error: "허용되지 않은 조회" }, 400);
+    if (qsAll.getAll("select").some((v) => /\(/.test(v)) || [...qsAll.keys()].some((k) => k.includes("."))) return json({ error: "허용되지 않은 조회" }, 400);
+    // ①-1 조건이 아닌 예약 항목을 두 번 적는 것 금지 — 검사는 첫 값을, DB API는 다른 값을 쓸 수 있다(보안 점검 2026-12-02)
+    for (const k of ["select", "columns", "on_conflict", "order", "limit", "offset"]) if (qsAll.getAll(k).length > 1) return json({ error: "허용되지 않은 조회" }, 400);
     // ② 조건 없는 PATCH/DELETE 금지 — 표 전체를 지우거나 바꾸는 요청 차단
     // ①-2 쓰기 요청의 columns=(넣을 칸 고르기) 금지 — 서버가 본문에 덮어쓴 처리자·작성자 칸(updated_by·by_name·requester_name·user_id 등)이 빠져
     //   남의 이름으로 남거나 비게 되는 길을 모든 표에서 막는다(보안 점검 2026-12-02 — 화면·연동 어디서도 쓰지 않는 기능)
@@ -238,7 +243,9 @@ Deno.serve(async (req) => {
       "Content-Type": "application/json",
     };
     if (prefer) headers["Prefer"] = String(prefer);
-    const upstream = await fetch(`${SB_URL}/rest/v1/${p}`, {
+    // 검사한 조건을 다시 적어서 보낸다(받은 글자를 그대로 넘기지 않음) — 위에서 본 것과 DB API가 읽는 것이 늘 같도록(보안 점검 2026-12-02)
+    const fwdQs = qsAll.toString();
+    const upstream = await fetch(`${SB_URL}/rest/v1/${table}${fwdQs ? "?" + fwdQs : ""}`, {
       method: m,
       headers,
       body: m === "GET" ? undefined : (body !== undefined ? JSON.stringify(body) : undefined),
