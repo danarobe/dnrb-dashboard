@@ -110,7 +110,8 @@ Deno.serve(async (req) => {
     // 자동화 실행(2026-12-02 사용자 요청) — 누르는 것(요청)·진행 갱신은 대표 계정(id admin) 하나만. 다른 관리자·MD/컨텐츠는 진행·결과를 보기만 한다
     if ((table === "automation_runs" || table === "automation_workers") && me.id !== "admin") {
       if (m !== "GET") return json({ error: "자동화 실행은 대표 계정만 할 수 있어요" }, 403);
-      if (table === "automation_workers" && new URLSearchParams(p.split("?")[1] ?? "").get("select") !== "name,last_seen") return json({ error: "접근 권한이 없습니다" }, 403);   // 맥 이름(host)은 안 보냄
+      // 맥 이름(host)은 안 보냄 — 주소 전체가 화면이 쓰는 그 한 가지일 때만(보안 점검 2026-12-02: select 를 두 번 적거나 host 조건으로 떠보는 길을 막음)
+      if (table === "automation_workers" && p !== "automation_workers?name=eq.mac&select=name,last_seen") return json({ error: "접근 권한이 없습니다" }, 403);
     }
     if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
       const own = new URLSearchParams(p.split("?")[1] ?? "").get("user_id") === `eq.${me.id}`;
@@ -154,6 +155,8 @@ Deno.serve(async (req) => {
     // 화면이 보낸 날짜·이름 칸은 버리고 updated_by 를 로그인 계정 이름으로 덮어쓴다 → DB 트리거(migrations/0098)가 값이 바뀐 칸에만 날짜·이름을 찍는다. 지우기는 관리자만
     if (table === "made_item_flags" && m !== "GET") {
       if (m === "DELETE" && me.role !== "admin") return json({ error: "기록은 관리자만 지울 수 있습니다" }, 403);
+      // columns= 로 '넣을 칸'을 고르면 서버가 붙인 updated_by 가 빠져 앞 사람 이름으로 기록될 수 있다 → 쓰기에는 금지(보안 점검 2026-12-02)
+      if (new URLSearchParams(p.split("?")[1] ?? "").has("columns")) return json({ error: "허용되지 않은 요청" }, 400);
       if (m !== "DELETE") {
         if (!body || typeof body !== "object") return json({ error: "잘못된 요청" }, 400);
         for (const r of (Array.isArray(body) ? body : [body]) as Record<string, unknown>[]) {
