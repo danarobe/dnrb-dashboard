@@ -2426,6 +2426,16 @@ Deno.serve(async (req) => {
         const meta = new Map(prodRows.map((r) => [String(r.sname), r]));
         const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "FREE", "F"];
         const koOnly = (v: unknown) => { const raw = String(v ?? "").trim(); const ko = raw.replace(/\p{Script=Han}/gu, "").replace(/\s+/g, " ").trim(); return ko || raw; };   // "黑灰검회" → "검회" (한글이 없으면 원래 글자 그대로)
+        // 위안 단가(2026-12-02 사용자 결정 — 상품 관리 시스템의 원가는 '주문 단가 × 250원'으로 고정): 그 품번이 들어온 **가장 최근 입고**(출고일, 같으면 입고 번호)의 단가.
+        //   한 입고 안에서 옵션마다 단가가 다르면 가장 높은 값. 실질 단가(cost)는 그대로 같이 준다(워크스페이스 마진 계산은 실질 단가 그대로).
+        const shipDay = new Map(ships.map((s) => [Number(s.id), String(s.ship_date ?? "")]));
+        const yuanBy = new Map<string, { day: string; id: number; yuan: number }>();
+        for (const l of lines) {
+          const name = String(l.sname ?? ""), y = Number(l.unit_price), id = Number(l.shipment_id); if (!name || l.unit_price == null || !(y > 0)) continue;
+          const day = shipDay.get(id) ?? "", cur = yuanBy.get(name);
+          if (!cur || day > cur.day || (day === cur.day && id > cur.id)) yuanBy.set(name, { day, id, yuan: y });
+          else if (day === cur.day && id === cur.id && y > cur.yuan) cur.yuan = y;
+        }
         const by = new Map<string, { colors: string[]; sizes: string[]; cost: { sum: number; qty: number }; all: { sum: number; qty: number }; qty: number }>();
         for (const l of lines) {
           const name = String(l.sname ?? ""); if (!name) continue;
@@ -2445,7 +2455,8 @@ Deno.serve(async (req) => {
           const order = (x: string) => { const i = SIZE_ORDER.indexOf(x.toUpperCase()); return i < 0 ? 99 : i; };
           return { sname, fabric: txt(meta.get(sname)?.fabric, 200), line: meta.get(sname)?.line ?? null, label: meta.get(sname)?.label === true,
             colors: g.colors, sizes: [...g.sizes].sort((a, b) => order(a) - order(b)), qty: g.qty,
-            cost: use.qty > 0 ? Math.round(use.sum / use.qty) : null, cost_with: g.cost, cost_all: g.all };
+            cost: use.qty > 0 ? Math.round(use.sum / use.qty) : null, cost_with: g.cost, cost_all: g.all,
+            yuan: yuanBy.get(sname)?.yuan ?? null, yuan_date: yuanBy.get(sname)?.day || null };
         });
         return json({ products, generated_at: new Date().toISOString() });
       }
