@@ -1002,12 +1002,13 @@
       <div onclick="homeFold('trending')" style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;padding:9px 4px;margin-bottom:6px;">
         <i id="hf-caret-trending" class="fa-solid fa-chevron-down" style="font-size:.7rem;color:#6b7280;transition:transform .18s;"></i>
         <b style="font-size:.85rem;color:#1e1b4b;">판매량 급증 TOP 10</b>
-        <span style="font-size:.7rem;color:#6b7280;">최근 7일 vs 직전 7일</span>
+        <span style="font-size:.7rem;color:#6b7280;">최근 7일 vs 직전 7일 · 첫 판매 48시간 이내 신상품 제외</span>
       </div>
       <div id="hf-body-trending">
         <div style="background:#fff;border:1.5px solid #fdba74;border-radius:12px;padding:16px 18px;margin-bottom:14px;">
           <div style="margin-bottom:10px;"><span id="home-trending-period" style="font-size:.75rem;color:#6b7280;"></span></div>
           <div id="home-trending" style="font-size:.82rem;color:#6b7280;">—</div>
+          <div id="home-first48" style="font-size:.82rem;color:#6b7280;"></div>
         </div>
       </div>
 
@@ -21837,6 +21838,9 @@ function crCohortRender(d) {
    기준: ① 이번 주 주문수량 10개 이상(노이즈 필터)
         ② 정렬 = 평활 성장배수 (이번주+5)/(지난주+5) — 저볼륨 과대평가 방지
         ③ 지난주 0개 → NEW 뱃지 (신상품 급등)
+        ④ 2026-12-02 사용자 요청: 첫 수량이 팔린 지 48시간 이내인 상품은 빼고(에이전트 상품 전략 보고서와 같은 기준) 아래에 '첫 판매 48시간 이내 신상품'으로 따로.
+           기준 시각 = 어제 밤 12시 → 그저께 00시 이후 첫 결제. 후보 = 이틀에 팔렸고 앞 12일엔 안 팔린 상품, 확정 = 서버 firstsale(등록일부터 결제 기록).
+           확인이 안 되면 빼지 않고 그대로 두며 경고만(추측 안 함)
    주문수량 기준(취소 미차감): 취소는 늦게 발생해 최근 주가 왜곡되는 것 방지 */
 const trendState = { loading: false, loaded: false };
 async function loadTrending(force) {
@@ -21854,14 +21858,32 @@ async function loadTrending(force) {
     const prevEnd   = new Date(curStart.getTime() - day);
     const prevStart = new Date(prevEnd.getTime() - 6 * day);
 
-    const [cur, prev] = await Promise.all([
+    const twoStart  = new Date(yest.getTime() - day);
+    const [cur, prev, two] = await Promise.all([
       anGet({ action: 'summary', start_date: dstr(curStart), end_date: dstr(yest) }),
       anGet({ action: 'summary', start_date: dstr(prevStart), end_date: dstr(prevEnd) }),
+      anGet({ action: 'summary', start_date: dstr(twoStart), end_date: dstr(yest) }).catch(() => null),
     ]);
     const prevMap = new Map((prev.rows || []).map(r => [r.product_no, r]));
+    // 첫 판매 48시간 이내 신상품 — 후보(이틀 판매 > 0, 이번 주 판매 ≤ 이틀 판매, 지난주 0)를 서버가 결제 기록으로 확정
+    const curMap = new Map((cur.rows || []).map(r => [r.product_no, r]));
+    const twoRows = two ? (two.rows || []) : [];
+    const cand = twoRows.filter(r => r.order_qty > 0 && (curMap.get(r.product_no)?.order_qty || 0) <= r.order_qty && !(prevMap.get(r.product_no)?.order_qty > 0))
+      .sort((a, b) => b.order_qty - a.order_qty).map(r => r.product_no).slice(0, 150);
+    let fsKnown = !!two, first48 = new Map();
+    if (two && cand.length) {
+      try {
+        const fs = await anGet({ action: 'firstsale', product_nos: cand.join(','), end_date: dstr(yest) });
+        for (const no of cand) {
+          const x = (fs.products || {})[String(no)];
+          if (!x || x.error || (x.sold_before === false && !x.first_sale_at)) { fsKnown = false; continue; }
+          if (x.sold_before === false) first48.set(no, x.first_sale_at);
+        }
+      } catch (e) { fsKnown = false; }
+    }
     const MIN_QTY = 10, K = 5;
     const top = (cur.rows || [])
-      .filter(r => r.order_qty >= MIN_QTY)
+      .filter(r => r.order_qty >= MIN_QTY && !first48.has(r.product_no))
       .map(r => {
         const p = prevMap.get(r.product_no);
         const prevQty = p ? p.order_qty : 0;
@@ -21877,7 +21899,20 @@ async function loadTrending(force) {
       .slice(0, 10);
 
     $('home-trending-period').textContent =
-      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상`;
+      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내 제외`
+      + (fsKnown ? '' : ' (⚠ 첫 판매 시각을 일부 확인하지 못해 신상품이 섞였을 수 있어요)');
+    // 첫 판매 48시간 이내 신상품 — 이틀 판매·조회·주문율(많이 팔린 순), 첫 결제 시각은 한국 시간
+    const twoMap = new Map(twoRows.map(r => [r.product_no, r]));
+    const fsAt = at => { const t = new Date(at); if (isNaN(t)) return '—'; const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value])); return `${p.month}/${p.day} ${p.hour}:${p.minute}`; };
+    const newList = [...first48.entries()].map(([no, at]) => ({ r: twoMap.get(no) || { product_no: no, product_name: '', order_qty: 0, views: 0, rate: null }, at })).sort((a, b) => b.r.order_qty - a.r.order_qty);
+    $('home-first48').innerHTML = newList.length ? `<div style="margin-top:14px;padding-top:10px;border-top:1.5px solid #fde7d2;">
+        <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#166534;"><i class="fa-solid fa-seedling"></i> 첫 판매 48시간 이내 신상품 ${newList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">${dstr(twoStart).slice(5).replace('-', '/')}~${dstr(yest).slice(5).replace('-', '/')} 이틀 · 급증 TOP 10에서는 빠져요</span></div>
+        ${newList.map(({ r, at }) => `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
+          <span style="flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(r.product_name)}</span>
+          <span style="color:#6b7280;font-size:.75rem;">첫 판매 ${fsAt(at)}</span>
+          <span style="font-weight:700;color:#1e1b4b;">${fmt(r.order_qty)}개</span>
+          <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
+        </div>`).join('')}</div>` : '';
 
     el.innerHTML = top.length ? top.map((r, i) => {
       const badge = r.prevQty === 0

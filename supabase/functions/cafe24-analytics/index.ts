@@ -3891,12 +3891,18 @@ Deno.serve(async (req) => {
     //   상품마다 ① 등록일 ~ D-2에 **결제된** 주문이 하나라도 있으면 sold_before(최근 조각부터 80일씩, 하나 찾으면 끝)
     //   ② 없으면 D-1 ~ D의 결제 주문을 끝까지 읽어 가장 이른 결제 시각 = first_sale_at.
     //   카페24가 product_no 조건을 무시해도 틀리지 않게 품목(items)의 상품번호를 다시 확인한다. 못 읽은 상품은 error(추측하지 않음).
+    //   2026-12-02: 홈 '판매량 급증 TOP 10'도 같은 기준(사용자 요청) → 홈을 보는 관리자·MD·물류/CS 모두(첫 결제 시각만 돌려줌, 금액 없음), 30분 저장
     if (action === "firstsale") {
-      if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
+      if (!["admin", "staff", "cs"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
       const e = url.searchParams.get("end_date") ?? "";
       const nos = [...new Set((url.searchParams.get("product_nos") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 150);
       if (!nos.length || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return json({ error: "product_nos·end_date 필수" }, 400);
-      const endMs = new Date(e).getTime(), from = ymd(endMs - dayMs), before = endMs - 2 * dayMs;
+      // 보안 검토(2026-12-02): 형식만 맞고 없는 날짜(2026-13-45)는 400, 미래 날짜는 받지 않음(어제까지)
+      const endMs = new Date(e).getTime();
+      const todayKstFs = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+      if (!Number.isFinite(endMs) || ymd(endMs) !== e || e >= todayKstFs) return json({ error: "end_date는 어제까지의 올바른 날짜여야 해요" }, 400);
+      const hitFs = await fromCache(); if (hitFs) return json(hitFs);
+      const from = ymd(endMs - dayMs), before = endMs - 2 * dayMs;
       const created = new Map<number, string>();
       for (let i = 0; i < nos.length; i += 100) {
         const b = await apiGet(`${API_BASE}/admin/products?product_no=${nos.slice(i, i + 100).join(",")}&fields=product_no,created_date&limit=100`, token);
@@ -3919,13 +3925,15 @@ Deno.serve(async (req) => {
             const c = created.get(no) ?? "";
             if (!/^\d{4}-\d{2}-\d{2}$/.test(c)) { out[String(no)] = { error: "상품 등록일을 못 읽음" }; continue; }
             const cMs = new Date(c).getTime();
-            let sold = false;
-            for (let b = before; b >= cMs && !sold; b -= MAX_RANGE_DAYS * dayMs) {
+            let sold = false, chunks = 0, b = before;
+            // 상품당 과거 조회는 최대 20조각(약 4년 4개월) — 그보다 오래된 등록 상품이 그 안에서 안 팔렸으면 '확인 못 함'(추측 안 함)
+            for (; b >= cMs && !sold && chunks < 20; b -= MAX_RANGE_DAYS * dayMs, chunks++) {
               const a = Math.max(cMs, b - (MAX_RANGE_DAYS - 1) * dayMs);
               const r = await page(no, ymd(a), ymd(b), 20, 0);
               sold = r.hits.length > 0;
             }
             if (sold) { out[String(no)] = { sold_before: true }; continue; }
+            if (b >= cMs) { out[String(no)] = { error: "등록이 너무 오래돼 과거 판매를 다 확인하지 못함" }; continue; }
             let first: string | null = null, orders = 0;
             for (let offset = 0; offset < CAFE24_MAX_OFFSET; offset += 500) {
               const r = await page(no, from, e, 500, offset);
@@ -3937,7 +3945,8 @@ Deno.serve(async (req) => {
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, nos.length) }, fWorker));
-      return json({ from: `${from}T00:00:00+09:00`, to: `${ymd(endMs + dayMs)}T00:00:00+09:00`, products: out });
+      const fsBody = { from: `${from}T00:00:00+09:00`, to: `${ymd(endMs + dayMs)}T00:00:00+09:00`, products: out };
+      return Object.values(out).some((x) => x.error) ? json(fsBody) : await respond(fsBody);   // 실패가 섞인 결과는 저장하지 않음
     }
 
     // ── 상품 기본 정보 배치 조회 (관리자 전용): 진열 계산용 ──
