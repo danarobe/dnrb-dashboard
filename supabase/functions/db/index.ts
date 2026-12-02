@@ -88,6 +88,10 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "로그인이 필요합니다" }, 401);
     if (!METHODS.has(m)) return json({ error: "잘못된 요청" }, 400);
+    // 아래 검사들이 본 조건과 DB API가 실제로 읽는 조건이 같아야 한다(보안 점검 2026-12-02):
+    //   '?'가 둘 이상이면 검사는 두 번째 '?' 앞까지만 보고, ';'는 DB API가 '&'처럼 나눌 수 있고, '#' 뒤는 전달되지 않는다 → 이런 글자가 날것으로 든 주소는 거절
+    //   (화면은 값을 encodeURIComponent 로 넣으므로 %3F·%3B·%23 으로 가고, 그것은 양쪽이 같은 뜻으로 읽는다)
+    if (p.indexOf("?") !== p.lastIndexOf("?") || p.includes("#") || p.includes(";")) return json({ error: "잘못된 요청" }, 400);
     if (!/^[a-z_]+$/.test(table) || !TABLE_ROLES[table]) return json({ error: "허용되지 않은 테이블" }, 403);
     // AI 에이전트 표(보고서·할 일·상세 점검)는 관리자 + 허용 목록(agent_users)의 직원 (2026-09-28 사용자 요청)
     const AGENT_TABLES = new Set(["agent_reports", "agent_actions", "detail_reviews"]);
