@@ -984,7 +984,10 @@ input[type=color] {
           <div class="result-settings-col">
             <div class="txt-section-label" style="display:flex;align-items:center;justify-content:space-between">
               텍스트 오버레이
-              <button class="pf-toggle" id="pfToggle" onclick="togglePerFrame()">장면별 텍스트</button>
+              <span style="display:inline-flex;gap:6px;align-items:center">
+                <button class="pf-toggle" id="atdnBtn" type="button" onclick="applyAtdn()" title="모든 사진에 'AT DN' 글자를 정해 둔 글씨체·크기·위치로 한 번에 넣어요">AT DN</button>
+                <button class="pf-toggle" id="pfToggle" onclick="togglePerFrame()">장면별 텍스트</button>
+              </span>
             </div>
 
             <!-- 단일 텍스트 (기본) -->
@@ -1037,6 +1040,7 @@ input[type=color] {
               <optgroup label="영문 — 클래식 세리프">
                 <option value="'Cinzel', serif">Cinzel — 클래식 대문자 세리프</option>
                 <option value="'EB Garamond', serif">EB Garamond — 정통 세리프</option>
+                <option value="'Average', serif">Average — AT DN 글씨</option>
               </optgroup>
               <optgroup label="영문 — 모던/미니멀">
                 <option value="'Jost', sans-serif">Jost — Futura 느낌의 기하학 고딕</option>
@@ -1172,7 +1176,7 @@ input[type=color] {
 // 글꼴 목록(CSS)은 합쳐서 2MB가 넘는다. 화면을 그리는 걸 막지 않도록 첫 화면이 뜬 뒤에 불러온다.
 // 글자를 그리는 쪽은 window.__fontCss(전부 불러오면 끝나는 약속)를 기다렸다가 그린다.
 window.__fontCss = new Promise(function (done) {
-  var list = [["https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Bebas+Neue&family=Black+Han+Sans&family=Dancing+Script:wght@400;700&family=Do+Hyeon&family=Gaegu:wght@300;400;700&family=Gamja+Flower&family=Gowun+Dodum&family=Jua&family=Montserrat:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&family=Nanum+Gothic:wght@400;700;800&family=Nanum+Myeongjo:wght@400;700;800&family=Noto+Sans+KR:wght@100;300;400;700;900&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700;1,900&family=Roboto:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&family=Sunflower:wght@300;500;700&family=Yeon+Sung&display=swap", null], ["https://cdn.jsdelivr.net/gh/spoqa/spoqa-han-sans@3.3.0/css/SpoqaHanSansNeo.css", "sha384-1330oZxEVMaTSdsPU8Sq5mApsVH0XtKRIyxK7lHjBgbRTcbcGYORqp6ayR42sgfO"], ["https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=Cinzel:wght@400..900&family=Geist+Mono:wght@100..900&family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=IBM+Plex+Mono:wght@300;400;500;700&family=Jost:ital,wght@0,100..900;1,100..900&display=swap", null], ["https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css", "sha384-V1aeodcjJTo8c7lEQKPTnsMG6Yk8y6O/1kzqU/BCXw78Yw1W8XYFJGgjYa3oInYZ"], ["gm-fonts.css", null]];
+  var list = [["https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Bebas+Neue&family=Black+Han+Sans&family=Dancing+Script:wght@400;700&family=Do+Hyeon&family=Gaegu:wght@300;400;700&family=Gamja+Flower&family=Gowun+Dodum&family=Jua&family=Montserrat:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&family=Nanum+Gothic:wght@400;700;800&family=Nanum+Myeongjo:wght@400;700;800&family=Noto+Sans+KR:wght@100;300;400;700;900&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700;1,900&family=Roboto:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&family=Sunflower:wght@300;500;700&family=Yeon+Sung&display=swap", null], ["https://cdn.jsdelivr.net/gh/spoqa/spoqa-han-sans@3.3.0/css/SpoqaHanSansNeo.css", "sha384-1330oZxEVMaTSdsPU8Sq5mApsVH0XtKRIyxK7lHjBgbRTcbcGYORqp6ayR42sgfO"], ["https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=Cinzel:wght@400..900&family=Geist+Mono:wght@100..900&family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=IBM+Plex+Mono:wght@300;400;500;700&family=Jost:ital,wght@0,100..900;1,100..900&family=Average&display=swap", null], ["https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css", "sha384-V1aeodcjJTo8c7lEQKPTnsMG6Yk8y6O/1kzqU/BCXw78Yw1W8XYFJGgjYa3oInYZ"], ["gm-fonts.css", null]];
   var left = list.length;
   function go() {
     list.forEach(function (it) {
@@ -2249,12 +2253,12 @@ function clearResult() {
 }
 
 // ── Overlay ──
-function setupOverlay() {
+function setupOverlay(keepPos) {   // keepPos = 창 크기만 바뀐 경우 — 글자 위치(끌어 옮긴 자리·AT DN 자리)를 처음 자리로 되돌리지 않는다
   const img = document.getElementById('gifImg');
   const cvs = document.getElementById('overlayCvs');
   cvs.width  = img.offsetWidth;
   cvs.height = img.offsetHeight;
-  tPos = { x: .5, y: .82 };
+  if (keepPos !== true) tPos = { x: .5, y: .82 };   // GIF를 새로 만들면(이미지 onload — 이벤트가 넘어옴) 처음 자리로
   attachDrag(cvs);
   redrawOverlay();
 }
@@ -2361,7 +2365,34 @@ function getTextCfg() {
     align:         _align,
     letterSpacing: parseInt(document.getElementById('lsSlider').value),
     lineHeight:    parseFloat(document.getElementById('lhSlider').value),
+    // 'AT DN' 글씨(Average)는 글자 사이를 글꼴이 알아서 당기는 보정(커닝)을 끈다 — 원본 썸네일이 A와 T 사이를 당기지 않은 모양이라서
+    noKern:        /^'Average'/.test(document.getElementById('fontSel').value),
   };
+}
+
+/* [AT DN] 버튼 (2026-12-02 사용자 요청 — 썸네일 사진마다 넣던 'AT DN' 글자를 같은 글씨체·같은 크기로 한 번에).
+   값은 사용자가 준 썸네일(1500×2000)에 겹쳐 맞춘 것: 글씨체 Average(보통 굵기)·글자 높이 = 사진 폭의 약 10%·자간 5·커닝 끔·흰색·옅은 그림자,
+   위치 = 가로 가운데·세로 84.9%(글자 가운데 기준). 글자는 '모든 사진 공통' 칸에 들어가므로 GIF의 모든 장면에 똑같이 찍힌다.
+   누른 뒤에는 보통 글자처럼 끌어서 옮기거나 크기를 바꿀 수 있다. */
+const ATDN = { text: 'AT DN', font: "'Average', serif", weight: 400, size: 130, ls: 5, x: .5053, y: .849 };
+function applyAtdn() {
+  if (_perFrame) togglePerFrame();   // 장면별 글자를 쓰는 중이면 공통 글자로 되돌린다(모든 사진에 같은 글자)
+  const $v = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; return el; };
+  const pick = (group, attr, val) => document.querySelectorAll(`#${group} .txt-tag`).forEach(t => t.classList.toggle('on', t.dataset[attr] === String(val)));
+  $v('txtIn', ATDN.text);
+  $v('fontSel', ATDN.font);
+  _weight = ATDN.weight; pick('weightGroup', 'fw', ATDN.weight);
+  _align = 'center';     pick('alignGroup', 'align', 'center');
+  _italic = false; document.getElementById('italicBtn').classList.remove('on');
+  $v('txtColor', '#ffffff');
+  $v('tsSlider', ATDN.size); document.getElementById('tsVal').textContent = ATDN.size + 'px';
+  $v('owSlider', 0);         document.getElementById('owVal').textContent = '0px';
+  $v('lsSlider', ATDN.ls);   document.getElementById('lsVal').textContent = ATDN.ls + 'px';
+  $v('lhSlider', 1.35);      document.getElementById('lhVal').textContent = '1.35';
+  document.getElementById('shadowCk').checked = true;
+  tPos = { x: ATDN.x, y: ATDN.y };
+  updateStarBtn();
+  redrawOverlay();
 }
 
 tagGroup('weightGroup', 'fw', 'txt-tag', v => { _weight = parseInt(v); redrawOverlay(); });
@@ -2449,6 +2480,7 @@ function paintText(ctx, cW, cH, tc, x, y) {
   ctx.textAlign     = align;
   ctx.textBaseline  = 'middle';
   if ('letterSpacing' in ctx) ctx.letterSpacing = ls + 'px';
+  if ('fontKerning' in ctx) ctx.fontKerning = tc.noKern ? 'none' : 'auto';
 
   const lines = tc.text.split('\n');
   const baseY = y - lines.length * lh / 2;
@@ -2473,6 +2505,7 @@ function paintText(ctx, cW, cH, tc, x, y) {
 
   ctx.shadowColor = 'transparent';
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  if ('fontKerning' in ctx) ctx.fontKerning = 'auto';
 }
 
 let _rafId = 0;
@@ -2500,7 +2533,7 @@ function redrawOverlay() {
   });
 }
 
-window.addEventListener('resize', () => { if (gifUrl) setupOverlay(); });
+window.addEventListener('resize', () => { if (gifUrl) setupOverlay(true); });
 
 // ── Download ──
 function dlRaw() {
