@@ -6349,7 +6349,7 @@ const cnState = { data: null, loading: false, tab: 'check', shipId: 'all', costS
 function cnPriceAlerts() {
   const d = cnState.data || {}; if (!d.can_price || !d.fx) return [];
   const info = [], pys = [];
-  for (const sh of d.ships || []) { const f = cnFxShip(sh.id); if (!f || !(f.goods > 0)) continue; const py = f.ratio != null ? f.base * (1 + f.ratio) : null; if (py != null) pys.push(py); info.push({ sh, f, py }); }
+  for (const sh of d.ships || []) { const f = cnFxShip(sh.id); if (!f || !(f.goods > 0)) continue; const py = f.ratio != null && !f.ratio_est ? f.base * (1 + f.ratio) : null; if (py != null) pys.push(py); info.push({ sh, f, py }); }   // 비용을 추정한 입고는 비교에서 뺌
   const sorted = [...pys].sort((a, b) => a - b), med = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : null;
   const out = [];
   for (const { sh, f, py } of info) {
@@ -7661,7 +7661,7 @@ function cnGroupPriceCells(g) {
 //   줄(옵션 × 입고)마다 그 입고의 비용 비율로 실질 단가를 구한 뒤 입고(전달) 수량으로 가중 평균(cnRealAvg — 상품별 현황과 같은 계산).
 function cnLineParts(rows) {
   const shipById = new Map((((cnState.data || {}).ships) || []).map(x => [x.id, x]));
-  return rows.filter(l => l.unit_price != null && l.qty_sent > 0).map(l => { const rw = cnRealWon(l.unit_price, l.shipment_id); return { ship: l.shipment_id, title: (shipById.get(l.shipment_id) || {}).title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, rate: rw.r ? rw.r.cost : null, base: rw.base }; });
+  return rows.filter(l => l.unit_price != null && l.qty_sent > 0).map(l => { const rw = cnRealWon(l.unit_price, l.shipment_id); return { ship: l.shipment_id, title: (shipById.get(l.shipment_id) || {}).title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, est: !!(rw.r && rw.r.est), rate: rw.r ? rw.r.cost : null, base: rw.base }; });
 }
 function cnGroupPriceCellsAll(g) {
   const priced = g.rows.filter(l => l.unit_price != null), r = cnRealAvg(cnLineParts(g.rows));
@@ -7981,7 +7981,7 @@ const cnFxAvg = () => { const fx = (cnState.data || {}).fx; return fx && fx.avg_
 const cnShipBase = shipId => { const sh = cnFxShip(shipId); return sh ? sh.base : CN_FX; };
 function cnCostRatio(shipId) {
   const sh = cnFxShip(shipId);
-  if (sh) return sh.ratio != null ? { cost: sh.ratio, vat: sh.vat_ratio } : null;
+  if (sh) return sh.ratio != null ? { cost: sh.ratio, vat: sh.vat_ratio, est: !!sh.ratio_est } : null;   // est = 비용 시트가 아직 없어 최근 입고 평균으로 임시 계산(서버 cnFxModel, 2026-12-02)
   const ship = ((cnState.data || {}).ships || []).find(x => x.id === shipId);
   if (!ship || !ship.costs) return null;
   const cs = cnCostSums(ship.costs);
@@ -8000,6 +8000,7 @@ function cnRealHtml(yuan, shipId) {
   if (!x) return '<span style="color:#6b7280;">—</span>';
   const pc = v => (Math.round(v * 10000) / 100).toFixed(2);
   const per = Math.round(cnShipBase(shipId) * 100) / 100;
+  if (x.r && x.r.est) return `<span style="font-weight:700;cursor:help;" title="이 입고는 비용 시트가 아직 없어, 최근 입고들의 평균 비용 비율(${pc(x.r.cost)}%)로 임시 계산했어요. 비용 시트를 올리면 실제 값으로 바뀌어요.&#10;¥${Number(yuan)} × 물건값 1위안당 ${per}원 × (1 + ${pc(x.r.cost)}%) — 부가세는 제외">${fmt(x.won)}원</span><span class="cn-under" style="font-size:.66rem;color:#b45309;">비용 추정</span>`;
   return x.r ? `<b title="¥${Number(yuan)} × 물건값 1위안당 ${per}원(1위안 원가 × 총 합계 ÷ 물건값) × (1 + 들여오는 비용 ${pc(x.r.cost)}%) — 부가세는 제외">${fmt(x.won)}원</b>${cnAddNote(x.r.cost)}`
              : `<span style="color:#6b7280;" title="이 입고에 비용 시트가 없어 물건값 1위안당 ${per}원만 곱했어요">${fmt(x.won)}원<span class="cn-under" style="font-size:.66rem;color:#b45309;">비용 미반영</span></span>`;
 }
@@ -8226,7 +8227,7 @@ function cnFxRender() {
     return `<tr><td style="text-align:left;font-weight:700;">${escHtml(x.title)}<div class="cn-sub">${escHtml(x.ship_date || '출고일 없음')}</div></td>
       ${num(cnYuan(sh.goods))}<td style="text-align:right;min-width:150px;"><b>${cnYuan(sh.total)}</b> <button class="toggle-btn" style="font-size:.64rem;padding:0 6px;" onclick="cnDocEdit(${x.id})">고치기</button><div class="cn-sub" style="white-space:normal;">${docTxt}</div></td>
       <td style="text-align:left;font-size:.74rem;">${(sh.parts || []).map(pt => `${escHtml(rmName.get(pt.remit_id) || '송금')} ${cnYuan(pt.cny)}${pt.rate ? ` × ${r2(pt.rate)}` : ''}`).join('<br>') || '—'}${sh.estimated_cny > 0 ? `<div style="color:#b45309;">송금 기록이 모자라 ${cnYuan(sh.estimated_cny)}는 추정</div>` : ''}</td>
-      ${num(`<b style="color:#4338ca;">${r2(sh.rate)}원</b>`)}${num(`${r2(sh.base)}원`)}${num(sh.ratio != null ? (Math.round(sh.ratio * 10000) / 100).toFixed(2) + '%' : '<span style="color:#b45309;">비용 시트 없음</span>')}${num(`<b>${r2(k)}원</b>`)}</tr>`; }).join('');
+      ${num(`<b style="color:#4338ca;">${r2(sh.rate)}원</b>`)}${num(`${r2(sh.base)}원`)}${num(sh.ratio != null ? (Math.round(sh.ratio * 10000) / 100).toFixed(2) + '%' + (sh.ratio_est ? '<div class="cn-sub" style="color:#b45309;" title="비용 시트가 아직 없어 최근 입고들의 평균 비율로 임시 계산했어요">추정(비용 시트 없음)</div>' : '') : '<span style="color:#b45309;">비용 시트 없음</span>')}${num(`<b>${r2(k)}원</b>`)}</tr>`; }).join('');
   const ed = cnState.fxEdit ? remits.find(r => r.id === cnState.fxEdit) : null;
   box.innerHTML = tiles + `
     <div style="font-size:.88rem;font-weight:800;margin-bottom:6px;"><span style="color:#4f46e5;">①</span> 원→달러 환전 <span style="font-size:.72rem;color:#6b7280;font-weight:500;">바로환전 내역 붙여넣기 · 같은 주문번호는 한 번만</span></div>
@@ -8257,7 +8258,7 @@ function cnRealAvg(parts) {
   const qty = use.reduce((t, x) => t + x.qty, 0);
   const yuanQty = parts.reduce((t, x) => t + x.qty, 0);
   const baseSum = use.reduce((t, x) => t + x.qty * (x.base != null ? x.base : x.yuan * CN_FX), 0);   // 같은 줄들의 물건값 원화 합 — 100원당 추가 금액 계산용
-  return { won: Math.round(use.reduce((t, x) => t + x.qty * x.won, 0) / qty), hasCost: withCost.length > 0, skipped: withCost.length ? parts.length - withCost.length : 0,
+  return { won: Math.round(use.reduce((t, x) => t + x.qty * x.won, 0) / qty), hasCost: withCost.length > 0, est: use.some(x => x.est), skipped: withCost.length ? parts.length - withCost.length : 0,
     // 100원당 추가 금액: 한 입고에서만 들어왔으면 그 입고의 비율 그대로(반올림 오차 없이), 여러 입고에 걸치면 실제로 얹힌 비율(실질 단가 합 ÷ 단가(KRW) 합 − 1)
     rate: !withCost.length ? null : new Set(use.map(x => x.ship)).size === 1 && use[0].rate != null ? use[0].rate : baseSum > 0 ? use.reduce((t, x) => t + x.qty * x.won, 0) / baseSum - 1 : null,
     yuan: Math.round(parts.reduce((t, x) => t + x.qty * x.yuan, 0) / yuanQty * 100) / 100, ships: new Set(parts.map(x => x.ship)).size, parts };
@@ -8265,10 +8266,10 @@ function cnRealAvg(parts) {
 function cnRealAvgHtml(r, bold) {
   if (!r) return '<span style="color:#6b7280;">—</span>';
   const by = new Map();   // 입고별로 묶어 말풍선에
-  for (const x of r.parts) { const k = x.ship, c = by.get(k) || { title: x.title, qty: 0, sum: 0, base: 0, hasCost: x.hasCost }; c.qty += x.qty; c.sum += x.qty * x.won; c.base += x.qty * (x.base != null ? x.base : x.yuan * CN_FX); by.set(k, c); }
-  const tip = [...by.values()].map(c => `${escHtml(c.title)}: ${fmt(c.qty)}장 × ${fmt(Math.round(c.sum / c.qty))}원${c.hasCost ? (c.base > 0 ? ` (100원당 ${(Math.round((c.sum / c.base - 1) * 10000) / 100).toFixed(2)}원 추가)` : '') : ' (비용 미반영 — 평균에서 제외)'}`).join('&#10;')   // 입고 이름은 사람이 적는 값 — 속성에 넣기 전에 escHtml
+  for (const x of r.parts) { const k = x.ship, c = by.get(k) || { title: x.title, qty: 0, sum: 0, base: 0, hasCost: x.hasCost, est: x.est }; c.qty += x.qty; c.sum += x.qty * x.won; c.base += x.qty * (x.base != null ? x.base : x.yuan * CN_FX); by.set(k, c); }
+  const tip = [...by.values()].map(c => `${escHtml(c.title)}: ${fmt(c.qty)}장 × ${fmt(Math.round(c.sum / c.qty))}원${c.hasCost ? (c.base > 0 ? ` (100원당 ${(Math.round((c.sum / c.base - 1) * 10000) / 100).toFixed(2)}원 추가${c.est ? ' · 비용 추정' : ''})` : '') : ' (비용 미반영 — 평균에서 제외)'}`).join('&#10;')   // 입고 이름은 사람이 적는 값 — 속성에 넣기 전에 escHtml
     + (by.size > 1 ? `&#10;→ 들어온 수량 전체로 보면 한 장에 ${fmt(r.won)}원` : '');
-  return r.hasCost ? `<span style="${bold ? 'font-weight:800;' : 'font-weight:700;'}cursor:help;" title="${tip}">${fmt(r.won)}원</span>${cnAddNote(r.rate)}${r.skipped ? '<div style="font-size:.66rem;color:#b45309;">비용 없는 입고 제외</div>' : ''}`
+  return r.hasCost ? `<span style="${bold ? 'font-weight:800;' : 'font-weight:700;'}cursor:help;" title="${tip}">${fmt(r.won)}원</span>${cnAddNote(r.rate)}${r.est ? '<div style="font-size:.66rem;color:#b45309;" title="비용 시트가 아직 없는 입고는 최근 입고들의 평균 비용 비율로 임시 계산했어요 — 비용 시트를 올리면 실제 값으로 바뀌어요">비용 추정 포함</div>' : ''}${r.skipped ? '<div style="font-size:.66rem;color:#b45309;">비용 없는 입고 제외</div>' : ''}`
     : `<span style="color:#6b7280;cursor:help;" title="${tip}">${fmt(r.won)}원<span class="cn-under" style="font-size:.66rem;color:#b45309;">비용 미반영</span></span>`;
 }
 function cnProducts() {
@@ -8283,7 +8284,7 @@ function cnProducts() {
     if (l.qty_actual == null) o.unchecked++; else { o.act += l.qty_actual; o.actSent += l.qty_sent - cnGapQ(l); o.gapClosed = (o.gapClosed || 0) + cnGapQ(l); }
     if (l.unit_price != null && l.shipment_id > o.priceShip) { o.price = Number(l.unit_price); o.priceShip = l.shipment_id; }
     // 실질 단가 통합용(2026-10-01 사용자 요청): 입고마다 100원당 추가 비용이 달라 → 입고별 실질 단가를 입고(전달) 수량으로 가중 평균
-    if (l.unit_price != null && l.qty_sent > 0) { const rw = cnRealWon(l.unit_price, l.shipment_id); (o.parts = o.parts || []).push({ ship: l.shipment_id, title: ship.title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, rate: rw.r ? rw.r.cost : null }); }
+    if (l.unit_price != null && l.qty_sent > 0) { const rw = cnRealWon(l.unit_price, l.shipment_id); (o.parts = o.parts || []).push({ ship: l.shipment_id, title: ship.title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, est: !!(rw.r && rw.r.est), rate: rw.r ? rw.r.cost : null }); }
     o.key = cnLKey(l);
     p.opts.set(ok, o); prods.set(l.sname, p);
   }

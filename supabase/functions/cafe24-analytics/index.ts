@@ -941,6 +941,10 @@ function cnFxModel(ships: Record<string, any>[], lines: Record<string, any>[], b
   const avgAll = known.reduce((t, x) => t + x.cny, 0) > 0 ? known.reduce((t, x) => t + (x.krw ?? 0), 0) / known.reduce((t, x) => t + x.cny, 0) : null;
   let lastRate: number | null = null;
   const shipOut: Record<string, any> = {};
+  // 비용 시트가 아직 없는 입고의 임시 계산(2026-12-02 사용자 결정): 그 입고보다 앞선 '비용 있는 입고' 가운데 가장 최근 5건의
+  //   들여오는 비용 비율(물건값 원화 가중 평균)을 대신 쓴다 — ratio_est:true. 예전엔 비용 없이 환율만 곱해 실제보다 15%쯤 낮게 나왔다.
+  //   비용 시트를 올리면 그 입고는 실제 값으로 바뀐다. 앞선 비용 있는 입고가 하나도 없으면 예전처럼 null(비용 미반영).
+  const costed: { gk: number; ex: number; vat: number }[] = [];
   for (const sh of shipsSorted) {
     const id = n(sh.id), goods = goodsBy.get(id) ?? 0;
     const d = (sh.doc ?? null) as Record<string, any> | null;
@@ -961,10 +965,16 @@ function cnFxModel(ships: Record<string, any>[], lines: Record<string, any>[], b
     const rate = total > 0 ? krw / total : (lastRate ?? avgAll ?? CN_FX_FALLBACK);
     const c = cnCostExVat((sh.costs ?? null) as Record<string, any> | null);
     const goodsKrw = total * rate;
+    let ratio: number | null = c.has && goodsKrw > 0 ? c.exVat / goodsKrw : null, vatRatio: number | null = c.has && goodsKrw > 0 ? c.vat / goodsKrw : null, ratioEst = false;
+    if (!c.has && goodsKrw > 0 && costed.length) {
+      const use = costed.slice(-5), gk = use.reduce((t, x) => t + x.gk, 0);
+      if (gk > 0) { ratio = use.reduce((t, x) => t + x.ex, 0) / gk; vatRatio = use.reduce((t, x) => t + x.vat, 0) / gk; ratioEst = true; }
+    }
+    if (c.has && goodsKrw > 0) costed.push({ gk: goodsKrw, ex: c.exVat, vat: c.vat });
     shipOut[String(id)] = {
       goods, doc_goods: docGoods, agency, items, total, doc: !!d, rate, krw: Math.round(krw), parts, estimated_cny: r2(est),
       base: goods > 0 ? goodsKrw / goods : rate * 1.1,   // 물건값 1위안당 원화(에이전시·경비 포함, 들여오는 비용 전)
-      ratio: c.has && goodsKrw > 0 ? c.exVat / goodsKrw : null, vat_ratio: c.has && goodsKrw > 0 ? c.vat / goodsKrw : null, ex_vat: c.has ? c.exVat : null,
+      ratio, vat_ratio: vatRatio, ratio_est: ratioEst, ex_vat: c.has ? c.exVat : null,
     };
   }
   return {
