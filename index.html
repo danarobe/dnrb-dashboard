@@ -1854,7 +1854,7 @@
     <div class="section-header" style="cursor:default;">
       <h2><span><i class="fa-solid fa-hourglass-half" style="color:#4f46e5;font-size:.9em;"></i></span> 미발송 관리</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="toggle-btn" onclick="unshipLoad(true)" title="카페24에서 미발송 주문을 다시 모읍니다 (평소엔 10분 동안 같은 결과를 보여줘요)"><i class="fa-solid fa-rotate"></i> 새로고침</button>
+        <button class="toggle-btn" onclick="unshipRefresh()" title="카페24에서 미발송 주문을 다시 모읍니다 (평소엔 10분 동안 같은 결과를 보여줘요)"><i class="fa-solid fa-rotate"></i> 새로고침</button>
       </div>
     </div>
     <div class="section-body">
@@ -1876,6 +1876,18 @@
         </div>
         <div id="unship-summary" style="margin-bottom:12px;"></div>
         <div id="unship-list"></div>
+      </div>
+      <div id="unship-pane-due" class="unship-pane" style="display:none;">
+        <div style="font-size:.8rem;color:#6b7280;margin-bottom:10px;line-height:1.7;">
+          · <b>결제는 끝났는데 아직 보내지 않은 상품 전부</b>(카페24 상품준비중·배송준비중·배송대기·배송보류, 최근 90일 주문)를 <b>상품·옵션별 수량</b>으로 모았어요. 지연 일수와 관계없이 모두 들어 있어요.<br>
+          · <b>판매가·공급가</b>는 카페24 상품에 지금 적혀 있는 값이에요(옵션 추가금은 빠져 있어요). 네이버페이에서 취소·반품 요청이 진행 중인 품목은 빼고 건수만 알려 드려요.
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+          <button class="toggle-btn" onclick="shipdueXlsx(this)" title="아래 표를 엑셀 파일로 받습니다"><i class="fa-solid fa-file-excel" style="color:#059669;"></i> 엑셀 받기</button>
+          <input id="shipdue-q" type="search" aria-label="상품명·거래처 찾기" placeholder="상품명·거래처 찾기" oninput="shipdueSetQ(this.value)" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:.8rem;min-width:170px;" />
+        </div>
+        <div id="shipdue-summary" style="margin-bottom:12px;"></div>
+        <div id="shipdue-list"></div>
       </div>
     </div>
   </div>
@@ -10127,12 +10139,81 @@ async function hireCtPdf() {
 
 /* ══ 알바 채용·면접비 끝 ══ */
 
+// 탭: 거래처 문의(전원) + 출고 대상(2026-12-03 — 공급가가 들어 있어 관리자·MD만)
+function unshipTabs() { return isAdmin() || isStaff() ? UNSHIP_TABS.concat([['due', '출고 대상', null, 'fa-solid fa-truck-ramp-box']]) : UNSHIP_TABS; }
 function unshipInit() {
-  uiTabs('unship-tabs', UNSHIP_TABS, unshipState.tab, 'unshipSetTab');
+  if (!unshipTabs().some(t => t[0] === unshipState.tab)) unshipState.tab = 'ask';
+  unshipSetTab(unshipState.tab);
   unshipControlsRender();
   if (!unshipState.data && !unshipState.loading) unshipLoad(); else { unshipRender(); unshipSmLoad(false); }
 }
-function unshipSetTab(k) { unshipState.tab = k; uiTabs('unship-tabs', UNSHIP_TABS, k, 'unshipSetTab'); }
+function unshipSetTab(k) {
+  unshipState.tab = k; uiTabs('unship-tabs', unshipTabs(), k, 'unshipSetTab');
+  document.querySelectorAll('#sec-unship .unship-pane').forEach(el => { el.style.display = el.id === 'unship-pane-' + k ? '' : 'none'; });
+  if (k === 'due') { if (!shipdueState.data && !shipdueState.loading) shipdueLoad(); else shipdueRender(); }
+}
+function unshipRefresh() { if (unshipState.tab === 'due') shipdueLoad(true); else unshipLoad(true); }
+/* ══ 출고 대상 (미발송 관리 › 출고 대상, 2026-12-03 사용자 요청 — "결제는 완료되었으나 배송되지 않은 상품 전체"를 엑셀로) ══
+   서버 shipdue_list(읽기만, 관리자·MD, 10분 저장): 상품 + 옵션별 수량 합계 · 판매가·공급가 = 카페24 상품의 지금 값.
+   엑셀 칸 = 쇼핑몰 상품명 / 공급사 상품명(카페24에 적힌 그대로 — 끝의 가격 메모도 둠) / 옵션 / 수량 / 공급가 / 판매가 (1행 머리글, 2행부터 자료 — 그대로 복사해 쓰기 쉽게).
+   공급가 = 카페24 상품의 공급가 칸. 공급사 상품명 끝 숫자와 다른 상품이 있음(2026-12-03 실측 155개 중 8개 — 옵션별 가격이 다르거나 메모가 옛 값). */
+const shipdueState = { data: null, loading: false, q: '' };
+function shipdueOptText(v) {   // '컬러=네이비, 사이즈=2사이즈(77-88)' → '네이비 / 2사이즈(77-88)'
+  const out = []; const re = /([^=,]+)=([^=]*?)(?=,\s*[^=,]+=|$)/g; let m;
+  while ((m = re.exec(String(v || '')))) { const val = m[2].trim(); if (val) out.push(val); }
+  return out.length ? out.join(' / ') : String(v || '').trim();
+}
+function shipdueRows() {
+  const d = shipdueState.data; if (!d) return [];
+  const q = shipdueState.q;
+  return (d.rows || []).filter(r => !q || [r.product_name, r.supplier_product, r.supplier, r.option].some(x => String(x || '').toLowerCase().includes(q)));
+}
+async function shipdueLoad(force) {
+  if (shipdueState.loading) return;
+  shipdueState.loading = true;
+  $('shipdue-list').innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 카페24에서 아직 보내지 않은 주문을 모으는 중… (처음엔 10초 안팎)</p></div>';
+  try { shipdueState.data = await anGet(Object.assign({ action: 'shipdue_list' }, force ? { nocache: 1 } : {})); shipdueRender(); }
+  catch (e) { $('shipdue-list').innerHTML = `<div class="empty-state"><p style="color:#b91c1c;">불러오지 못했어요 — ${escHtml(e.message)}</p></div>`; }
+  finally { shipdueState.loading = false; }
+}
+let shipdueQTimer = null;
+function shipdueSetQ(v) { clearTimeout(shipdueQTimer); shipdueQTimer = setTimeout(() => { shipdueState.q = String(v || '').trim().toLowerCase(); shipdueRender(); }, 250); }
+function shipdueRender() {
+  const d = shipdueState.data; if (!d || !$('shipdue-list')) return;
+  const rows = shipdueRows(), t = d.totals || {};
+  const tile = (label, v) => `<div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:8px 14px;min-width:92px;"><div style="font-size:.7rem;color:#6b7280;">${label}</div><div style="font-size:1.15rem;font-weight:800;color:#111827;">${v}</div></div>`;
+  const bt = d.built_at ? new Date(d.built_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  $('shipdue-summary').innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;">${tile('주문', fmt(t.orders || 0) + '건')}${tile('상품', fmt(t.products || 0) + '개')}${tile('옵션 줄', fmt(t.lines || 0) + '줄')}${tile('수량', fmt(t.qty || 0) + '개')}</div>
+    <div style="font-size:.72rem;color:#6b7280;margin-top:6px;">주문일 ${escHtml((d.range || {}).start || '')} ~ ${escHtml((d.range || {}).end || '')} · 카페24 조회 ${escHtml(bt)}${d.npay_claims ? ` · 네이버페이 취소·반품 요청 중이라 뺀 품목 ${fmt(d.npay_claims)}개` : ''}${shipdueState.q ? ` · 찾기 결과 ${fmt(rows.length)}줄` : ''}</div>`;
+  if (!rows.length) { $('shipdue-list').innerHTML = `<div class="empty-state"><p>${shipdueState.q ? '찾는 상품이 없어요.' : '지금 보내야 할 상품이 없어요.'}</p></div>`; return; }
+  const won = v => v == null ? '<span style="color:#9ca3af;">-</span>' : fmt(v);
+  const th = 'padding:8px 10px;text-align:left;background:#f8f9ff;font-size:.74rem;color:#374151;white-space:nowrap;border-bottom:1px solid #e5e7eb;';
+  const td = 'padding:7px 10px;font-size:.8rem;border-bottom:1px solid #f1f5f9;vertical-align:top;text-align:left;white-space:normal;word-break:keep-all;';
+  $('shipdue-list').innerHTML = `<div class="table-wrap"><table style="width:100%;border-collapse:collapse;">
+    <thead><tr><th scope="col" style="${th}">쇼핑몰 상품명</th><th scope="col" style="${th}">공급사 상품명</th><th scope="col" style="${th}">옵션</th><th scope="col" style="${th}text-align:right;">수량</th><th scope="col" style="${th}text-align:right;">공급가</th><th scope="col" style="${th}text-align:right;">판매가</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td style="${td}">${escHtml(r.product_name)}</td><td style="${td}">${escHtml(r.supplier_product) || '<span style="color:#9ca3af;">-</span>'}${r.supplier ? `<div style="font-size:.7rem;color:#6b7280;">${escHtml(r.supplier)}</div>` : ''}</td><td style="${td}">${escHtml(shipdueOptText(r.option)) || '<span style="color:#9ca3af;">-</span>'}</td><td style="${td}text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${fmt(r.qty)}</td><td style="${td}text-align:right;font-variant-numeric:tabular-nums;">${won(r.supply_price)}</td><td style="${td}text-align:right;font-variant-numeric:tabular-nums;">${won(r.price)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function shipdueXlsx(btn) {
+  const d = shipdueState.data, rows = shipdueRows();
+  if (!d || !rows.length) { showToast('받을 상품이 없어요'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    await loadXlsxPopulate();
+    const wb = await XlsxPopulate.fromBlankAsync(), ws = wb.sheet(0).name('출고 대상');
+    ['쇼핑몰 상품명', '공급사 상품명', '옵션', '수량', '공급가', '판매가'].forEach((h, i) => ws.cell(1, i + 1).value(h).style({ bold: true, fill: 'eef2ff', border: true, horizontalAlignment: 'center' }));
+    rows.forEach((r, i) => {
+      const vals = [r.product_name, r.supplier_product, shipdueOptText(r.option), Number(r.qty) || 0, r.supply_price, r.price];
+      vals.forEach((v, c) => { if (v !== null && v !== undefined && v !== '') ws.cell(2 + i, c + 1).value(v); });
+    });
+    ws.range(2, 5, rows.length + 1, 6).style('numberFormat', '#,##0');
+    [44, 36, 26, 8, 11, 11].forEach((w, i) => ws.column(i + 1).width(w));
+    ws.freezePanes(0, 1);
+    const blob = await wb.outputAsync(), url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `출고대상_${d.today || ''}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (e) { showToast('엑셀을 만들지 못했어요 — ' + e.message); }
+  finally { if (btn) btn.disabled = false; }
+}
 async function unshipLoad(force) {
   if (unshipState.loading) return;
   unshipState.loading = true;

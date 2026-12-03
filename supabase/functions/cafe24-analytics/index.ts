@@ -408,6 +408,61 @@ async function unshipCollect(token: string) {
   rows.sort((x, y) => Number(y.delay) - Number(x.delay));
   return { today: todayStr, built_at: new Date().toISOString(), range: { start: windows[windows.length - 1][0], end: windows[0][1] }, items: rows, exchange_items: exchanges, npay_claims: npayClaims };
 }
+// ── 출고 대상 (2026-12-03 사용자 요청 — "결제는 완료되었으나 배송되지 않은 상품 전체", 엑셀로 받기) ──
+// 미발송 관리와 같은 상태(N10·N20·N21·N22)를 주문일 기준 최근 90일 ~ 오늘까지 읽어 **상품 + 옵션별로 수량을 더한다**(지연 일수 기준 없음, 읽기만).
+// 네이버페이에서 취소·반품·교환 요청이 진행 중인 품목은 취소될 수 있어 빼고 건수만(npay_claims) — 거부·철회(*_REJECT)는 보내야 하므로 포함. 교환 재발송 품목도 포함.
+// 판매가·공급가는 카페24 상품의 지금 값(price·supply_price). 옵션 추가금은 넣지 않는다.
+async function shipdueCollect(token: string) {
+  const fmtD = (d: Date) => d.toISOString().slice(0, 10);
+  const today = rscanYesterday(); today.setUTCDate(today.getUTCDate() + 1);   // 한국 날짜 오늘
+  const windows: [string, string][] = [];
+  let end = new Date(today), left = 90;
+  while (left > 0) { const span = Math.min(30, left); const start = new Date(end); start.setUTCDate(start.getUTCDate() - (span - 1)); windows.push([fmtD(start), fmtD(end)]); end = new Date(start); end.setUTCDate(end.getUTCDate() - 1); left -= span; }
+  type Row = { product_no: number | null; product_name: string; option: string; qty: number; orders: number; supplier: string; supplier_product: string; oldest_paid: string; exchange_qty: number; price: number | null; supply_price: number | null };
+  const rows = new Map<string, Row>(), orderSets = new Map<string, Set<string>>();
+  const seen = new Set<string>(), allOrders = new Set<string>();
+  let npayClaims = 0;
+  for (const [a, b] of windows) {
+    for (let offset = 0; offset < 10000; offset += 200) {
+      const body = await apiGet(`${API_BASE}/admin/orders?start_date=${a}&end_date=${b}&order_status=N10,N20,N21,N22&embed=items&limit=200&offset=${offset}&date_type=order_date`, token);
+      const orders = (body.orders ?? []) as Record<string, any>[];
+      for (const o of orders) {
+        const paid = String(o.payment_date ?? "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(paid)) continue;   // 결제 완료된 주문만
+        for (const it of (o.items ?? []) as Record<string, any>[]) {
+          if (!UNSHIP_STATUSES.has(String(it.order_status ?? ""))) continue;
+          const npayClaim = it.naver_pay_claim_status ? String(it.naver_pay_claim_status) : null;
+          if (npayClaim && !/REJECT$/.test(npayClaim)) { npayClaims++; continue; }
+          const code = String(it.order_item_code ?? `${o.order_id}-${it.item_no}`);
+          if (seen.has(code)) continue; seen.add(code);
+          const qty = Number(it.quantity ?? 0);
+          if (!(qty > 0)) continue;
+          const option = String(it.option_value ?? "");
+          const key = `${it.product_no ?? String(it.product_name ?? "")}\u0001${option}`;
+          let r = rows.get(key);
+          if (!r) { r = { product_no: it.product_no ?? null, product_name: String(it.product_name ?? ""), option, qty: 0, orders: 0, supplier: String(it.supplier_name ?? ""), supplier_product: String(it.supplier_product_name ?? ""), oldest_paid: paid, exchange_qty: 0, price: null, supply_price: null }; rows.set(key, r); orderSets.set(key, new Set()); }
+          r.qty += qty;
+          if (it.claim_code) r.exchange_qty += qty;
+          if (paid < r.oldest_paid) r.oldest_paid = paid;
+          orderSets.get(key)!.add(String(o.order_id)); allOrders.add(String(o.order_id));
+        }
+      }
+      if (orders.length < 200) break;
+    }
+  }
+  const list = [...rows.entries()].map(([k, r]) => { r.orders = orderSets.get(k)!.size; return r; });
+  // 판매가·공급가: 상품 100개씩
+  const nos = [...new Set(list.map((r) => r.product_no).filter((n): n is number => n != null))];
+  const priceOf = new Map<string, { price: number; supply_price: number }>();
+  for (let i = 0; i < nos.length; i += 100) {
+    const body = await apiGet(`${API_BASE}/admin/products?product_no=${nos.slice(i, i + 100).join(",")}&fields=product_no,price,supply_price&limit=100`, token);
+    for (const p of (body.products ?? []) as Record<string, any>[]) priceOf.set(String(p.product_no), { price: num(p.price), supply_price: num(p.supply_price) });
+  }
+  for (const r of list) { const p = r.product_no != null ? priceOf.get(String(r.product_no)) : undefined; if (p) { r.price = p.price; r.supply_price = p.supply_price; } }
+  list.sort((x, y) => x.supplier.localeCompare(y.supplier, "ko") || x.product_name.localeCompare(y.product_name, "ko") || x.option.localeCompare(y.option, "ko"));
+  return { today: fmtD(today), built_at: new Date().toISOString(), range: { start: windows[windows.length - 1][0], end: windows[0][1] },
+    rows: list, totals: { orders: allOrders.size, products: nos.length, lines: list.length, qty: list.reduce((n, r) => n + r.qty, 0) }, npay_claims: npayClaims };
+}
 async function rscanBuild(token: string, days: number) {
   const nrSets = await rscanNrSets(token).catch(() => ({ acc: [], sale: {} } as NrSets));   // 카테고리 조회 실패해도 목록 생성은 계속
   const fmtD = (d: Date) => d.toISOString().slice(0, 10);
@@ -1447,7 +1502,7 @@ Deno.serve(async (req) => {
     const noCache = url.searchParams.get("nocache") === "1";
     // 저장 시간: 분석용 조회는 30분(2026-10-01 사용자 결정 — 첫 조회가 6~35초라 다시 기다리는 일을 줄임, 그동안 새 주문·취소는 미반영),
     //   미발송 목록은 10분 그대로(물류팀 실시간 작업 — 화면 새로고침 버튼은 nocache). api_cache 행은 1시간 뒤 자동 삭제.
-    const CACHE_TTL_MS = (action === "unship_list" ? 10 : 30) * 60 * 1000;
+    const CACHE_TTL_MS = (action === "unship_list" || action === "shipdue_list" ? 10 : 30) * 60 * 1000;
     const fromCache = async () => noCache ? null : await cacheGet(cacheKey, CACHE_TTL_MS);
     const respond = async (body: unknown) => { await cacheSet(cacheKey, body); return json(body); };
 
@@ -2282,6 +2337,14 @@ Deno.serve(async (req) => {
           sent: b.sent === true, script: txt(b.script_version, 12), alerts: (Array.isArray(b.alerts) ? b.alerts : []).slice(0, 3).map((a: unknown) => txt(a, 200)), cafe24: moved && got.has ? got : null },
         by_id: authed.id, by_name: authed.name }) }).catch(() => null);
       return json({ ok, moved, status: stateOf(order), warn: diffs.length ? "카페24에 반영된 금액이 예정과 달라요 — " + diffs.join(" / ") + ". 카페24에서 이 접수를 꼭 확인해주세요" : "", refund_amount: moved && got.has ? got.amount : expect.amount, points: expect.points });
+    }
+
+    // ── 출고 대상 (2026-12-03 사용자 요청): 결제 완료 + 미발송 상품을 상품·옵션별 수량으로. **관리자·MD만**(공급가가 들어 있어 CS/물류팀은 아직 열지 않음). 읽기만, 10분 캐시
+    if (action === "shipdue_list") {
+      if (!["admin", "staff"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
+      const hit = await fromCache();
+      if (hit) return json(hit);
+      return respond(await shipdueCollect(token));
     }
 
     // ── 미발송 관리 (2026-09-28 사용자 요청): 관리자·MD·CS/물류팀. 10분 캐시(권한 검사 뒤), 새로고침은 nocache=1
