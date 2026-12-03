@@ -55,6 +55,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   agent_reports: ["admin"],   // 매출 분석 에이전트 리포트 (2026-09-10) — 매출 절대액이 들어 있어 관리자만. 쓰기는 sales-agent 함수(service_role)
   agent_actions: ["admin"],   // 에이전트 할 일 완료 체크 (2026-09-11, ~/dnrb-agents) — 관리자가 읽고 씀(upsert on_conflict=agent,action_id)
   detail_reviews: ["admin"],  // 상세페이지 점검 결과 (2026-09-13, ~/dnrb-agents) — 읽기만(쓰기는 detail-agent 함수 service_role)
+  gmall_detail: ["admin"],   // 해외몰 관리 › 상세 번역할 상품 체크 목록 (2026-12-03, migrations/0099) — 관리자가 체크, 맥(대표 계정)이 '번역됨' 표시. 누가 바꿨는지는 서버가 적음
   automation_runs: ["admin", "staff"],      // 매일 작업 자동화 실행 요청·진행·결과 (2026-11-02, ~/daily-ops, migrations/0076) — 요청·갱신은 대표 계정(admin)만(맥 대기 프로그램도 그 계정), 다른 관리자·MD는 보기만(아래 규칙, 2026-12-02)
   automation_workers: ["admin", "staff"],   // 맥 대기 프로그램 생존 신호 (2026-11-02) — 화면은 읽기, 맥이 upsert. 대표 계정 외에는 이름·마지막 신호 시각만 읽기
 };
@@ -113,6 +114,14 @@ Deno.serve(async (req) => {
     if ((table === "made_products" || table === "made_check_files") && me.role === "cs") {
       const qs0 = new URLSearchParams(p.split("?")[1] ?? "");
       if (m !== "GET" || (table === "made_check_files" && qs0.get("kind") !== "eq.cell")) return json({ error: "접근 권한이 없습니다" }, 403);
+    }
+    // 상세 번역 체크 목록 — 누가 마지막으로 바꿨는지는 서버가 적는다(화면이 보낸 이름은 버림), 지우기는 없음
+    if (table === "gmall_detail" && m !== "GET") {
+      if (m === "DELETE" || !body || typeof body !== "object") return json({ error: "잘못된 요청" }, 400);
+      for (const r of (Array.isArray(body) ? body : [body]) as Record<string, unknown>[]) {
+        if (!r || typeof r !== "object") return json({ error: "잘못된 요청" }, 400);
+        r.updated_by = String(me.name ?? "").slice(0, 60); r.updated_at = new Date().toISOString();
+      }
     }
     // 자동화 실행(2026-12-02 사용자 요청) — 누르는 것(요청)·진행 갱신은 대표 계정(id admin) 하나만. 다른 관리자·MD/컨텐츠는 진행·결과를 보기만 한다
     if ((table === "automation_runs" || table === "automation_workers") && me.id !== "admin") {

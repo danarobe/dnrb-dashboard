@@ -2295,7 +2295,38 @@
         <div id="gmall-board_sync-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
         <div id="gmall-board_sync-hist" style="margin-top:10px;"></div>
       </div>
-      <div style="font-size:.74rem;color:#9ca3af;margin-top:12px;">상품 이름·옵션 번역 · 상세 번역할 상품 체크 목록은 준비 중이에요.</div>
+      <div style="border:1px solid #e5e7eb;border-radius:14px;padding:16px 18px;margin-top:14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
+          <div style="flex:1;min-width:240px;">
+            <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-language" style="color:#4f46e5;"></i> 이름·옵션 번역</b>
+            <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
+              · 국문몰에 진열 중인 상품 가운데, 일문몰·영문몰에서 <b>아직 한국어로 남은 상품 이름과 옵션</b>만 번역해 넣어요(이미 번역된 것은 건드리지 않아요).<br>
+              · 일본어·영어 온라인 의류 쇼핑몰에서 쓰는 말투로 번역하고, 사이즈·기장 표기는 한 가지 모양으로 통일해요.<br>
+              · 국문몰 옵션과 재고·품목은 그대로 둬요. 상품 하나에 30초쯤 걸려서, 번역할 상품이 많으면 오래 걸려요.
+            </div>
+          </div>
+          <button class="toggle-btn" id="gmall-name_sync-btn" onclick="gmallRun('name_sync')" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 이름·옵션 번역</button>
+        </div>
+        <div id="gmall-name_sync-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
+        <div id="gmall-name_sync-hist" style="margin-top:10px;"></div>
+      </div>
+      <div style="border:1px solid #e5e7eb;border-radius:14px;padding:16px 18px;margin-top:14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
+          <div style="flex:1;min-width:240px;">
+            <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-list-check" style="color:#4f46e5;"></i> 상세 번역할 상품</b>
+            <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
+              · 상세 사진 번역은 Claude가 한 장씩 확인하며 하는 일이라 버튼으로는 못 해요. 여기서 <b>번역할 상품을 체크</b>해 두고, Claude에게 <b>"체크한 상품 상세 번역해줘"</b>라고 요청하세요.<br>
+              · 체크는 누르는 즉시 저장돼요. 번역이 등록된 상품은 '번역됨'으로 바뀌어요.
+            </div>
+          </div>
+          <button class="toggle-btn" onclick="gdLoad(true)" title="상품 목록과 체크 상태를 다시 읽어요"><i class="fa-solid fa-rotate"></i> 새로고침</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 10px;">
+          <span id="gd-views" class="qp"></span>
+          <input id="gd-q" type="search" aria-label="상품명·번호 찾기" placeholder="상품명·번호 찾기" oninput="gdSetQ(this.value)" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:.8rem;min-width:170px;" />
+        </div>
+        <div id="gd-list"><div class="empty-state"><p>불러오는 중…</p></div></div>
+      </div>
     </div>
   </div>
 
@@ -14683,11 +14714,15 @@ async function autoRunStart() {
 const GMALL_JOBS = [
   { kind: 'disp_sync', label: '진열 동기화', tip: '상품 진열·판매 상태와 진열 순서 설정을 국문몰 기준으로 맞추고, 손님 화면을 비교해요 (약 1분)' },
   { kind: 'board_sync', label: '게시판 동기화', tip: '국문몰 출고일 안내를 번역해 일문몰·영문몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)' },
+  { kind: 'name_sync', label: '이름·옵션 번역', tip: '해외몰에서 아직 한국어로 남은 상품 이름·옵션만 번역해 넣어요 (상품 하나에 약 30초)' },
 ];
+const gmallJosa = (w, withBatchim, without) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? withBatchim : without);   // 번역'을'/동기화'를'
+
 const gmallState = { worker: null, runs: {}, timer: null, loading: false, wasBusy: {} };
 const gmallAlive = () => { const w = gmallState.worker; return !!w && Date.now() - new Date(w.last_seen).getTime() < 2 * 60 * 1000; };
 const gmallBusy = r => !!r && (r.status === 'requested' || r.status === 'running');
 async function gmallInit() {
+  if (!gdState.products && !gdState.loading) gdLoad(false); else gdRender();
   await gmallRefresh();
   if (!gmallState.timer) gmallState.timer = setInterval(() => { if (location.hash === '#gmall' && isAdmin()) gmallRefresh(); }, 5000);
 }
@@ -14728,8 +14763,8 @@ function gmallRender() {
       lines.push(r.status === 'done'
         ? `<span style="color:#047857;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 마지막 실행 ${autoWhen(r.finished_at)} 완료</span> — ${escHtml(r.result || '')}`
         : `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> 마지막 실행 ${autoWhen(r.finished_at || r.requested_at)} 실패</span> — ${escHtml(r.error || '')}`);
-    } else lines.push(can ? `아직 ${j.label}를 실행한 적이 없어요. 버튼을 누르면 대표 맥이 대신 처리해요.` : `아직 ${j.label}를 실행한 적이 없어요.`);
-    if (!can) lines.push(`<span style="color:#6b7280;"><i class="fa-solid fa-lock" style="font-size:.9em;"></i> ${j.label}는 대표 계정만 누를 수 있어요.</span>`);
+    } else lines.push(can ? `아직 ${gmallJosa(j.label, '을', '를')} 실행한 적이 없어요. 버튼을 누르면 대표 맥이 대신 처리해요.` : `아직 ${gmallJosa(j.label, '을', '를')} 실행한 적이 없어요.`);
+    if (!can) lines.push(`<span style="color:#6b7280;"><i class="fa-solid fa-lock" style="font-size:.9em;"></i> ${gmallJosa(j.label, '은', '는')} 대표 계정만 누를 수 있어요.</span>`);
     const failed = !!r && !busy && r.status === 'failed';
     box.style.background = busy ? '#ecfdf5' : failed ? '#fef2f2' : '#f9fafb';
     box.style.border = `1px solid ${busy ? '#a7f3d0' : failed ? '#fecaca' : '#e5e7eb'}`;
@@ -14740,16 +14775,76 @@ function gmallRender() {
 }
 async function gmallRun(kind) {
   const j = GMALL_JOBS.find(x => x.kind === kind); if (!j) return;
-  if (!autoCanRun()) { showToast(`${j.label}는 대표 계정만 누를 수 있어요`); return; }
+  if (!autoCanRun()) { showToast(`${gmallJosa(j.label, '은', '는')} 대표 계정만 누를 수 있어요`); return; }
   if (!gmallAlive()) { showToast('대표 맥의 대기 프로그램이 꺼져 있어요 — 맥을 켠 뒤 다시 눌러 주세요'); return; }
   if (GMALL_JOBS.some(x => gmallBusy((gmallState.runs[x.kind] || [])[0]))) { showToast('이미 실행 중인 작업이 있어요'); return; }
   gmallState.loading = true; gmallRender();
   try {
     await dbProxy('automation_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind, status: 'requested', requested_by: SESSION.id, requested_by_name: SESSION.name }) });
-    showToast(`${j.label}를 요청했어요 — 맥이 10초 안에 시작해요`);
+    showToast(`${gmallJosa(j.label, '을', '를')} 요청했어요 — 맥이 10초 안에 시작해요`);
   } catch (e) { showToast('요청 실패: ' + e.message); }
   gmallState.loading = false;
   await gmallRefresh();
+}
+/* ══ 해외몰 관리 › 상세 번역할 상품 체크 목록 (2026-12-03 사용자 요청 — "번역해야 할 상품들을 체크할 수 있게만") ══
+   상세 사진 번역은 Claude에게 직접 요청해서 한다(자동 검사만 믿고 올렸다가 글 겹침 사고가 난 적이 있어 한 장씩 확인이 필요). 여기서는 고르기만.
+   · 상품 목록 = cafe24-analytics gmall_products(국문몰 진열 상품, 30분 저장) · 최근 30일 판매 = madeavg(scope=all — 매일 작업이 데워 둠) · 체크·번역됨 = 표 gmall_detail(migrations/0099, 관리자)
+   · picked = 번역해 달라고 체크함 / done = 번역된 상세가 일문몰·영문몰에 등록됨(맥의 `node src/cli.js detail-done-sync` 가 상세 번역기 등록 기록을 올림).
+   Claude 쪽: "체크한 상품 상세 번역해줘" → gmall_detail 에서 picked 이고 done 아닌 상품 번호를 읽어 ~/detail-translator 의 대량 등록 흐름으로. */
+const gdState = { products: null, sales: new Map(), marks: new Map(), view: 'todo', q: '', loading: false, err: '' };
+async function gdLoad(force) {
+  if (gdState.loading) return;
+  gdState.loading = true; gdState.err = '';
+  if ($('gd-list') && !gdState.products) $('gd-list').innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 상품 목록을 불러오는 중…</p></div>';
+  try {
+    const yd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() - 864e5));
+    const [prods, marks] = await Promise.all([
+      anGet(Object.assign({ action: 'gmall_products' }, force ? { nocache: 1 } : {})),
+      dbProxy('gmall_detail?select=product_no,picked,picked_at,done,done_at,done_batch,updated_by'),
+    ]);
+    gdState.products = prods.rows || [];
+    gdState.marks = new Map((marks || []).map(m => [Number(m.product_no), m]));
+    // 판매 자료는 처음 받을 때 오래 걸릴 수 있어(6~35초) 목록을 먼저 보여 주고, 도착하면 판매순으로 다시 그린다. 못 받아도 목록은 그대로
+    if (!gdState.sales.size && !gdState.salesLoading) {
+      gdState.salesLoading = true;
+      anGet({ action: 'madeavg', end_date: yd, v: '2', scope: 'all' }).then(d => { gdState.sales = new Map((d.rows || []).map(r => [Number(r.product_no), Number(r.net30) || 0])); }).catch(() => {}).finally(() => { gdState.salesLoading = false; gdRender(); });
+    }
+  } catch (e) { gdState.err = e.message; }
+  gdState.loading = false;
+  gdRender();
+}
+let gdQTimer = null;
+function gdSetQ(v) { clearTimeout(gdQTimer); gdQTimer = setTimeout(() => { gdState.q = String(v || '').trim().toLowerCase(); gdRender(); }, 250); }
+function gdSetView(v) { gdState.view = v; gdRender(); }
+function gdStatus(no) { const m = gdState.marks.get(Number(no)); return m && m.done ? 'done' : m && m.picked ? 'picked' : 'none'; }
+function gdRender() {
+  const box = $('gd-list'); if (!box) return;
+  if (gdState.err && !gdState.products) { box.innerHTML = `<div class="empty-state"><p style="color:#b91c1c;">불러오지 못했어요 — ${escHtml(gdState.err)}</p></div>`; return; }
+  if (!gdState.products) return;
+  const all = gdState.products.map(p => ({ ...p, st: gdStatus(p.product_no), net30: gdState.sales.get(Number(p.product_no)) || 0 }));
+  const cnt = { todo: all.filter(p => p.st !== 'done').length, picked: all.filter(p => p.st === 'picked').length, done: all.filter(p => p.st === 'done').length, all: all.length };
+  $('gd-views').innerHTML = [['todo', '번역 안 된 상품'], ['picked', '체크한 상품'], ['done', '번역된 상품'], ['all', '전체']]
+    .map(([k, l]) => `<button class="${gdState.view === k ? 'active' : ''}" aria-pressed="${gdState.view === k}" onclick="gdSetView('${k}')">${l} ${fmt(cnt[k])}</button>`).join('');
+  const q = gdState.q;
+  const rows = all.filter(p => (gdState.view === 'all' || (gdState.view === 'todo' ? p.st !== 'done' : p.st === gdState.view)) && (!q || p.product_name.toLowerCase().includes(q) || String(p.product_no).includes(q)))
+    .sort((a, b) => b.net30 - a.net30 || String(b.created).localeCompare(String(a.created)) || b.product_no - a.product_no);
+  if (!rows.length) { box.innerHTML = `<div class="empty-state"><p>${q ? '찾는 상품이 없어요.' : gdState.view === 'picked' ? '체크한 상품이 없어요.' : '해당하는 상품이 없어요.'}</p></div>`; return; }
+  const th = 'padding:8px 10px;text-align:left;background:#f8f9ff;font-size:.74rem;color:#374151;white-space:nowrap;border-bottom:1px solid #e5e7eb;';
+  const td = 'padding:7px 10px;font-size:.8rem;border-bottom:1px solid #f1f5f9;vertical-align:middle;text-align:left;white-space:normal;word-break:keep-all;';
+  const chip = st => st === 'done' ? '<span style="background:#dcfce7;color:#166534;border-radius:999px;padding:2px 9px;font-size:.72rem;font-weight:700;">번역됨</span>' : st === 'picked' ? '<span style="background:#e0e7ff;color:#3730a3;border-radius:999px;padding:2px 9px;font-size:.72rem;font-weight:700;">체크함</span>' : '<span style="color:#9ca3af;">-</span>';
+  box.innerHTML = `<div style="font-size:.72rem;color:#6b7280;margin-bottom:6px;">${fmt(rows.length)}개 · 최근 30일 판매가 많은 순${gdState.sales.size ? '' : gdState.salesLoading ? ' (판매 자료를 받는 중 — 우선 최신 등록 순)' : ' (판매 자료를 못 받아 최신 등록 순)'}</div>
+    <div class="table-wrap" style="max-height:560px;overflow-y:auto;"><table style="width:100%;border-collapse:collapse;">
+    <thead><tr><th scope="col" style="${th}width:44px;text-align:center;">체크</th><th scope="col" style="${th}">상품</th><th scope="col" style="${th}">등록일</th><th scope="col" style="${th}text-align:right;">최근 30일 판매</th><th scope="col" style="${th}">상태</th></tr></thead>
+    <tbody>${rows.map(p => `<tr><td style="${td}text-align:center;">${p.st === 'done' ? '' : `<input type="checkbox" aria-label="${escHtml(p.product_name)} 번역할 상품으로 체크" ${p.st === 'picked' ? 'checked' : ''} onchange="gdToggle(${Number(p.product_no)}, this)">`}</td><td style="${td}">${escHtml(p.product_name)} <span style="color:#9ca3af;font-size:.72rem;">#${Number(p.product_no)}</span>${p.selling ? '' : ' <span style="color:#b45309;font-size:.72rem;">판매 안 함</span>'}</td><td style="${td}white-space:nowrap;color:#6b7280;">${escHtml(p.created || '')}</td><td style="${td}text-align:right;font-variant-numeric:tabular-nums;">${p.net30 ? fmt(p.net30) : '<span style="color:#9ca3af;">0</span>'}</td><td style="${td}">${chip(p.st)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function gdToggle(no, el) {
+  const picked = !!el.checked; el.disabled = true;
+  try {
+    await dbProxy('gmall_detail?on_conflict=product_no', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ product_no: no, picked, picked_at: picked ? new Date().toISOString() : null }) });
+    const m = gdState.marks.get(no) || { product_no: no, done: false };
+    gdState.marks.set(no, Object.assign(m, { picked }));
+    gdRender();
+  } catch (e) { el.checked = !picked; el.disabled = false; showToast('저장하지 못했어요 — ' + e.message); }
 }
 
 function madeInit() {

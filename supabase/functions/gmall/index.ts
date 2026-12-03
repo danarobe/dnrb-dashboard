@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════
 // 해외몰 관리 (2026-12-03) — 일문몰·영문몰을 국문몰에 맞추는 메뉴(#gmall)의 서버 쪽
-//   POST { action: "translate", items: [{ kind, ko, context? }] } → { items: [{ ja, en }] }
+//   POST { action: "translate", items: [{ kind, ko, context? }], glossary? } → { items: [{ ja, en }] }
+//     · glossary(선택, 12,000자까지): 일본어 의류 용어 표 같은 참고 글 — 상품 이름 번역 때 맥이 같이 보낸다
 //     · 관리자만. 게시판 동기화(대표 맥의 ~/daily-ops boardsync)가 사전·규칙으로 못 바꾼 짧은 말만 보낸다(출고일 안내의 옵션·출고예정일 등).
 //     · 카페24에는 아무것도 보내지 않는다(번역만 돌려준다 — 올리는 일은 맥이 한다).
 // 필요 secrets: ANTHROPIC_API_KEY
@@ -21,7 +22,8 @@ Write the way Japanese and English-language online apparel shops actually write:
 
 Each input has a "kind":
 - "상품명": a product name. Translate it the way a shop would list it. Keep parenthesised tags such as "(2 colors)" and keep made-up item names (e.g. 르메, 멜빈) as transliterations (ルメ / Leme).
-- "옵션": an option value (colour, size, length). Colours use the usual shop names (차콜 = チャコール / Charcoal, 소라 = スカイブルー / Sky blue, 연베이지 = ライトベージュ / Light beige).
+- "옵션 이름": the label of an option group (컬러 = カラー / Color, 사이즈 = サイズ / Size, 기장 = 着丈 / Length, 버전 = バージョン / Version).
+- "옵션": an option value (colour, size, length). Keep it as short as a dropdown entry. Notes in parentheses are translated too, briefly (안감있음 = 裏地あり / lined, 당일발송 = 即日発送 / same-day shipping, 키155이하추천 = 身長155cm以下におすすめ / recommended for 155 cm and under). Denim washes: 진청 = 濃紺 / Dark wash, 중청 = ミドルブルー / Mid wash, 연청 = ライトブルー / Light wash, 흑청 = ブラックデニム / Black denim. 먹색 = 墨黒 / Ink black. 메란지 = 杢グレー / Heather gray. Different Korean values must get different translations. Colours use the usual shop names (차콜 = チャコール / Charcoal, 소라 = スカイブルー / Sky blue, 연베이지 = ライトベージュ / Light beige).
 - "출고예정일": when a delayed item will ship. "제목" / "기준 줄": the title or heading line of the daily shipping-delay notice.
 
 Conventions:
@@ -49,13 +51,14 @@ Deno.serve(async (req) => {
     }).filter((x) => x.ko);
     if (!items.length || items.length !== raw.length) return json({ error: `번역할 말은 1~${MAX_ITEMS}개, 한 개에 ${MAX_LEN}자까지예요` }, 400);
     if (!ANTHROPIC_API_KEY) return json({ error: "AI 번역 키(ANTHROPIC_API_KEY)가 서버에 없어요" }, 503);
+    const glossary = String(body.glossary ?? "").slice(0, 12000);
     try {
       const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
       const res = await client.messages.parse({
         model: MODEL,
         max_tokens: 16000,
         system: SYSTEM,
-        messages: [{ role: "user", content: `Translate these ${items.length} inputs:\n${JSON.stringify(items)}` }],
+        messages: [{ role: "user", content: `${glossary ? `Reference glossary (Korean → wording Japanese apparel shops actually use; follow it for Japanese):\n${glossary}\n\n` : ""}Translate these ${items.length} inputs:\n${JSON.stringify(items)}` }],
         output_config: { effort: "low", format: zodOutputFormat(Out) },
       });
       if (res.stop_reason === "refusal") return json({ error: "AI가 번역을 거절했어요" }, 502);

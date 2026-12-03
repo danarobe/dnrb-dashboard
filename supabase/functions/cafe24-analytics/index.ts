@@ -2339,6 +2339,20 @@ Deno.serve(async (req) => {
       return json({ ok, moved, status: stateOf(order), warn: diffs.length ? "카페24에 반영된 금액이 예정과 달라요 — " + diffs.join(" / ") + ". 카페24에서 이 접수를 꼭 확인해주세요" : "", refund_amount: moved && got.has ? got.amount : expect.amount, points: expect.points });
     }
 
+    // ── 해외몰 관리 › 상세 번역 체크 목록용 상품 목록 (2026-12-03): 국문몰에 진열 중인 상품의 번호·이름·등록일. 관리자만, 읽기만, 30분 캐시
+    if (action === "gmall_products") {
+      if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
+      const hit = await fromCache(); if (hit) return json(hit);
+      const rows: Record<string, unknown>[] = [];
+      for (let offset = 0; offset < 5000; offset += 100) {
+        const body = await apiGet(`${API_BASE}/admin/products?shop_no=1&limit=100&offset=${offset}&fields=product_no,product_name,display,selling,created_date`, token);
+        const list = (body.products ?? []) as Record<string, any>[];
+        for (const p of list) if (p.display === "T") rows.push({ product_no: p.product_no, product_name: String(p.product_name ?? ""), selling: p.selling === "T", created: String(p.created_date ?? "").slice(0, 10) });
+        if (list.length < 100) break;
+      }
+      return respond({ built_at: new Date().toISOString(), rows });
+    }
+
     // ── 출고 대상 (2026-12-03 사용자 요청): 결제 완료 + 미발송 상품을 상품·옵션별 수량으로. **관리자·MD만**(공급가가 들어 있어 CS/물류팀은 아직 열지 않음). 읽기만, 10분 캐시
     if (action === "shipdue_list") {
       if (!["admin", "staff"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
