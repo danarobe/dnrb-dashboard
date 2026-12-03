@@ -702,6 +702,18 @@
     .cn-help details[open] { flex-basis: 100%; }
     .cn-help summary { cursor: pointer; color: #4f46e5; font-weight: 700; width: max-content; }
     .cn-help ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+    /* 중국 출고 → 한국 입항 → 사무실 도착 일정표(2026-12-03 사용자 요청) — 모든 탭 위, 오늘 요일 칸 강조 */
+    .cn-sched { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-bottom: 12px; }
+    .cn-sched-scroll { max-width: 100%; overflow-x: auto; }
+    .cn-sched table { width: auto; font-size: .76rem; border: 1px solid #e5e7eb; }
+    .cn-sched tbody tr:hover { background: none; }
+    .cn-sched tbody th { text-align: left; background: #f3f4f6; color: #374151; font-weight: 700; padding: 4px 10px; border: 1px solid #e5e7eb; white-space: nowrap; }
+    .cn-sched tbody td { padding: 4px 12px; border: 1px solid #e5e7eb; color: #374151; }
+    .cn-sched tbody tr:first-child td { font-weight: 700; color: #1e1b4b; }
+    .cn-sched tbody td.on { background: #eef2ff; color: #3730a3; font-weight: 800; }
+    .cn-sched-today { font-size: .78rem; color: #374151; line-height: 1.5; }
+    .cn-sched-today b { color: #3730a3; }
+    @media (max-width: 480px) { .cn-sched tbody th, .cn-sched tbody td { padding: 4px 7px; } }   /* 휴대폰 폭에서 표가 옆으로 밀리지 않게 */
     .cn-tbl .cn-sub { font-size: .64rem; color: #6b7280; font-weight: 500; line-height: 1.35; white-space: nowrap; }
     .cn-tbl thead .cn-sub { font-size: .66rem; }
     .cn-tbl .cn-name .cn-line, .cn-tbl .cn-name .cn-line-badge { margin-left: 0; }
@@ -1679,6 +1691,7 @@
     </div>
     <div class="section-body">
       <div id="cn-tabs" style="display:flex;gap:2px;border-bottom:2px solid #e5e7eb;margin-bottom:14px;flex-wrap:wrap;"></div>
+      <div id="cn-sched" class="cn-sched"></div>
       <div id="cn-price-alert"></div>
       <div id="cn-upload-panel"></div>
       <div id="cn-ord-modal" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:210;align-items:center;justify-content:center;padding:20px;">
@@ -6374,12 +6387,31 @@ function cnPriceAlertPaint() {
     ${list.map(x => `<div style="margin-top:5px;">· <b>${escHtml(x.sh.title || '')}</b>${x.sh.ship_date ? ` <span style="color:#6b7280;">(${escHtml(x.sh.ship_date)} 출고)</span>` : ''} — ${x.why.map(escHtml).join(' · ')}</div>`).join('')}
     <div style="margin-top:6px;color:#6b7280;">'원&gt;달러&gt;위안 환전' 탭에서 그 입고의 출고 서류 합계(물건값·에이전시·경비·총 합계)를 서류와 맞춰 주세요.</div></div>`;
 }
+/* 배송 일정표(2026-12-03 사용자 요청 "중국 사입/제작 관리에 일정을 알 수 있게") — 중국 출고 요일별 한국 입항·사무실 도착 요일.
+   고정 일정이라 화면에만 둔다(DB 없음). 일정이 바뀌면 CN_SCHED 한 곳만 고치면 표와 '오늘 출고분' 날짜가 같이 바뀐다.
+   [출고 요일들(0=일), 표 글자, 입항 글자, 도착 글자, 요일별 {입항까지 며칠, 도착까지 며칠}] — '차주' = 다음 주(월~일 기준, 일요일 출고의 차주 수 = 3일 뒤) */
+const CN_SCHED = [
+  [[1], '월', '목', '금', { 1: [3, 4] }],
+  [[2], '화', '금', '차주 월', { 2: [3, 6] }],
+  [[3, 4, 5], '수·목·금', '차주 월', '차주 화', { 3: [5, 6], 4: [4, 5], 5: [3, 4] }],
+  [[6], '토', '차주 화', '차주 수', { 6: [3, 4] }],
+  [[0], '일', '차주 수', '차주 목', { 0: [3, 4] }],
+];
+function cnSchedPaint() {
+  const box = $('cn-sched'); if (!box) return;
+  const [y, m, d] = hireToday().split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d)), wd = t.getUTCDay(), W = '일월화수목금토';
+  const day = n => { const x = new Date(t.getTime() + n * 864e5); return `${x.getUTCMonth() + 1}/${x.getUTCDate()}(${W[x.getUTCDay()]})`; };
+  const cur = CN_SCHED.find(r => r[0].includes(wd)), off = cur[4][wd];
+  const row = (label, i) => `<tr><th scope="row">${label}</th>${CN_SCHED.map(r => `<td${r === cur ? ' class="on"' : ''}>${r[i]}</td>`).join('')}</tr>`;
+  box.innerHTML = `<div class="cn-sched-scroll"><table aria-label="중국 출고 요일별 한국 입항·사무실 도착 일정"><tbody>${row('중국 출고', 1)}${row('한국 입항', 2)}${row('사무실 도착', 3)}</tbody></table></div>
+    <div class="cn-sched-today">오늘 ${day(0)} 중국 출고분<br>한국 입항 <b>${day(off[0])}</b> → 사무실 도착 <b>${day(off[1])}</b></div>`;
+}
 function cnTabRender() { const k = cnState.tab; cnPriceAlertPaint(); if (k === 'check' || k === 'buy' || k === 'pend') cnSwapBannerPaint(); if (k === 'misong') cnMisongRender(); else if (k === 'pend') cnPendRender(); else if (k === 'defect') cnDefRender(); else if (k === 'check') cnCheckRender(); else if (k === 'cost') cnCostRender(); else if (k === 'fx') cnFxRender(); else if (k === 'order') cnOrderTabRender(); else if (k === 'buy') cnBuyRender(); else { cnProdRender(); cnSalesLoad(); } }
 function cnInit() { cnSetTab(cnState.tab); if (!cnState.data && !cnState.loading) cnLoad(false); }   // CS팀도 입고 검수를 보므로 목록을 읽는다(2026-11-05)
 function cnSetTab(k) {
   if (((k === 'cost' || k === 'fx') && cnState.data && !cnState.data.can_price) || ((k === 'buy' || k === 'order') && cnState.data && !cnState.data.can_edit) || ![...CN_TABS, CN_TABS_FX].some(t => t[0] === k)) k = 'check';   // 없어진 탭(미출고 잔여 — 2026-10-14)이면 입고 검수로
   if (cnCsOnly() && k !== 'misong') k = 'check';   // CS팀 = 입고 검수(보기 전용) + 미송 확인 (2026-11-05)
-  cnState.tab = k; uiTabs('cn-tabs', cnTabs(), k, 'cnSetTab');
+  cnState.tab = k; uiTabs('cn-tabs', cnTabs(), k, 'cnSetTab'); cnSchedPaint();
   document.querySelectorAll('.cn-pane').forEach(el => { el.style.display = 'none'; });
   $('cn-pane-' + k).style.display = 'block';
   if (cnState.data || k === 'misong') cnTabRender();   // 미송 확인은 중국 사입 자료 없이도 그림(CS팀)
