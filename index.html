@@ -886,6 +886,7 @@
       <button class="menu-item" data-menu="perf" onclick="showMenu('perf')"><i class="fa-solid fa-chart-column" style="width:18px;text-align:center;color:#818cf8;"></i>종합 판매 데이터</button>
       <button class="menu-item" data-menu="an"   onclick="showMenu('an')"><i class="fa-solid fa-magnifying-glass-chart" style="width:18px;text-align:center;color:#818cf8;"></i>상품 분석</button>
       <button class="menu-item" data-menu="disp" id="menu-disp" onclick="showMenu('disp')"><i class="fa-solid fa-table-cells-large" style="width:18px;text-align:center;color:#818cf8;"></i>카테고리별 진열</button>
+      <button class="menu-item" data-menu="gmall" id="menu-gmall" onclick="showMenu('gmall')"><i class="fa-solid fa-earth-asia" style="width:18px;text-align:center;color:#818cf8;"></i>해외몰 관리</button>
       <button class="menu-item" id="menu-npm" title="상품 관리 시스템 — 같은 계정으로 자동 로그인, 새 탭으로 열립니다" onclick="npmOpen()"><i class="fa-solid fa-box-open" style="width:18px;text-align:center;color:#818cf8;"></i>상품 관리<i class="fa-solid fa-arrow-up-right-from-square" style="font-size:.66rem;color:#6b7280;margin-left:auto;"></i></button>
       <button class="menu-item" data-menu="upcal" id="menu-upcal" style="display:none;" onclick="showMenu('upcal')"><i class="fa-solid fa-calendar-days" style="width:18px;text-align:center;color:#818cf8;"></i>업로드 캘린더</button>
     </div>
@@ -2253,6 +2254,36 @@
   <!-- ════════════════════════════════════════
        SECTION : 카테고리별 진열 (기능 설계 예정)
   ════════════════════════════════════════ -->
+  <!-- 해외몰 관리 (#gmall, 2026-12-03 사용자 요청): 일문몰·영문몰을 국문몰에 맞추는 버튼들. 카페24에 값을 보내는 일은 대표 맥(~/daily-ops 대기 프로그램)이 대신 한다 — 관리자만, 누르는 것은 대표 계정만 -->
+  <div class="section-card page-sec" id="sec-gmall">
+    <div class="section-header" style="cursor:default;">
+      <h2><span><i class="fa-solid fa-earth-asia" style="color:#4f46e5;font-size:.9em;"></i></span> 해외몰 관리</h2>
+    </div>
+    <div class="section-body">
+      <div style="font-size:.8rem;color:#6b7280;margin-bottom:14px;line-height:1.7;">
+        · <b>일문몰·영문몰</b>을 국문몰에 맞추는 곳이에요. 버튼을 누르면 <b>대표 맥</b>이 카페24 관리자에 로그인해서 대신 처리하고, 끝나면 아래에 결과가 나와요.<br>
+        · 국문몰은 읽기만 하고 바꾸지 않아요.
+      </div>
+      <div id="gmall-worker" style="display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.7;background:#fef2f2;border:1px solid #fecaca;"></div>
+      <div style="border:1px solid #e5e7eb;border-radius:14px;padding:16px 18px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
+          <div style="flex:1;min-width:240px;">
+            <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-clipboard-list" style="color:#4f46e5;"></i> 게시판 동기화</b>
+            <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
+              · <b>출고일 안내</b>: 국문몰 글을 일본어·영어로 바꿔 일문몰·영문몰의 같은 글을 고쳐 써요. 국문 글이 그대로면 아무것도 하지 않아요.<br>
+              · <b>공지·FAQ</b>: 국문몰 글이 달라졌는지만 확인해서 알려 줘요(번역해 올리는 것은 Claude에게 "공지 맞춰줘"라고 요청).<br>
+              · 번역하지 못한 말이 하나라도 있으면 올리지 않고 실패로 알려요.
+            </div>
+          </div>
+          <button class="toggle-btn" id="gmall-board-btn" onclick="gmallBoardRun()" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 게시판 동기화</button>
+        </div>
+        <div id="gmall-board-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
+        <div id="gmall-board-hist" style="margin-top:10px;"></div>
+      </div>
+      <div style="font-size:.74rem;color:#9ca3af;margin-top:12px;">진열 동기화 · 상품 이름·옵션 번역 · 상세 번역할 상품 체크 목록은 준비 중이에요.</div>
+    </div>
+  </div>
+
   <div class="section-card page-sec" id="sec-disp">
     <div class="section-header" style="cursor:default;">
       <h2><span><i class="fa-solid fa-table-cells-large" style="color:#4f46e5;font-size:.9em;"></i></span> 카테고리별 진열</h2>
@@ -4068,6 +4099,7 @@ function applyRole() {
   $('menu-proj').style.display = isAdmin() ? '' : 'none';    // 프로젝트 관리 = 관리자 전용 (사용자 결정 2026-08-19)
   $('menu-cr').style.display = isAdmin() && !isCS() ? '' : 'none';
   $('menu-disp').style.display = isAdmin() && !isCS() ? '' : 'none';
+  $('menu-gmall').style.display = isAdmin() ? '' : 'none';   // 해외몰 관리(2026-12-03) = 관리자만
   $('menu-stable').style.display = isAdmin() && !isCS() ? '' : 'none';
   $('menu-adv').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none';   // MD도 광고 효율 접근
   $('menu-admgr').style.display = admgrLegacyAllowed() ? '' : 'none';
@@ -14575,7 +14607,7 @@ async function autoInit() {
 }
 async function autoRefresh() {
   try {
-    const [workers, runs] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=name,last_seen'), dbProxy('automation_runs?order=id.desc&limit=1&select=*')]);
+    const [workers, runs] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=name,last_seen'), dbProxy('automation_runs?kind=eq.daily&order=id.desc&limit=1&select=*')]);   // 매일 작업 것만(2026-12-03 — 게시판 동기화 board_sync 와 같은 표를 쓴다)
     autoState.worker = (workers || [])[0] || null; autoState.run = (runs || [])[0] || null;
   } catch (e) { /* 읽기 실패는 다음 주기에 */ }
   const r = autoState.run, busy = !!r && (r.status === 'requested' || r.status === 'running');
@@ -14625,6 +14657,67 @@ async function autoRunStart() {
   } catch (e) { showToast('요청 실패: ' + e.message); }
   autoState.loading = false;
   await autoRefresh();
+}
+
+/* ══ 해외몰 관리 (#gmall, 2026-12-03 사용자 요청 — "워크스페이스에 버튼으로", 카페24에 값 보내기는 우선 대표 맥이 대신) ══
+   [게시판 동기화] = automation_runs 에 kind 'board_sync' 요청 한 줄 → 대표 맥의 ~/daily-ops 대기 프로그램이 boardsync 를 돌리고 같은 줄에 단계·결과를 적는다(자동화 실행과 같은 표·같은 규칙:
+   누르는 것은 대표 계정만, 다른 관리자는 진행·결과만). 화면은 5초마다 읽는다. 하는 일은 ~/daily-ops/src/boardsync.js 머리말 참고. */
+const gmallState = { worker: null, runs: [], timer: null, loading: false, wasBusy: false };
+const gmallAlive = () => { const w = gmallState.worker; return !!w && Date.now() - new Date(w.last_seen).getTime() < 2 * 60 * 1000; };
+async function gmallInit() {
+  await gmallRefresh();
+  if (!gmallState.timer) gmallState.timer = setInterval(() => { if (location.hash === '#gmall' && isAdmin()) gmallRefresh(); }, 5000);
+}
+async function gmallRefresh() {
+  try {
+    const [workers, runs] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=name,last_seen'), dbProxy('automation_runs?kind=eq.board_sync&order=id.desc&limit=6&select=*')]);
+    gmallState.worker = (workers || [])[0] || null; gmallState.runs = runs || [];
+  } catch (e) { /* 읽기 실패는 다음 주기에 */ }
+  const r = gmallState.runs[0], busy = !!r && (r.status === 'requested' || r.status === 'running');
+  if (gmallState.wasBusy && !busy && r) showToast(r.status === 'done' ? '게시판 동기화 완료' : `게시판 동기화 실패 — ${r.error || ''}`);
+  gmallState.wasBusy = busy;
+  gmallRender();
+}
+function gmallRender() {
+  const btn = $('gmall-board-btn'), box = $('gmall-board-status'), wbox = $('gmall-worker'); if (!btn || !box) return;
+  const can = autoCanRun(), alive = gmallAlive(), r = gmallState.runs[0], busy = !!r && (r.status === 'requested' || r.status === 'running');
+  btn.disabled = !can || busy || !alive || gmallState.loading;
+  btn.style.opacity = btn.disabled ? '.6' : '1';
+  btn.title = !can ? '대표 계정만 누를 수 있어요' : !alive ? '대표 맥의 대기 프로그램이 꺼져 있어요 (2분 넘게 신호 없음)' : busy ? '지금 실행 중이에요' : '국문몰 출고일 안내를 번역해 일문몰·영문몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)';
+  btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : '<i class="fa-solid fa-rotate"></i> 게시판 동기화';
+  if (wbox) {
+    wbox.style.display = can && !alive ? '' : 'none';
+    wbox.innerHTML = `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-plug-circle-xmark"></i> 대표 맥의 대기 프로그램이 꺼져 있어요</span> — 맥을 켜면 1분 안에 버튼이 살아나요${gmallState.worker ? ` (마지막 신호 ${autoWhen(gmallState.worker.last_seen)})` : ''}`;
+  }
+  const stepsHtml = x => (x.steps || []).map(st => `<span style="color:#047857;"><i class="fa-solid fa-check"></i> ${escHtml(st.name)}${st.note ? ` <span style="color:#6b7280;">(${escHtml(st.note)})</span>` : ''}</span>`).join(' · ');
+  const lines = [];
+  if (r && busy) {
+    lines.push(`<b><i class="fa-solid fa-spinner fa-spin" style="color:#047857;"></i> 게시판 동기화 실행 중</b> — ${escHtml(r.requested_by_name || r.requested_by || '')}님이 ${autoWhen(r.requested_at)} 요청${r.started_at ? '' : ' · 맥이 받기를 기다리는 중'}${r.step ? ` · 지금: <b>${escHtml(r.step)}</b>` : ''}`);
+    const d = stepsHtml(r); if (d) lines.push(d);
+  } else if (r) {
+    lines.push(r.status === 'done'
+      ? `<span style="color:#047857;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 마지막 동기화 ${autoWhen(r.finished_at)} 완료</span> — ${escHtml(r.result || '')}`
+      : `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> 마지막 동기화 ${autoWhen(r.finished_at || r.requested_at)} 실패</span> — ${escHtml(r.error || '')}`);
+  } else lines.push(can ? '아직 게시판 동기화를 실행한 적이 없어요. 버튼을 누르면 대표 맥이 대신 처리해요.' : '아직 게시판 동기화를 실행한 적이 없어요.');
+  if (!can) lines.push('<span style="color:#6b7280;"><i class="fa-solid fa-lock" style="font-size:.9em;"></i> 게시판 동기화는 대표 계정만 누를 수 있어요.</span>');
+  const failed = !!r && !busy && r.status === 'failed';
+  box.style.background = busy ? '#ecfdf5' : failed ? '#fef2f2' : '#f9fafb';
+  box.style.border = `1px solid ${busy ? '#a7f3d0' : failed ? '#fecaca' : '#e5e7eb'}`;
+  box.innerHTML = lines.join('<br>');
+  const hist = gmallState.runs.slice(busy ? 0 : 1).filter(x => x.status === 'done' || x.status === 'failed');
+  $('gmall-board-hist').innerHTML = hist.length ? `<details style="font-size:.76rem;color:#6b7280;"><summary style="cursor:pointer;">이전 실행 ${hist.length}건</summary>${hist.map(x => `<div style="padding:5px 0;border-top:1px solid #f1f5f9;line-height:1.6;"><b style="color:${x.status === 'done' ? '#047857' : '#b91c1c'};">${autoWhen(x.finished_at || x.requested_at)} ${x.status === 'done' ? '완료' : '실패'}</b> — ${escHtml(x.status === 'done' ? (x.result || '') : (x.error || ''))}</div>`).join('')}</details>` : '';
+}
+async function gmallBoardRun() {
+  if (!autoCanRun()) { showToast('게시판 동기화는 대표 계정만 누를 수 있어요'); return; }
+  if (!gmallAlive()) { showToast('대표 맥의 대기 프로그램이 꺼져 있어요 — 맥을 켠 뒤 다시 눌러 주세요'); return; }
+  const r = gmallState.runs[0]; if (r && (r.status === 'requested' || r.status === 'running')) { showToast('이미 실행 중이에요'); return; }
+  gmallState.loading = true; gmallRender();
+  try {
+    await dbProxy('automation_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind: 'board_sync', status: 'requested', requested_by: SESSION.id, requested_by_name: SESSION.name }) });
+    showToast('게시판 동기화를 요청했어요 — 맥이 10초 안에 시작해요');
+  } catch (e) { showToast('요청 실패: ' + e.message); }
+  gmallState.loading = false;
+  await gmallRefresh();
 }
 
 function madeInit() {
@@ -21633,7 +21726,7 @@ async function myChangePw() {
   } catch (e) { showToast('변경 실패 — ' + e.message); }
 }
 
-const MENU_KEYS = ['home', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif'];
+const MENU_KEYS = ['home', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
 
 /* 모바일 메뉴 서랍 (2026-08-27) — 열기/닫기. 데스크톱에선 ☰ 버튼이 숨겨져 호출되지 않는다. */
 /* ── 홈 접기 (2026-08-27 UI 정리) ──
@@ -21714,7 +21807,7 @@ function showMenu(key) {
     || (key === 'cxl' && !cxlAllowed())                   // 취소·반품 접수 = 관리자 + 허용 목록 (2026-10-08)
     || (key === 'upcal' && !upcalAllowed())               // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23)
     || (key === 'gif' && !gifAllowed())                   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26)
-    || (['users', 'disp', 'stable', 'profit', 'board', 'proj', 'wm'].includes(key) && !isAdmin());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
+    || (['users', 'disp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall'].includes(key) && !isAdmin());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
   if (denied) { showToast('접근 권한이 없습니다'); key = 'home'; }
   document.querySelectorAll('.page-sec').forEach(el => { el.style.display = 'none'; });
   const target = $('sec-' + key);
@@ -21741,6 +21834,7 @@ function showMenu(key) {
   }
   if (key === 'wm') wmInit();
   if (key === 'madechk') madeInit();
+  if (key === 'gmall') gmallInit();
   if (key === 'board') boardLoad();
   if (key === 'proj') projLoad();
   if (key === 'admgr' && !admgrLegacyAllowed()) { showMenu('home'); return; }
