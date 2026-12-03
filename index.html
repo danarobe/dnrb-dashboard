@@ -21872,11 +21872,25 @@ async function loadTrending(force) {
     const prevStart = new Date(prevEnd.getTime() - 6 * day);
 
     const twoStart  = new Date(yest.getTime() - day);
-    const [cur, prev, two] = await Promise.all([
+    // 활성 광고 수(2026-12-03 사용자 "관리자·MD한테는 홈에도") — 종합 판매 데이터 ON 광고와 같은 연결 규칙(paPickBest). 물류·CS는 받지 않음
+    const adsOk = (isAdmin() || isStaff()) && !isCS();
+    const [cur, prev, two, aa] = await Promise.all([
       anGet({ action: 'summary', start_date: dstr(curStart), end_date: dstr(yest) }),
       anGet({ action: 'summary', start_date: dstr(prevStart), end_date: dstr(prevEnd) }),
       anGet({ action: 'summary', start_date: dstr(twoStart), end_date: dstr(yest) }).catch(() => null),
+      adsOk ? metaGet({ action: 'activeads' }).catch(() => null) : Promise.resolve(null),
     ]);
+    let adCnt = null;   // 상품번호 → 지금 켜진 광고 수 (null = 못 받음/권한 없음)
+    if (aa && !aa.error && Array.isArray(aa.ads)) {
+      const seen = new Map();
+      for (const r of [...(cur.rows || []), ...(prev.rows || [])]) if (!seen.has(r.product_no)) seen.set(r.product_no, r.product_name);
+      const qty = new Map((cur.rows || []).map(r => [r.product_no, Number(r.order_qty) || 0]));
+      const prods = [...seen.entries()].map(([no, nm]) => ({ no, key: paNorm(paKey(nm)), ver: paVerTok(nm) ? paNorm(paVerTok(nm)) : null, qty: qty.get(no) || 0 })).filter(x => x.key.length >= 3);
+      const groups = paGroups(prods);
+      adCnt = new Map();
+      for (const ad of aa.ads) { const best = paPickBest(paNorm(ad.ad_name), prods, groups); if (best) adCnt.set(best.no, (adCnt.get(best.no) || 0) + 1); }
+    }
+    const adChip = no => { const n = adCnt ? adCnt.get(no) || 0 : 0; return n ? `<span title="지금 켜져 있는 Meta 광고 수" style="flex:none;font-size:.7rem;font-weight:800;color:#1d4ed8;background:#dbeafe;border-radius:999px;padding:1px 8px;white-space:nowrap;"><i class="fa-solid fa-bullhorn"></i> 광고 ${n}개</span>` : ''; };
     const prevMap = new Map((prev.rows || []).map(r => [r.product_no, r]));
     // 첫 판매 48시간 이내 신상품 — 후보(이틀 판매 > 0, 이번 주 판매 ≤ 이틀 판매, 지난주 0)를 서버가 결제 기록으로 확정
     const curMap = new Map((cur.rows || []).map(r => [r.product_no, r]));
@@ -21913,7 +21927,8 @@ async function loadTrending(force) {
 
     $('home-trending-period').textContent =
       `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내 제외`
-      + (fsKnown ? '' : ' (⚠ 첫 판매 시각을 일부 확인하지 못해 신상품이 섞였을 수 있어요)');
+      + (fsKnown ? '' : ' (⚠ 첫 판매 시각을 일부 확인하지 못해 신상품이 섞였을 수 있어요)')
+      + (adsOk && !adCnt ? ' · 광고 정보를 받지 못해 광고 수는 비어 있어요' : '');
     // 첫 판매 48시간 이내 신상품 — 이틀 판매·조회·주문율(많이 팔린 순), 첫 결제 시각은 한국 시간
     const twoMap = new Map(twoRows.map(r => [r.product_no, r]));
     const fsAt = at => { const t = new Date(at); if (isNaN(t)) return '—'; const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value])); return `${p.month}/${p.day} ${p.hour}:${p.minute}`; };
@@ -21922,6 +21937,7 @@ async function loadTrending(force) {
         <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#166534;"><i class="fa-solid fa-seedling"></i> 첫 판매 48시간 이내 신상품 ${newList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">${dstr(twoStart).slice(5).replace('-', '/')}~${dstr(yest).slice(5).replace('-', '/')} 이틀 · 급증 TOP 10에서는 빠져요</span></div>
         ${newList.map(({ r, at }) => `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
           <span style="flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(r.product_name)}</span>
+          ${adChip(r.product_no)}
           <span style="color:#6b7280;font-size:.75rem;">첫 판매 ${fsAt(at)}</span>
           <span style="font-weight:700;color:#1e1b4b;">${fmt(r.order_qty)}개</span>
           <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
@@ -21936,6 +21952,7 @@ async function loadTrending(force) {
       return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
         <span style="color:#6b7280;width:16px;">${i + 1}</span>
         <span style="flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(r.product_name)}</span>
+        ${adChip(r.product_no)}
         <span style="font-weight:700;color:#1e1b4b;">${fmt(r.prevQty)} → ${fmt(r.order_qty)}개</span>
         ${badge}
         ${isStaff() ? '' : isCS() ? '<span style="color:#6b7280;filter:blur(6px);user-select:none;" title="금액은 보이지 않아요">000,000원</span>' : `<span style="color:#6b7280;">${fmt(r.order_amount)}원</span>`}
