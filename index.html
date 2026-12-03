@@ -2265,6 +2265,21 @@
         · 국문몰은 읽기만 하고 바꾸지 않아요.
       </div>
       <div id="gmall-worker" style="display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.7;background:#fef2f2;border:1px solid #fecaca;"></div>
+      <div style="border:1px solid #e5e7eb;border-radius:14px;padding:16px 18px;margin-bottom:14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
+          <div style="flex:1;min-width:240px;">
+            <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-table-cells-large" style="color:#4f46e5;"></i> 진열 동기화</b>
+            <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
+              · <b>상품 진열·판매 상태</b>를 국문몰과 같게 맞춰요 — 국문몰에서 진열·판매 중인 상품은 해외몰에서도 켜고, 국문몰에서 끈 상품은 해외몰에서도 꺼요.<br>
+              · 해외몰 이름이 아직 <b>한국어인 상품은 켜지 않고</b> 알려만 줘요(이름 번역이 먼저).<br>
+              · <b>진열 순서</b>는 '국문몰 따라가기' 설정이 꺼진 분류가 있으면 켜고, 끝나면 분류마다 첫 화면이 세 몰이 같은지 확인해요.
+            </div>
+          </div>
+          <button class="toggle-btn" id="gmall-disp_sync-btn" onclick="gmallRun('disp_sync')" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 진열 동기화</button>
+        </div>
+        <div id="gmall-disp_sync-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
+        <div id="gmall-disp_sync-hist" style="margin-top:10px;"></div>
+      </div>
       <div style="border:1px solid #e5e7eb;border-radius:14px;padding:16px 18px;">
         <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
           <div style="flex:1;min-width:240px;">
@@ -2275,12 +2290,12 @@
               · 번역하지 못한 말이 하나라도 있으면 올리지 않고 실패로 알려요.
             </div>
           </div>
-          <button class="toggle-btn" id="gmall-board-btn" onclick="gmallBoardRun()" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 게시판 동기화</button>
+          <button class="toggle-btn" id="gmall-board_sync-btn" onclick="gmallRun('board_sync')" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 게시판 동기화</button>
         </div>
-        <div id="gmall-board-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
-        <div id="gmall-board-hist" style="margin-top:10px;"></div>
+        <div id="gmall-board_sync-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
+        <div id="gmall-board_sync-hist" style="margin-top:10px;"></div>
       </div>
-      <div style="font-size:.74rem;color:#9ca3af;margin-top:12px;">진열 동기화 · 상품 이름·옵션 번역 · 상세 번역할 상품 체크 목록은 준비 중이에요.</div>
+      <div style="font-size:.74rem;color:#9ca3af;margin-top:12px;">상품 이름·옵션 번역 · 상세 번역할 상품 체크 목록은 준비 중이에요.</div>
     </div>
   </div>
 
@@ -14660,61 +14675,78 @@ async function autoRunStart() {
 }
 
 /* ══ 해외몰 관리 (#gmall, 2026-12-03 사용자 요청 — "워크스페이스에 버튼으로", 카페24에 값 보내기는 우선 대표 맥이 대신) ══
-   [게시판 동기화] = automation_runs 에 kind 'board_sync' 요청 한 줄 → 대표 맥의 ~/daily-ops 대기 프로그램이 boardsync 를 돌리고 같은 줄에 단계·결과를 적는다(자동화 실행과 같은 표·같은 규칙:
-   누르는 것은 대표 계정만, 다른 관리자는 진행·결과만). 화면은 5초마다 읽는다. 하는 일은 ~/daily-ops/src/boardsync.js 머리말 참고. */
-const gmallState = { worker: null, runs: [], timer: null, loading: false, wasBusy: false };
+   버튼 = automation_runs 에 그 종류(kind) 요청 한 줄 → 대표 맥의 ~/daily-ops 대기 프로그램이 kind 로 갈라 돌리고 같은 줄에 단계·결과를 적는다
+   (자동화 실행과 같은 표·같은 규칙: 누르는 것은 대표 계정만, 다른 관리자는 진행·결과만). 화면은 5초마다 읽는다.
+   · disp_sync  진열 동기화 — ~/daily-ops/src/dispsync.js (상품 진열·판매 상태를 국문몰 기준으로, 진열 순서 공통사용 확인, 손님 화면 비교)
+   · board_sync 게시판 동기화 — ~/daily-ops/src/boardsync.js (국문 출고일 안내 → 일문·영문몰 글 고쳐 쓰기, 공지·FAQ 변경 알림)
+   버튼을 더 붙이려면 GMALL_JOBS 에 한 줄 + 화면에 gmall-<kind>-btn/-status/-hist 세 칸 + 맥 worker.js 의 JOBS 에 한 줄. */
+const GMALL_JOBS = [
+  { kind: 'disp_sync', label: '진열 동기화', tip: '상품 진열·판매 상태와 진열 순서 설정을 국문몰 기준으로 맞추고, 손님 화면을 비교해요 (약 1분)' },
+  { kind: 'board_sync', label: '게시판 동기화', tip: '국문몰 출고일 안내를 번역해 일문몰·영문몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)' },
+];
+const gmallState = { worker: null, runs: {}, timer: null, loading: false, wasBusy: {} };
 const gmallAlive = () => { const w = gmallState.worker; return !!w && Date.now() - new Date(w.last_seen).getTime() < 2 * 60 * 1000; };
+const gmallBusy = r => !!r && (r.status === 'requested' || r.status === 'running');
 async function gmallInit() {
   await gmallRefresh();
   if (!gmallState.timer) gmallState.timer = setInterval(() => { if (location.hash === '#gmall' && isAdmin()) gmallRefresh(); }, 5000);
 }
 async function gmallRefresh() {
   try {
-    const [workers, runs] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=name,last_seen'), dbProxy('automation_runs?kind=eq.board_sync&order=id.desc&limit=6&select=*')]);
-    gmallState.worker = (workers || [])[0] || null; gmallState.runs = runs || [];
+    const [workers, ...lists] = await Promise.all([dbProxy('automation_workers?name=eq.mac&select=name,last_seen'),
+      ...GMALL_JOBS.map(j => dbProxy(`automation_runs?kind=eq.${j.kind}&order=id.desc&limit=6&select=*`))]);
+    gmallState.worker = (workers || [])[0] || null;
+    GMALL_JOBS.forEach((j, i) => { gmallState.runs[j.kind] = lists[i] || []; });
   } catch (e) { /* 읽기 실패는 다음 주기에 */ }
-  const r = gmallState.runs[0], busy = !!r && (r.status === 'requested' || r.status === 'running');
-  if (gmallState.wasBusy && !busy && r) showToast(r.status === 'done' ? '게시판 동기화 완료' : `게시판 동기화 실패 — ${r.error || ''}`);
-  gmallState.wasBusy = busy;
+  for (const j of GMALL_JOBS) {
+    const r = (gmallState.runs[j.kind] || [])[0], busy = gmallBusy(r);
+    if (gmallState.wasBusy[j.kind] && !busy && r) showToast(r.status === 'done' ? `${j.label} 완료` : `${j.label} 실패 — ${r.error || ''}`);
+    gmallState.wasBusy[j.kind] = busy;
+  }
   gmallRender();
 }
 function gmallRender() {
-  const btn = $('gmall-board-btn'), box = $('gmall-board-status'), wbox = $('gmall-worker'); if (!btn || !box) return;
-  const can = autoCanRun(), alive = gmallAlive(), r = gmallState.runs[0], busy = !!r && (r.status === 'requested' || r.status === 'running');
-  btn.disabled = !can || busy || !alive || gmallState.loading;
-  btn.style.opacity = btn.disabled ? '.6' : '1';
-  btn.title = !can ? '대표 계정만 누를 수 있어요' : !alive ? '대표 맥의 대기 프로그램이 꺼져 있어요 (2분 넘게 신호 없음)' : busy ? '지금 실행 중이에요' : '국문몰 출고일 안내를 번역해 일문몰·영문몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)';
-  btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : '<i class="fa-solid fa-rotate"></i> 게시판 동기화';
+  const can = autoCanRun(), alive = gmallAlive(), wbox = $('gmall-worker');
+  const anyBusy = GMALL_JOBS.some(j => gmallBusy((gmallState.runs[j.kind] || [])[0]));   // 맥은 한 번에 하나씩 돌린다 — 하나가 도는 동안 다른 버튼도 잠근다
   if (wbox) {
     wbox.style.display = can && !alive ? '' : 'none';
     wbox.innerHTML = `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-plug-circle-xmark"></i> 대표 맥의 대기 프로그램이 꺼져 있어요</span> — 맥을 켜면 1분 안에 버튼이 살아나요${gmallState.worker ? ` (마지막 신호 ${autoWhen(gmallState.worker.last_seen)})` : ''}`;
   }
-  const stepsHtml = x => (x.steps || []).map(st => `<span style="color:#047857;"><i class="fa-solid fa-check"></i> ${escHtml(st.name)}${st.note ? ` <span style="color:#6b7280;">(${escHtml(st.note)})</span>` : ''}</span>`).join(' · ');
-  const lines = [];
-  if (r && busy) {
-    lines.push(`<b><i class="fa-solid fa-spinner fa-spin" style="color:#047857;"></i> 게시판 동기화 실행 중</b> — ${escHtml(r.requested_by_name || r.requested_by || '')}님이 ${autoWhen(r.requested_at)} 요청${r.started_at ? '' : ' · 맥이 받기를 기다리는 중'}${r.step ? ` · 지금: <b>${escHtml(r.step)}</b>` : ''}`);
-    const d = stepsHtml(r); if (d) lines.push(d);
-  } else if (r) {
-    lines.push(r.status === 'done'
-      ? `<span style="color:#047857;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 마지막 동기화 ${autoWhen(r.finished_at)} 완료</span> — ${escHtml(r.result || '')}`
-      : `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> 마지막 동기화 ${autoWhen(r.finished_at || r.requested_at)} 실패</span> — ${escHtml(r.error || '')}`);
-  } else lines.push(can ? '아직 게시판 동기화를 실행한 적이 없어요. 버튼을 누르면 대표 맥이 대신 처리해요.' : '아직 게시판 동기화를 실행한 적이 없어요.');
-  if (!can) lines.push('<span style="color:#6b7280;"><i class="fa-solid fa-lock" style="font-size:.9em;"></i> 게시판 동기화는 대표 계정만 누를 수 있어요.</span>');
-  const failed = !!r && !busy && r.status === 'failed';
-  box.style.background = busy ? '#ecfdf5' : failed ? '#fef2f2' : '#f9fafb';
-  box.style.border = `1px solid ${busy ? '#a7f3d0' : failed ? '#fecaca' : '#e5e7eb'}`;
-  box.innerHTML = lines.join('<br>');
-  const hist = gmallState.runs.slice(busy ? 0 : 1).filter(x => x.status === 'done' || x.status === 'failed');
-  $('gmall-board-hist').innerHTML = hist.length ? `<details style="font-size:.76rem;color:#6b7280;"><summary style="cursor:pointer;">이전 실행 ${hist.length}건</summary>${hist.map(x => `<div style="padding:5px 0;border-top:1px solid #f1f5f9;line-height:1.6;"><b style="color:${x.status === 'done' ? '#047857' : '#b91c1c'};">${autoWhen(x.finished_at || x.requested_at)} ${x.status === 'done' ? '완료' : '실패'}</b> — ${escHtml(x.status === 'done' ? (x.result || '') : (x.error || ''))}</div>`).join('')}</details>` : '';
+  for (const j of GMALL_JOBS) {
+    const btn = $(`gmall-${j.kind}-btn`), box = $(`gmall-${j.kind}-status`), hbox = $(`gmall-${j.kind}-hist`); if (!btn || !box) continue;
+    const runs = gmallState.runs[j.kind] || [], r = runs[0], busy = gmallBusy(r);
+    btn.disabled = !can || anyBusy || !alive || gmallState.loading;
+    btn.style.opacity = btn.disabled ? '.6' : '1';
+    btn.title = !can ? '대표 계정만 누를 수 있어요' : !alive ? '대표 맥의 대기 프로그램이 꺼져 있어요 (2분 넘게 신호 없음)' : busy ? '지금 실행 중이에요' : anyBusy ? '다른 작업이 실행 중이에요 — 끝나면 누를 수 있어요' : j.tip;
+    btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : `<i class="fa-solid fa-rotate"></i> ${j.label}`;
+    const lines = [];
+    if (r && busy) {
+      lines.push(`<b><i class="fa-solid fa-spinner fa-spin" style="color:#047857;"></i> ${j.label} 실행 중</b> — ${escHtml(r.requested_by_name || r.requested_by || '')}님이 ${autoWhen(r.requested_at)} 요청${r.started_at ? '' : ' · 맥이 받기를 기다리는 중'}${r.step ? ` · 지금: <b>${escHtml(r.step)}</b>` : ''}`);
+      const d = (r.steps || []).map(st => `<span style="color:#047857;"><i class="fa-solid fa-check"></i> ${escHtml(st.name)}${st.note ? ` <span style="color:#6b7280;">(${escHtml(st.note)})</span>` : ''}</span>`).join(' · ');
+      if (d) lines.push(d);
+    } else if (r) {
+      lines.push(r.status === 'done'
+        ? `<span style="color:#047857;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 마지막 실행 ${autoWhen(r.finished_at)} 완료</span> — ${escHtml(r.result || '')}`
+        : `<span style="color:#b91c1c;font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> 마지막 실행 ${autoWhen(r.finished_at || r.requested_at)} 실패</span> — ${escHtml(r.error || '')}`);
+    } else lines.push(can ? `아직 ${j.label}를 실행한 적이 없어요. 버튼을 누르면 대표 맥이 대신 처리해요.` : `아직 ${j.label}를 실행한 적이 없어요.`);
+    if (!can) lines.push(`<span style="color:#6b7280;"><i class="fa-solid fa-lock" style="font-size:.9em;"></i> ${j.label}는 대표 계정만 누를 수 있어요.</span>`);
+    const failed = !!r && !busy && r.status === 'failed';
+    box.style.background = busy ? '#ecfdf5' : failed ? '#fef2f2' : '#f9fafb';
+    box.style.border = `1px solid ${busy ? '#a7f3d0' : failed ? '#fecaca' : '#e5e7eb'}`;
+    box.innerHTML = lines.join('<br>');
+    const hist = runs.slice(1).filter(x => x.status === 'done' || x.status === 'failed');
+    if (hbox) hbox.innerHTML = hist.length ? `<details style="font-size:.76rem;color:#6b7280;"><summary style="cursor:pointer;">이전 실행 ${hist.length}건</summary>${hist.map(x => `<div style="padding:5px 0;border-top:1px solid #f1f5f9;line-height:1.6;"><b style="color:${x.status === 'done' ? '#047857' : '#b91c1c'};">${autoWhen(x.finished_at || x.requested_at)} ${x.status === 'done' ? '완료' : '실패'}</b> — ${escHtml(x.status === 'done' ? (x.result || '') : (x.error || ''))}</div>`).join('')}</details>` : '';
+  }
 }
-async function gmallBoardRun() {
-  if (!autoCanRun()) { showToast('게시판 동기화는 대표 계정만 누를 수 있어요'); return; }
+async function gmallRun(kind) {
+  const j = GMALL_JOBS.find(x => x.kind === kind); if (!j) return;
+  if (!autoCanRun()) { showToast(`${j.label}는 대표 계정만 누를 수 있어요`); return; }
   if (!gmallAlive()) { showToast('대표 맥의 대기 프로그램이 꺼져 있어요 — 맥을 켠 뒤 다시 눌러 주세요'); return; }
-  const r = gmallState.runs[0]; if (r && (r.status === 'requested' || r.status === 'running')) { showToast('이미 실행 중이에요'); return; }
+  if (GMALL_JOBS.some(x => gmallBusy((gmallState.runs[x.kind] || [])[0]))) { showToast('이미 실행 중인 작업이 있어요'); return; }
   gmallState.loading = true; gmallRender();
   try {
-    await dbProxy('automation_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind: 'board_sync', status: 'requested', requested_by: SESSION.id, requested_by_name: SESSION.name }) });
-    showToast('게시판 동기화를 요청했어요 — 맥이 10초 안에 시작해요');
+    await dbProxy('automation_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind, status: 'requested', requested_by: SESSION.id, requested_by_name: SESSION.name }) });
+    showToast(`${j.label}를 요청했어요 — 맥이 10초 안에 시작해요`);
   } catch (e) { showToast('요청 실패: ' + e.message); }
   gmallState.loading = false;
   await gmallRefresh();
