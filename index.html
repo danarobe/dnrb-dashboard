@@ -8437,6 +8437,7 @@ function cnInvProblems(v) {   // 저장 전에 꼭 봐야 할 점(빨강) — �
   const iv = v.invoice, ck = v.checks || {}, ship = ((cnState.data || {}).ships || []).find(x => x.id === v.shipId), out = [];
   if (ck.total_ok === false) out.push(`항목을 더하면 ${cnWon(ck.lines_sum)}인데 청구서의 청구 합계는 ${cnWon(iv.total)}이에요 — 잘못 읽은 금액이 있을 수 있어요`);
   (ck.subtotals || []).filter(s => !s.ok).forEach(s => out.push(`'${s.name}'가 ${cnWon(s.printed)}인데 그 묶음 항목을 더하면 ${cnWon(s.sum)}이에요`));
+  if (ck.total_ok == null && !(ck.subtotals || []).length) out.push('청구서에 소계·합계가 없어 금액 검산을 하지 못했어요 — 아래 금액을 청구서와 맞춰 봐 주세요');
   (iv.unclear || []).forEach(s => out.push('읽기 어려운 곳: ' + s));
   if (ship) {
     const sd = String(ship.ship_date || '').slice(0, 10);
@@ -8472,7 +8473,6 @@ function cnInvPanelHtml() {
         <div style="font-size:.78rem;color:#374151;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b>넣을 입고</b> ${shipSel}${v.auto ? '<span style="font-size:.72rem;color:#3730a3;background:#e0e7ff;border-radius:99px;padding:1px 9px;font-weight:700;">픽업일이 같은 입고로 골랐어요</span>' : ''}</div>
         ${probs.length ? `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:.78rem;color:#b91c1c;"><b><i class="fa-solid fa-triangle-exclamation"></i> 저장하기 전에 확인해 주세요</b>${probs.map(s => `<div style="margin-top:3px;">· ${escHtml(s)}</div>`).join('')}</div>`
           : sumOk ? `<div style="border:1.5px solid #86efac;background:#f0fdf4;border-radius:10px;padding:7px 12px;margin-bottom:8px;font-size:.78rem;color:#166534;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 검산 통과 — 항목 합계가 청구서의 ${iv.total != null ? `청구 합계 ${cnWon(iv.total)}` : '소계'}와 같고, 픽업일·박스 수도 이 입고와 맞아요</div>` : ''}
-        ${!checked ? '<div style="font-size:.76rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin-bottom:8px;"><i class="fa-solid fa-circle-info"></i> 청구서에 소계·합계가 없어 금액 검산을 하지 못했어요 — 아래 금액을 청구서와 맞춰 봐 주세요</div>' : ''}
       </div></div>
     <div class="table-wrap" style="max-width:820px;margin-top:6px;"><table style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">청구서 항목</th><th>청구서 금액</th><th style="text-align:left;">넣을 비용 항목</th><th>넣을 금액</th></tr></thead><tbody>${rows}
       <tr style="background:#eef2ff;font-weight:800;"><td style="text-align:left;">넣는 비용 총합</td><td></td><td style="text-align:left;font-size:.72rem;font-weight:500;color:#4b5563;">비용 항목 ${c.items.length}개</td><td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;">${cnWon(c.sum)}</td></tr>

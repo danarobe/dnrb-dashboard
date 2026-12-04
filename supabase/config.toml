@@ -53,3 +53,7 @@ verify_jwt = true
 # 해외몰 관리(#gmall, 2026-12-03) — 번역 도우미(관리자만). 카페24에는 아무것도 보내지 않는다
 [functions.gmall]
 verify_jwt = true
+
+# 중국 사입 › 입고 비용 — 물류비 청구서 사진 읽기·보관(2026-12-04, 관리자만). 카페24에는 아무것도 보내지 않는다
+[functions.cn-invoice]
+verify_jwt = true
