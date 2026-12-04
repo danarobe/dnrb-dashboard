@@ -43,7 +43,8 @@
   var rq = function (r) { return new Promise(function (res, rej) { r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); };
 
   function userId() {
-    try { var s = window.GMWS && GMWS.session && GMWS.session(); return (s && s.id) ? String(s.id) : '_'; } catch (e) { return '_'; }
+    // (아이디에 구분 글자 ':' '|' 가 들어 있어도 다른 계정의 자리와 겹치지 않게 바꿔 적는다)
+    try { var s = window.GMWS && GMWS.session && GMWS.session(); return (s && s.id) ? encodeURIComponent(String(s.id)) : '_'; } catch (e) { return '_'; }
   }
 
   var isImg = function (v) {
