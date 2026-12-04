@@ -1749,7 +1749,7 @@
         <div id="cn-buy-bar" style="position:sticky;bottom:0;z-index:5;background:#fff;border-top:2px solid #e0e7ff;padding:10px 4px;margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"></div>
       </div>
       <div id="cn-pane-cost" class="cn-pane" style="display:none;">
-        <div class="cn-help"><span class="cn-help-k">물건값 대비 = 들여오는 비용(부가세 제외) ÷ 물건값 원화</span><span class="cn-help-k">관리자 전용</span><details><summary>사용법</summary><ul><li>입고 엑셀 <b>두 번째 시트</b>(물류비·검품비·관세 등)를 입고 차수별로 보여 줘요</li><li><b>물건값 원화</b> = 출고 서류 총 합계(위안) × 1위안 원가</li><li><b>실질 단가</b> = 단가(위안) × 물건값 1위안당 원가 × (1 + 물건값 대비) — 부가세 제외</li><li><b>장당 들여오는 비용</b> = 부가세 제외 총합 ÷ 입고 수량 (참고)</li></ul></details></div>
+        <div class="cn-help"><span class="cn-help-k">물건값 대비 = 들여오는 비용(부가세 제외) ÷ 물건값 원화</span><span class="cn-help-k">관리자 전용</span><details><summary>사용법</summary><ul><li>입고 엑셀 <b>두 번째 시트</b>(물류비·검품비·관세 등)를 입고 차수별로 보여 줘요</li><li><b>물건값 원화</b> = 출고 서류 총 합계(위안) × 1위안 원가</li><li><b>실질 단가</b> = 단가(위안) × 물건값 1위안당 원가 × (1 + 물건값 대비) — 부가세 제외</li><li><b>장당 들여오는 비용</b> = 부가세 제외 총합 ÷ 입고 수량 (참고)</li><li><b>[청구서 사진 넣기]</b> — 물류비 청구서 사진을 올리면(이 화면에서 붙여넣기 Ctrl+V도 돼요) 항목을 읽어 비용 항목에 나눠 넣어요. 택배·배차비용은 ÷ 11 × 10 해서 사무실운송에</li></ul></details></div>
         <div id="cn-cost-body"></div>
       </div>
       <!-- 원>달러>위안 환전 (2026-10-22 사용자 요청 — 관리자만) -->
@@ -6498,7 +6498,7 @@ function unshipSmLine() {
 const CN_TABS_FX = ['fx', '원>달러>위안 환전', null, 'fa-solid fa-money-bill-transfer'];   // 2026-10-22 — 관리자만(can_price)
 const CN_TABS = [['check', '입고 검수', null, 'fa-solid fa-clipboard-check'], ['prod', '상품별 현황', null, 'fa-solid fa-layer-group'], ['pend', '미송 점검', null, 'fa-solid fa-hourglass-half'], ['defect', '불량 기록', null, 'fa-solid fa-triangle-exclamation'], ['misong', '미송 확인', null, 'fa-solid fa-truck-ramp-box'], ['order', '주문서', null, 'fa-solid fa-file-signature'], ['buy', '주문하기', null, 'fa-solid fa-cart-plus'], ['cost', '입고 비용', null, 'fa-solid fa-coins']];   // 주문하기 = 2026-10-20 사용자 요청(수량을 적으면 주문서 양식 엑셀로)   // 주문서 탭 = 2026-10-19 사용자 요청('전체' 보기 아래에 늘어서던 주문서 목록을 따로)
 const cnTabs = () => cnCsOnly() ? CN_TABS.filter(t => t[0] === 'check' || t[0] === 'misong') : [...CN_TABS, CN_TABS_FX].map(t => { const n = t[0] === 'order' ? cnOrderPendingList().length : 0; return n ? [t[0], t[1], `<span style="color:#dc2626;">업로드 필요 ${n}</span>`, t[3]] : t; }).filter(t => (t[0] !== 'cost' || !cnState.data || cnState.data.can_price) && (t[0] !== 'fx' || (cnState.data && cnState.data.can_price)) && (t[0] !== 'buy' || !cnState.data || cnState.data.can_edit) && (t[0] !== 'order' || !cnState.data || cnState.data.can_edit));   // 물류팀 = 입고 검수·상품별 현황만(2026-10-22 — 주문서·주문하기·입고 비용·환전 숨김)   // 입고 비용 = 관리자만, 주문하기 = 관리자·MD
-const cnState = { data: null, loading: false, tab: 'check', shipId: 'all', costShipId: null, filter: 'all', prodFilter: 'all', pendFilter: 'pend', pendCmp: null, lineFilter: 'all', pending: null, upFile: null, sales: null, salesLoading: false, open: { check: new Set(), prod: new Set() }, thumbs: {}, thumbAsked: new Set(), thumbWant: [], thumbT: null, thumbScroll: false };
+const cnState = { data: null, loading: false, tab: 'check', shipId: 'all', costShipId: null, filter: 'all', prodFilter: 'all', pendFilter: 'pend', pendCmp: null, lineFilter: 'all', pending: null, upFile: null, inv: null, invImgs: null, invImgsLoading: false, sales: null, salesLoading: false, open: { check: new Set(), prod: new Set() }, thumbs: {}, thumbAsked: new Set(), thumbWant: [], thumbT: null, thumbScroll: false };
 /* 실질 단가 점검(2026-12-02 — 570#이 80위안인데 실질 단가 5,381원으로 나온 일의 재발 방지). 관리자(단가를 보는 사람)에게만, 모든 탭 위에.
    입고마다 ① 출고 서류의 물건값 합계와 옵션 줄 금액 합이 1% 넘게 다른지 ② 낸 돈(총 합계)이 물건값의 98~130% 범위인지(에이전시 4~10% + 경비)
    ③ 비용까지 얹은 1위안당 실질 원가가 다른 입고들의 가운데값에서 −15%~+20% 안인지 본다. 하나라도 걸리면 빨간 상자로 알린다. */
@@ -8181,7 +8181,8 @@ function cnParseCosts(grid, sheetName) {
   if (hr >= 0) {
     const h = rows[hr].map(t), cn = h.indexOf('항목'), ca = h.indexOf('금액'), cnote = h.findIndex(c => /참고/.test(c)), cc = h.findIndex(c => /계산/.test(c));
     for (let r = hr + 1; r < (pr >= 0 ? pr : rows.length); r++) {
-      const name = t(rows[r][cn]), amt = numOf(rows[r][ca]); if (!name) continue;
+      let name = t(rows[r][cn]); const amt = numOf(rows[r][ca]); if (!name) continue;
+      if (name === '비엘비') name = 'DOC';   // 항목 이름 '비엘비' → 'DOC'(2026-12-04 사용자 요청)
       if (/총합|합계/.test(name)) { if (amt != null) out.totals.push({ name, amount: amt }); }
       else if (amt != null) out.items.push({ name, amount: amt, note: cnote >= 0 ? t(rows[r][cnote]) : '', calc: cc >= 0 ? t(rows[r][cc]) : '' });
     }
@@ -8282,6 +8283,8 @@ function cnCostRender() {
   const totalRow = rows.length > 1 ? `<tr style="background:#f8f9ff;font-weight:800;"><td style="text-align:left;">전체 합계</td>${num(fmt(T.q) + '장')}${num(cnYuan(T.goods))}${num(cnYuan(T.agency))}${num(T.extra ? cnYuan(T.extra) : dash)}${num(cnYuan(T.total))}
       ${num(T.total > 0 ? r2(T.krw / T.total) + '원' : dash)}${num(cnWon(T.krw))}${num(cnWon(T.exp))}${num(`<span style="color:#4338ca;">${pct(T.expKrw > 0 ? T.exp / T.expKrw : null)}</span>`)}${num(T.goods > 0 ? r2((T.krw + T.exp) / T.goods) + '원' : dash)}</tr>` : '';
   const R = rowOf(ship), c = ship.costs, s = R.cs;
+  cnInvImgsLoad();   // 청구서 사진이 있는 입고(한 번만 읽고, 읽히면 다시 그림)
+  const invImg = (cnState.invImgs || {})[ship.id], fromInv = !!c && c.sheet === CN_INV_SHEET;
   const warn = [];
   if (c && s.fileTotal != null && Math.abs(s.fileTotal - s.sum) > 1) warn.push(`항목을 더하면 ${cnWon(s.sum)}인데 엑셀의 총합은 ${cnWon(s.fileTotal)}이에요`);
   if (c && s.fileExVat != null && Math.abs(s.fileExVat - s.exVat) > 1) warn.push(`부가세를 빼면 ${cnWon(s.exVat)}인데 엑셀의 '부가세 제외 총합'은 ${cnWon(s.fileExVat)}이에요`);
@@ -8303,8 +8306,8 @@ function cnCostRender() {
       <i class="fa-solid fa-won-sign" style="color:#4f46e5;"></i> <b>실질 단가(원)</b> = 단가(위안) × (물건값 원화 <b>${cnWon(R.goodsKrw)}</b> + 들여오는 비용 <b>${c ? cnWon(R.exp) : '0원'}</b>) ÷ 물건값 <b>${cnYuan(R.goods)}</b> = 단가 × <b style="color:#4338ca;">${r2(R.k)}원</b> <span style="color:#6b7280;">(부가세 제외)</span> — 예: ¥100 → ${fmt(Math.round(100 * R.k))}원</div>` : '';
   const detail = `${tiles}${formula}
       ${warn.length ? `<div style="font-size:.76rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin-bottom:8px;"><i class="fa-solid fa-triangle-exclamation"></i> ${warn.map(escHtml).join(' · ')}</div>` : ''}
-      ${!c ? `<div class="empty-state"><p>이 입고 건에는 비용 시트가 없어요. 엑셀의 두 번째 시트에 비용을 적은 뒤 위 <b>[비용 시트 다시 올리기]</b>로 넣을 수 있어요.</p></div>`
-        : `<div style="font-size:.84rem;font-weight:800;margin-bottom:4px;">들여오는 비용 <span style="font-size:.7rem;color:#6b7280;font-weight:500;">${escHtml(c.title || '')} · 시트 "${escHtml(c.sheet || '')}" · ${escHtml(c.saved_by || '')} ${escHtml(c.saved_at ? unshipKst(c.saved_at) : '')} 저장</span></div>
+      ${!c ? `<div class="empty-state"><p>이 입고 건에는 비용이 아직 없어요. 위 <b>[청구서 사진 넣기]</b>로 물류비 청구서 사진을 올리거나, 엑셀의 두 번째 시트에 비용을 적은 뒤 <b>[비용 시트 다시 올리기]</b>로 넣을 수 있어요.</p></div>`
+        : `<div style="font-size:.84rem;font-weight:800;margin-bottom:4px;">들여오는 비용 <span style="font-size:.7rem;color:#6b7280;font-weight:500;">${escHtml(c.title || '')} · ${fromInv ? '청구서 사진에서 읽음' : `시트 "${escHtml(c.sheet || '')}"`} · ${escHtml(c.saved_by || '')} ${escHtml(c.saved_at ? unshipKst(c.saved_at) : '')} 저장</span></div>
           <div class="table-wrap" style="max-width:760px;"><table style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">항목</th><th>금액</th><th style="text-align:left;">참고 사항</th><th style="text-align:left;">계산</th></tr></thead><tbody>
             ${(c.items || []).map(x => `<tr${/부가세/.test(x.name) ? ' style="color:#6b7280;"' : ''}><td style="text-align:left;font-weight:600;">${escHtml(x.name)}${/부가세/.test(x.name) ? ' <span style="font-size:.66rem;">(원가 제외)</span>' : ''}</td>${num(cnWon(x.amount))}<td style="text-align:left;font-size:.74rem;color:#6b7280;">${escHtml(x.note || '')}</td><td style="text-align:left;font-size:.74rem;color:#6b7280;">${escHtml(x.calc || '')}</td></tr>`).join('')}
             <tr style="background:#f8f9ff;font-weight:800;"><td style="text-align:left;">총합</td>${num(cnWon(s.sum))}<td></td><td></td></tr>
@@ -8313,9 +8316,12 @@ function cnCostRender() {
     <div class="table-wrap" style="margin-bottom:14px;"><table style="width:100%;font-size:.76rem;"><thead><tr><th style="text-align:left;">입고</th><th>수량</th><th>물건값<div class="cn-sub">위안</div></th><th>에이전시 수수료<div class="cn-sub">위안</div></th><th>경비·특송<div class="cn-sub">위안</div></th><th>총 합계<div class="cn-sub">위안 · 출고 서류</div></th><th>1위안 원가</th><th>물건값 원화<div class="cn-sub">총 합계 × 1위안 원가</div></th><th>들여오는 비용<div class="cn-sub">부가세 제외</div></th><th>물건값 대비</th><th>실질 단가 계수<div class="cn-sub">물건값 1위안당</div></th></tr></thead>
       <tbody>${allRows}${totalRow}</tbody></table></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;"><b style="font-size:.9rem;">${escHtml(ship.title)}</b>${ship.order_round ? `<span style="font-size:.76rem;color:#6b7280;">발주 ${escHtml(ship.order_round)}</span>` : ''}
+      <label class="toggle-btn" style="font-size:.7rem;padding:3px 9px;cursor:pointer;background:#4f46e5;color:#fff;border-color:#4f46e5;" title="물류비 청구서 사진을 올리면 항목을 읽어 비용 항목에 나눠 넣어요 (이 화면에서 Ctrl+V 붙여넣기도 돼요)"><i class="fa-solid fa-camera"></i> 청구서 사진 넣기<input type="file" accept="image/*" style="display:none;" onchange="cnInvPick(this)" /></label>
+      ${invImg ? `<button class="toggle-btn" style="font-size:.7rem;padding:3px 9px;" onclick="cnInvView(${ship.id})" title="${escHtml([invImg.invoice_no, invImg.by, invImg.at ? unshipKst(invImg.at) : ''].filter(Boolean).join(' · '))}"><i class="fa-regular fa-image"></i> 청구서 사진 보기</button>` : ''}
       <label class="toggle-btn" style="font-size:.7rem;padding:3px 9px;cursor:pointer;"><i class="fa-solid fa-file-arrow-up"></i> 비용 시트 다시 올리기<input type="file" accept=".xlsx,.xls" style="display:none;" onchange="cnCostFilePick(this)" /></label>
       ${c ? `<button class="toggle-btn" style="font-size:.7rem;padding:3px 9px;color:#dc2626;" onclick="cnCostClear()">비용 지우기</button>` : ''}
       <button class="toggle-btn" style="font-size:.7rem;padding:3px 9px;" onclick="cnDocEdit(${ship.id})" title="출고 서류의 총 합계(위안) 고치기">총 합계 고치기</button></div>
+    <div id="cn-inv-panel">${cnInvPanelHtml()}</div>
     ${detail}`;
 }
 async function cnCostFilePick(input) {   // 이미 올린 입고 건에 비용 시트만 다시 넣는다(옵션 줄·실제 수량은 그대로)
@@ -8337,6 +8343,205 @@ async function cnCostClear() {
   try { const r = await cnPost('cn_ship', { id: ship.id, costs: null }); Object.assign(ship, r.shipment); cnCostRender(); showToast('비용을 지웠어요'); }
   catch (e) { showToast('지우기 실패: ' + e.message); }
 }
+
+/* ── 물류비 청구서 사진 → 입고 비용 (2026-12-04 사용자 요청 — "이런 사진을 넣을 수 있게, 각 항목에 자동 할당") — 관리자만 ──
+   [청구서 사진 넣기](또는 입고 비용 탭에서 Ctrl+V) → 브라우저가 JPEG로 줄임 → 서버 cn-invoice `read`(AI가 사진에 적힌 항목·금액·소계·합계를 그대로 옮겨 적고, 서버가 다시 더해 검산)
+   → 아래 규칙으로 비용 항목에 나눔 → 확인 상자 → [저장] = 비용은 예전 그대로 cn_ship {costs}(sheet = '청구서 사진'), 사진은 cn-invoice img_save(입고마다 한 장).
+   규칙(사용자 지정): 해상물류비 → 물류비 · 추가비용 → 검품비 · DOC → DOC(옛 '비엘비') · HDC → 핸들링비 · FTA 발급비용 → 원산지비 · 관세 → 관세 · 부가세 → 부가세 · 통관비용 → 수수료
+     · 택배비용/배차비용 → 사무실운송(**÷ 11 × 10** — 부가세 포함 금액이라). 규칙에 없는 항목은 청구서 이름 그대로 넣고 노랗게 알림(줄마다 넣을 항목을 바꾸거나 뺄 수 있음).
+   넣을 입고 = 지금 보던 입고. 단 청구서 픽업일이 그 입고의 출고일과 다르고 출고일이 같은 입고가 딱 하나면 그 입고로 고르고 알림. 픽업일·박스 수가 다르면 빨간 경고.
+   검산이 맞고 다른 문제가 없으면 확인 창 없이 저장(이미 비용이 있으면 바꾸기 전에 물음). ── */
+const CN_INV_SHEET = '청구서 사진';
+const CN_INV_ITEMS = ['물류비', '검품비', 'DOC', '핸들링비', '원산지비', '관세', '부가세', '수수료', '사무실운송'];
+const CN_INV_EXVAT = '사무실운송';   // 이 항목으로 가는 청구서 금액은 부가세 포함 → ÷ 11 × 10
+const CN_INV_RULES = [   // [청구서 항목 이름(띄어쓰기 없이·소문자)이 맞는지, 비용 항목]
+  [n => n === '물류비' || n.includes('해상물류비'), '물류비'],
+  [n => n.includes('추가비용') || n.includes('검품'), '검품비'],
+  [n => n === 'doc' || n.includes('비엘') || n === 'b/l', 'DOC'],
+  [n => n === 'hdc' || n.includes('핸들링'), '핸들링비'],
+  [n => n.includes('fta') || n.includes('원산지'), '원산지비'],
+  [n => n === '관세', '관세'],
+  [n => n === '부가세' || n === '부가가치세', '부가세'],
+  [n => n.includes('통관비용') || n.includes('통관수수료') || n.includes('관세사'), '수수료'],
+  [n => n.includes('택배') || n.includes('배차'), '사무실운송'],
+];
+function cnInvTarget(name) { const n = String(name || '').replace(/\s+/g, '').toLowerCase(), r = CN_INV_RULES.find(x => x[0](n)); return r ? r[1] : null; }
+async function cnInvApi(body) {
+  const res = await fetch(fnUrl('cn-invoice'), { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j.error) throw new Error(j.error || ('오류 ' + res.status));
+  return j;
+}
+function cnInvImgsLoad() {   // 청구서 사진이 있는 입고 번호(사진 자체는 [청구서 사진 보기]를 누를 때)
+  if (cnState.invImgs || cnState.invImgsLoading || !(cnState.data && cnState.data.can_price)) return;
+  cnState.invImgsLoading = true;
+  cnInvApi({ action: 'img_list' }).then(r => { const m = {}; (r.rows || []).forEach(x => { m[x.shipment_id] = x; }); cnState.invImgs = m; if (Object.keys(m).length && cnState.tab === 'cost') cnCostRender(); })
+    .catch(() => { cnState.invImgs = {}; }).finally(() => { cnState.invImgsLoading = false; });
+}
+function cnInvShrink(file) {   // 긴 변 2200px JPEG(글자가 읽히게 크게 — 넘치면 더 줄임) → {img, w, h}
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      for (const [side, q] of [[2200, .9], [1900, .88], [1600, .85], [1300, .82]]) {
+        const k = Math.min(1, side / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+        const img = cv.toDataURL('image/jpeg', q);
+        if (img.length <= 2300000) return res({ img, w, h });
+      }
+      rej(new Error('사진이 너무 커요'));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('사진을 열지 못했어요 (JPG·PNG 사진으로 올려 주세요)')); };
+    im.src = url;
+  });
+}
+function cnInvPick(input) { const f = input.files[0]; input.value = ''; if (f) cnInvFile(f); }
+function cnInvPaint() { const el = $('cn-inv-panel'); if (el) el.innerHTML = cnInvPanelHtml(); }
+async function cnInvFile(file) {
+  const d = cnState.data; if (!d || !d.can_price) return;
+  const ships = d.ships || [], cur = ships.find(x => x.id === cnState.costShipId); if (!cur) { showToast('먼저 입고 건을 골라 주세요'); return; }
+  const job = cnState.inv = { loading: true, shipId: cur.id };
+  cnInvPaint();
+  try {
+    const sh = await cnInvShrink(file);
+    const r = await cnInvApi({ action: 'read', img: sh.img });
+    if (cnState.inv !== job) return;   // 읽는 사이 취소했거나 다른 사진을 넣었으면 그만
+    const iv = r.invoice || {};
+    if (!iv.is_freight_invoice || !(iv.lines || []).length) throw new Error('물류비 청구서로 보이지 않아요 — 항목과 금액이 보이는 청구서 사진을 올려 주세요');
+    // 넣을 입고: 보던 입고의 출고일이 청구서 픽업일과 다르고, 출고일이 같은 입고가 딱 하나면 그 입고
+    let shipId = cur.id, auto = false;
+    if (iv.pickup_date && String(cur.ship_date || '').slice(0, 10) !== iv.pickup_date) {
+      const m = ships.filter(x => String(x.ship_date || '').slice(0, 10) === iv.pickup_date);
+      if (m.length === 1) { shipId = m[0].id; auto = true; }
+    }
+    cnState.inv = { loading: false, shipId, auto, img: sh.img, w: sh.w, h: sh.h, invoice: iv, checks: r.checks || { subtotals: [] },
+      rows: iv.lines.map(x => { const to = cnInvTarget(x.name); return { name: x.name, amount: x.amount, section: x.section, to: to || '=', ruled: !!to }; }) };
+    if (auto) { cnState.costShipId = shipId; cnCostRender(); } else cnInvPaint();
+    const el = $('cn-inv-panel'); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  } catch (e) { if (cnState.inv === job) { cnState.inv = null; cnInvPaint(); } showToast('청구서 읽기 실패: ' + e.message); }
+}
+function cnInvCosts(v) {   // 줄마다 고른 비용 항목대로 묶어 비용 항목을 만든다(같은 항목으로 가는 줄은 더함)
+  const by = new Map();
+  v.rows.forEach(r => {
+    if (r.to === '') return;
+    const name = r.to === '=' ? r.name : r.to, ex = name === CN_INV_EXVAT, amt = ex ? Math.round(r.amount / 11 * 10) : r.amount;
+    const o = by.get(name) || { amount: 0, src: [], calc: [] }; o.amount += amt; o.src.push(r.name); if (ex) o.calc.push(`${fmt(r.amount)} ÷ 11 × 10`); by.set(name, o);
+  });
+  const ord = n => { const i = CN_INV_ITEMS.indexOf(n); return i < 0 ? 99 : i; };
+  const items = [...by].sort((a, b) => ord(a[0]) - ord(b[0])).map(([name, o]) => ({ name, amount: o.amount, note: ('청구서 ' + o.src.map(s => `'${s}'`).join(' + ')).slice(0, 200), calc: o.calc.join(' + ').slice(0, 80) }));
+  const sum = items.reduce((n, x) => n + x.amount, 0), vat = items.filter(x => /부가세/.test(x.name)).reduce((n, x) => n + x.amount, 0);
+  return { items, sum, vat, exVat: sum - vat, missing: CN_INV_ITEMS.filter(n => !by.has(n)) };
+}
+function cnInvProblems(v) {   // 저장 전에 꼭 봐야 할 점(빨강) — 하나라도 있으면 저장할 때 확인 창
+  const iv = v.invoice, ck = v.checks || {}, ship = ((cnState.data || {}).ships || []).find(x => x.id === v.shipId), out = [];
+  if (ck.total_ok === false) out.push(`항목을 더하면 ${cnWon(ck.lines_sum)}인데 청구서의 청구 합계는 ${cnWon(iv.total)}이에요 — 잘못 읽은 금액이 있을 수 있어요`);
+  (ck.subtotals || []).filter(s => !s.ok).forEach(s => out.push(`'${s.name}'가 ${cnWon(s.printed)}인데 그 묶음 항목을 더하면 ${cnWon(s.sum)}이에요`));
+  (iv.unclear || []).forEach(s => out.push('읽기 어려운 곳: ' + s));
+  if (ship) {
+    const sd = String(ship.ship_date || '').slice(0, 10);
+    if (iv.pickup_date && sd && iv.pickup_date !== sd) out.push(`청구서의 픽업일은 ${iv.pickup_date}인데 이 입고의 중국 출고일은 ${sd}이에요 — 다른 입고의 청구서일 수 있어요`);
+    if (iv.boxes != null && ship.box_count != null && Number(iv.boxes) !== Number(ship.box_count)) out.push(`청구서는 ${fmt(iv.boxes)}박스인데 이 입고는 ${fmt(ship.box_count)}박스로 적혀 있어요`);
+  }
+  const other = iv.invoice_no ? Object.values(cnState.invImgs || {}).find(x => x.invoice_no === iv.invoice_no && x.shipment_id !== v.shipId) : null;
+  if (other) { const os = ((cnState.data || {}).ships || []).find(x => x.id === other.shipment_id); out.push(`청구번호 ${iv.invoice_no}는 이미 다른 입고(${os ? os.title : other.shipment_id})에 넣은 청구서예요`); }
+  return out;
+}
+function cnInvPanelHtml() {
+  const v = cnState.inv; if (!v) return '';
+  const box = inner => `<div style="border:1.5px solid #c7d2fe;background:#f8f9ff;border-radius:14px;padding:14px 16px;margin-bottom:14px;">${inner}</div>`;
+  if (v.loading) return box('<div style="font-size:.84rem;color:#3730a3;font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> 청구서 사진을 읽는 중… <span style="font-weight:500;color:#4b5563;">10초쯤 걸려요</span></div>');
+  const ships = (cnState.data || {}).ships || [], ship = ships.find(x => x.id === v.shipId), iv = v.invoice, ck = v.checks || {}, c = cnInvCosts(v), probs = cnInvProblems(v);
+  const checked = ck.total_ok === true || ((ck.subtotals || []).length > 0 && ck.total_ok !== false), sumOk = checked && ck.total_ok !== false && (ck.subtotals || []).every(s => s.ok);
+  const own = v.rows.filter(r => r.to === '='), skip = v.rows.filter(r => r.to === '');
+  const sel = (r, i) => `<select aria-label="${escHtml(r.name)} — 넣을 비용 항목" onchange="cnInvSetTo(${i}, this.value)" style="border:1.5px solid ${r.to === '=' ? '#f59e0b' : r.to === '' ? '#9ca3af' : '#d1d5db'};border-radius:8px;padding:4px 8px;font-size:.78rem;background:#fff;max-width:100%;">
+      ${CN_INV_ITEMS.map(n => `<option value="${n}"${r.to === n ? ' selected' : ''}>${n}${n === CN_INV_EXVAT ? ' (÷ 11 × 10)' : ''}</option>`).join('')}
+      <option value="="${r.to === '=' ? ' selected' : ''}>청구서 이름 그대로 (${escHtml(r.name)})</option><option value=""${r.to === '' ? ' selected' : ''}>넣지 않음</option></select>`;
+  const amtOf = r => r.to === '' ? null : ((r.to === '=' ? r.name : r.to) === CN_INV_EXVAT ? Math.round(r.amount / 11 * 10) : r.amount);
+  const rows = v.rows.map((r, i) => { const a = amtOf(r), ex = a != null && a !== r.amount;
+    return `<tr${r.to === '' ? ' style="color:#6b7280;"' : ''}><td style="text-align:left;font-weight:600;">${escHtml(r.name)}</td><td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;">${cnWon(r.amount)}</td>
+      <td style="text-align:left;">${sel(r, i)}${r.to === '=' ? '<div style="font-size:.68rem;color:#92400e;margin-top:2px;"><i class="fa-solid fa-circle-question"></i> 정해 둔 규칙에 없는 항목이에요</div>' : ''}</td>
+      <td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700;">${a == null ? '—' : cnWon(a)}${ex ? `<div style="font-size:.68rem;font-weight:500;color:#4b5563;">${fmt(r.amount)} ÷ 11 × 10</div>` : ''}</td></tr>`; }).join('');
+  const head = [iv.issuer, iv.invoice_no ? '청구번호 ' + iv.invoice_no : '', iv.issued_date ? '발행 ' + iv.issued_date : '', iv.pickup_date ? '픽업 ' + iv.pickup_date : '', iv.boxes != null ? fmt(iv.boxes) + '박스' : '', iv.cbm != null ? iv.cbm + ' CBM' : ''].filter(Boolean).map(escHtml).join(' · ');
+  const shipSel = `<select aria-label="비용을 넣을 입고" onchange="cnInvShip(this.value)" style="border:1.5px solid #d1d5db;border-radius:8px;padding:5px 8px;font-size:.8rem;background:#fff;max-width:100%;">${ships.slice().sort((a, b) => String(b.ship_date || '').localeCompare(String(a.ship_date || '')) || b.id - a.id).map(x => `<option value="${x.id}"${x.id === v.shipId ? ' selected' : ''}>${escHtml(x.title)}${x.ship_date ? ` (${escHtml(String(x.ship_date).slice(5, 10).replace('-', '/'))} 출고${x.box_count != null ? ` · ${x.box_count}박스` : ''})` : ''}${x.costs ? ' — 비용 있음' : ''}</option>`).join('')}</select>`;
+  return box(`<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;">
+      <button type="button" onclick="cnInvZoom()" title="크게 보기" style="border:1px solid #e5e7eb;border-radius:8px;padding:0;background:#fff;cursor:zoom-in;flex:0 0 auto;"><img src="${v.img}" alt="올린 청구서 사진" style="display:block;width:110px;max-height:190px;object-fit:cover;object-position:top;border-radius:7px;outline:1px solid rgba(0,0,0,.1);outline-offset:-1px;" /></button>
+      <div style="flex:1 1 420px;min-width:0;">
+        <div style="font-size:.9rem;font-weight:800;color:#3730a3;"><i class="fa-solid fa-file-invoice"></i> 청구서에서 읽은 내용 확인</div>
+        <div style="font-size:.76rem;color:#4b5563;margin:3px 0 8px;overflow-wrap:anywhere;">${head}</div>
+        <div style="font-size:.78rem;color:#374151;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b>넣을 입고</b> ${shipSel}${v.auto ? '<span style="font-size:.72rem;color:#3730a3;background:#e0e7ff;border-radius:99px;padding:1px 9px;font-weight:700;">픽업일이 같은 입고로 골랐어요</span>' : ''}</div>
+        ${probs.length ? `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:.78rem;color:#b91c1c;"><b><i class="fa-solid fa-triangle-exclamation"></i> 저장하기 전에 확인해 주세요</b>${probs.map(s => `<div style="margin-top:3px;">· ${escHtml(s)}</div>`).join('')}</div>`
+          : sumOk ? `<div style="border:1.5px solid #86efac;background:#f0fdf4;border-radius:10px;padding:7px 12px;margin-bottom:8px;font-size:.78rem;color:#166534;font-weight:700;"><i class="fa-solid fa-circle-check"></i> 검산 통과 — 항목 합계가 청구서의 ${iv.total != null ? `청구 합계 ${cnWon(iv.total)}` : '소계'}와 같고, 픽업일·박스 수도 이 입고와 맞아요</div>` : ''}
+        ${!checked ? '<div style="font-size:.76rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin-bottom:8px;"><i class="fa-solid fa-circle-info"></i> 청구서에 소계·합계가 없어 금액 검산을 하지 못했어요 — 아래 금액을 청구서와 맞춰 봐 주세요</div>' : ''}
+      </div></div>
+    <div class="table-wrap" style="max-width:820px;margin-top:6px;"><table style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">청구서 항목</th><th>청구서 금액</th><th style="text-align:left;">넣을 비용 항목</th><th>넣을 금액</th></tr></thead><tbody>${rows}
+      <tr style="background:#eef2ff;font-weight:800;"><td style="text-align:left;">넣는 비용 총합</td><td></td><td style="text-align:left;font-size:.72rem;font-weight:500;color:#4b5563;">비용 항목 ${c.items.length}개</td><td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;">${cnWon(c.sum)}</td></tr>
+      <tr style="background:#eef2ff;font-weight:800;"><td style="text-align:left;">부가세 제외 총합 <span style="font-size:.66rem;font-weight:500;color:#4b5563;">← 원가에 들어가는 금액</span></td><td></td><td></td><td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;">${cnWon(c.exVat)}</td></tr></tbody></table></div>
+    <div style="font-size:.74rem;color:#4b5563;margin:6px 0 10px;line-height:1.7;">${c.missing.length ? `청구서에 없어 넣지 않는 항목: ${c.missing.map(escHtml).join(' · ')}<br>` : ''}${own.length ? `<span style="color:#92400e;">규칙에 없는 ${own.length}개 항목(${own.map(r => escHtml(r.name)).join(' · ')})은 청구서 이름 그대로 넣어요 — 위에서 다른 항목으로 바꾸거나 뺄 수 있어요</span><br>` : ''}${skip.length ? `넣지 않는 줄: ${skip.map(r => escHtml(r.name)).join(' · ')}<br>` : ''}${ship && ship.costs ? `<span style="color:#b45309;">이 입고에 지금 저장된 비용(${ship.costs.sheet === CN_INV_SHEET ? '청구서 사진' : '엑셀 시트'} · ${cnWon(cnCostSums(ship.costs).sum)})은 이 내용으로 바뀌어요</span>` : ''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="toggle-btn" id="cn-inv-save" style="background:#4f46e5;color:#fff;border-color:#4f46e5;" onclick="cnInvSave()"${v.saving ? ' disabled' : ''}><i class="fa-solid fa-floppy-disk"></i> ${v.saving ? '저장하는 중…' : '이 내용으로 저장'}</button>
+      <button class="toggle-btn" onclick="cnInvCancel()"${v.saving ? ' disabled' : ''}>취소</button></div>`);
+}
+function cnInvSetTo(i, val) { const v = cnState.inv; if (!v || !v.rows[i]) return; v.rows[i].to = val; cnInvPaint(); }
+function cnInvShip(val) { const v = cnState.inv; if (!v) return; v.shipId = Number(val); v.auto = false; cnState.costShipId = v.shipId; cnCostRender(); }
+function cnInvCancel() { cnState.inv = null; cnInvPaint(); }
+function cnInvOverlay(src, caption, actions) {   // 사진 크게 보기(바깥·Esc로 닫힘)
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:400;display:flex;align-items:center;justify-content:center;padding:16px;';
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); }, onKey = e => { if (e.key === 'Escape') close(); };
+  ov.onclick = e => { if (e.target === ov) close(); }; document.addEventListener('keydown', onKey);
+  const box = document.createElement('div'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '청구서 사진'); box.style.cssText = 'background:#fff;border-radius:14px;padding:12px;max-width:min(92vw,760px);max-height:92vh;display:flex;flex-direction:column;gap:8px;';
+  const sc = document.createElement('div'); sc.style.cssText = 'overflow:auto;border-radius:8px;min-height:80px;';
+  if (src) { const im = document.createElement('img'); im.src = src; im.alt = '청구서 사진'; im.style.cssText = 'display:block;width:100%;height:auto;'; sc.appendChild(im); }
+  else sc.innerHTML = '<div style="padding:30px 40px;font-size:.84rem;color:#4b5563;"><i class="fa-solid fa-spinner fa-spin"></i> 사진을 불러오는 중…</div>';
+  const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+  const cap = document.createElement('div'); cap.textContent = caption || ''; cap.style.cssText = 'font-size:.76rem;color:#4b5563;flex:1 1 auto;overflow-wrap:anywhere;';
+  bar.appendChild(cap);
+  (actions || []).forEach(a => { const bt = document.createElement('button'); bt.className = 'toggle-btn'; bt.style.cssText = 'font-size:.74rem;padding:4px 10px;' + (a.danger ? 'color:#dc2626;' : ''); bt.textContent = a.label; bt.onclick = () => a.run(close); bar.appendChild(bt); });
+  const cb = document.createElement('button'); cb.className = 'toggle-btn'; cb.style.cssText = 'font-size:.74rem;padding:4px 10px;'; cb.textContent = '닫기'; cb.onclick = close; bar.appendChild(cb);
+  box.appendChild(sc); box.appendChild(bar); ov.appendChild(box); document.body.appendChild(ov); cb.focus();
+  return { sc, cap, close };
+}
+function cnInvZoom() { const v = cnState.inv; if (v && v.img) cnInvOverlay(v.img, '올린 청구서 사진(아직 저장 전)'); }
+async function cnInvView(shipId) {   // 저장된 청구서 사진 보기 + [사진 지우기]
+  const ship = ((cnState.data || {}).ships || []).find(x => x.id === shipId), ov = cnInvOverlay(null, ship ? ship.title : '', [{ label: '사진 지우기', danger: true, run: async close => {
+    if (!confirm('이 입고의 청구서 사진을 지울까요?\n(저장된 비용 항목은 그대로예요)')) return;
+    try { await cnInvApi({ action: 'img_del', shipment_id: shipId }); if (cnState.invImgs) delete cnState.invImgs[shipId]; close(); cnCostRender(); showToast('청구서 사진을 지웠어요'); } catch (e) { showToast('지우기 실패: ' + e.message); }
+  } }]);
+  try {
+    const r = await cnInvApi({ action: 'img_get', shipment_id: shipId });
+    if (!r.img) { ov.sc.innerHTML = '<div style="padding:30px 40px;font-size:.84rem;color:#4b5563;">저장된 청구서 사진이 없어요.</div>'; if (cnState.invImgs) delete cnState.invImgs[shipId]; return; }
+    ov.sc.innerHTML = ''; const im = document.createElement('img'); im.src = r.img; im.alt = '청구서 사진'; im.style.cssText = 'display:block;width:100%;height:auto;'; ov.sc.appendChild(im);
+    ov.cap.textContent = [ship ? ship.title : '', r.invoice_no ? '청구번호 ' + r.invoice_no : '', r.by || '', r.at ? unshipKst(r.at) + ' 저장' : ''].filter(Boolean).join(' · ');
+  } catch (e) { ov.sc.innerHTML = `<div style="padding:30px 40px;font-size:.84rem;color:#b91c1c;">사진을 불러오지 못했어요 — ${escHtml(e.message)}</div>`; }
+}
+async function cnInvSave() {
+  const v = cnState.inv; if (!v || v.loading || v.saving) return;
+  const ship = ((cnState.data || {}).ships || []).find(x => x.id === v.shipId); if (!ship) { showToast('넣을 입고 건을 골라 주세요'); return; }
+  const c = cnInvCosts(v); if (!c.items.length) { showToast('넣을 비용 항목이 없어요'); return; }
+  const probs = cnInvProblems(v), iv = v.invoice;
+  if ((probs.length || ship.costs) && !confirm(`"${ship.title}"의 비용을 이 청구서 내용으로 ${ship.costs ? '바꿀' : '넣을'}까요?\n비용 항목 ${c.items.length}개 · 총합 ${cnWon(c.sum)} · 부가세 제외 ${cnWon(c.exVat)}`
+      + (probs.length ? `\n\n확인이 필요한 점 ${probs.length}가지:\n- ${probs.join('\n- ')}` : '') + (ship.costs ? '\n\n지금 저장된 비용은 이 내용으로 바뀌어요. (옵션 줄과 실제 수량은 그대로예요)' : ''))) return;
+  v.saving = true; cnInvPaint();
+  try {
+    const costs = { sheet: CN_INV_SHEET, title: [iv.issuer, '물류비 청구서', iv.invoice_no, iv.issued_date ? '발행 ' + iv.issued_date : ''].filter(Boolean).join(' ').slice(0, 120), items: c.items, totals: [], payments: [], pay_total: null };
+    const r = await cnPost('cn_ship', { id: ship.id, costs });
+    Object.assign(ship, r.shipment);
+    let imgErr = '';
+    try { await cnInvApi({ action: 'img_save', shipment_id: ship.id, img: v.img, w: v.w, h: v.h, invoice_no: iv.invoice_no || '' }); (cnState.invImgs = cnState.invImgs || {})[ship.id] = { shipment_id: ship.id, invoice_no: iv.invoice_no || null, by: SESSION.name, at: new Date().toISOString() }; }
+    catch (e) { imgErr = e.message; }
+    cnState.inv = null; cnState.costShipId = ship.id;
+    showToast(imgErr ? `비용은 저장했어요 — 청구서 사진은 저장하지 못했어요 (${imgErr})` : `비용 항목 ${c.items.length}개와 청구서 사진을 저장했어요`);
+    cnState.loading = false; await cnLoad(false);   // 실질 단가(서버 계산)도 새 비용으로 다시
+  } catch (e) { v.saving = false; cnInvPaint(); showToast('비용 저장 실패: ' + e.message); }
+}
+document.addEventListener('paste', e => {   // 입고 비용 탭이 보일 때 사진을 붙여 넣으면(Ctrl+V) 청구서 사진으로
+  if (!SESSION || !isAdmin() || cnState.tab !== 'cost') return;
+  const pane = $('cn-pane-cost'); if (!pane || !pane.offsetParent) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
+  const it = [...((e.clipboardData && e.clipboardData.items) || [])].find(x => x.kind === 'file' && /^image\//.test(x.type)); if (!it) return;
+  const f = it.getAsFile(); if (!f) return;
+  e.preventDefault(); cnInvFile(f);
+});
 
 /* ── 원>달러>위안 환전 (2026-10-22 사용자 요청 — 관리자만) ──
    ① 원→달러: 은행 '바로환전' 체결 내역을 엑셀에서 복사해 붙여넣기 → cnFxParsePaste → cn_fx_buy_add(같은 주문번호는 덮어씀)
@@ -22324,8 +22529,8 @@ function crCohortRender(d) {
         ④ 2026-12-02 사용자 요청: 첫 수량이 팔린 지 48시간 이내인 상품은 빼고(에이전트 상품 전략 보고서와 같은 기준) 아래에 '첫 판매 48시간 이내 신상품'으로 따로.
            기준 시각 = 어제 밤 12시 → 그저께 00시 이후 첫 결제. 후보 = 이틀에 팔렸고 앞 12일엔 안 팔린 상품, 확정 = 서버 firstsale(등록일부터 결제 기록).
            확인이 안 되면 빼지 않고 그대로 두며 경고만(추측 안 함)
-        ⑤ 2026-12-04 사용자 요청(에이전트 상품 전략 보고서와 같은 기준): 등록일이 직전 7일 시작일 + 3일보다 뒤인 상품(= 등록 약 10일 이내, 직전 7일 대부분 판매 전)은
-           '신상 초기'로 따로 — 직전 7일 대부분이 등록 전이라 늘어 보이는 것. 등록일을 못 읽으면 빼지 않고 경고만
+        ⑤ 2026-12-04 사용자 요청(에이전트 상품 전략 보고서와 같은 기준): 판매 시작(첫 결제일 — 카페24에 진열·판매를 켠 날짜가 없음)이 최근 5일 안인 상품은
+           '신상 초기'로 따로(같은 날 처음엔 '등록 10일 이내'였다가 "너무 길고, 등록만 해 두고 판매를 늦게 켠 상품도 있다"로 바꿈). 확인 못 하면 빼지 않고 경고만
    주문수량 기준(취소 미차감): 취소는 늦게 발생해 최근 주가 왜곡되는 것 방지 */
 const trendState = { loading: false, loaded: false };
 async function loadTrending(force) {
@@ -22369,17 +22574,18 @@ async function loadTrending(force) {
     const twoRows = two ? (two.rows || []) : [];
     const cand = twoRows.filter(r => r.order_qty > 0 && (curMap.get(r.product_no)?.order_qty || 0) <= r.order_qty && !(prevMap.get(r.product_no)?.order_qty > 0))
       .sort((a, b) => b.order_qty - a.order_qty).map(r => r.product_no).slice(0, 150);
-    let fsKnown = !!two, first48 = new Map();
-    if (two && cand.length) {
-      try {
-        const fs = await anGet({ action: 'firstsale', product_nos: cand.join(','), end_date: dstr(yest) });
-        for (const no of cand) {
-          const x = (fs.products || {})[String(no)];
-          if (!x || x.error || (x.sold_before === false && !x.first_sale_at)) { fsKnown = false; continue; }
-          if (x.sold_before === false) first48.set(no, x.first_sale_at);
-        }
-      } catch (e) { fsKnown = false; }
+    // 신상 초기 후보(2026-12-04 사용자 "진열·판매가 된 뒤 5일이 안 된 상품") — 이번 주 10개↑·직전 7일 0개. 카페24에 진열·판매를 켠 날짜가 없어 첫 결제일 = 판매 시작일
+    const earlyCand = (cur.rows || []).filter(r => r.order_qty >= 10 && !(prevMap.get(r.product_no)?.order_qty > 0)).map(r => r.product_no);
+    const fsCand = [...new Set([...cand, ...earlyCand])].slice(0, 150);
+    const kstDay = t => { const d = new Date(t); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d); };
+    let fsKnown = !!two, startKnown = true, first48 = new Map(), saleStart = new Map(), fsMap = null;
+    if (fsCand.length) {
+      try { fsMap = (await anGet({ action: 'firstsale', product_nos: fsCand.join(','), end_date: dstr(yest), days: 5 })).products || {}; } catch (e) { fsMap = null; }
     }
+    const fsBad = no => { const x = fsMap && fsMap[String(no)]; return !x || x.error || (x.sold_before === false && !x.first_sale_at); };
+    for (const no of fsCand) { const x = fsMap && fsMap[String(no)]; if (x && !x.error && x.sold_before === false && x.first_sale_at) { const d0 = kstDay(x.first_sale_at); if (d0) saleStart.set(no, d0); } }
+    if (two) for (const no of cand) { if (fsBad(no)) { fsKnown = false; continue; } const st = saleStart.get(no); if (st && st >= dstr(twoStart)) first48.set(no, fsMap[String(no)].first_sale_at); }
+    if (earlyCand.some(no => !first48.has(no) && fsBad(no))) startKnown = false;
     const MIN_QTY = 10, K = 5;
     const surgeAll = (cur.rows || [])
       .filter(r => r.order_qty >= MIN_QTY && !first48.has(r.product_no))
@@ -22395,24 +22601,15 @@ async function loadTrending(force) {
       })
       .filter(r => r.order_qty > r.prevQty)
       .sort((a, b) => b.score - a.score);
-    // 신상 초기 분리 — 후보(급증 조건을 넘은 상품)의 등록일을 읽어 직전 7일 시작 + 3일보다 뒤면 따로
-    const earlyCut = dstr(new Date(prevStart.getTime() + 3 * day));
-    let createdKnown = true; const created = new Map();
-    if (surgeAll.length) {
-      try {
-        const pc = await anGet({ action: 'product_created', product_nos: surgeAll.map(r => r.product_no).slice(0, 300).join(',') });
-        for (const [no, c] of Object.entries(pc.products || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(c)) created.set(Number(no), c);
-        if (surgeAll.some(r => !created.has(Number(r.product_no)))) createdKnown = false;
-      } catch (e) { createdKnown = false; }
-    }
-    const isEarly = no => { const c = created.get(Number(no)); return !!c && c > earlyCut; };
+    // 신상 초기 분리 — 판매 시작(첫 결제)이 최근 5일 안(48시간 이내는 위 상자)인 상품은 TOP 10에서 빼고 따로
+    const isEarly = no => saleStart.has(no) && !first48.has(no);
     const top = surgeAll.filter(r => !isEarly(r.product_no)).slice(0, 10);
     const earlyList = surgeAll.filter(r => isEarly(r.product_no)).sort((a, b) => b.order_qty - a.order_qty);
 
     $('home-trending-period').textContent =
-      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내·등록 10일 이내 신상 초기 제외`
+      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내·판매 시작 5일 이내 신상 초기 제외`
       + (fsKnown ? '' : ' (⚠ 첫 판매 시각을 일부 확인하지 못해 신상품이 섞였을 수 있어요)')
-      + (createdKnown ? '' : ' (⚠ 등록일을 일부 읽지 못해 신상 초기 상품이 섞였을 수 있어요)')
+      + (startKnown ? '' : ' (⚠ 판매 시작일을 일부 확인하지 못해 신상 초기 상품이 섞였을 수 있어요)')
       + (adsOk && !adCnt ? ' · 광고 정보를 받지 못해 광고 수는 비어 있어요' : '');
     // 첫 판매 48시간 이내 신상품 — 이틀 판매·조회·주문율(많이 팔린 순), 첫 결제 시각은 한국 시간
     const twoMap = new Map(twoRows.map(r => [r.product_no, r]));
@@ -22428,13 +22625,13 @@ async function loadTrending(force) {
           <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
         </div>`).join('')}</div>` : '';
     // 신상 초기 — 등록 10일 이내라 직전 7일 비교가 맞지 않는 상품(7일 판매 많은 순)
-    const regAge = c => Math.round((new Date(dstr(yest)).getTime() - new Date(c).getTime()) / day) + 1;
+    const saleAge = c => Math.round((new Date(dstr(yest)).getTime() - new Date(c).getTime()) / day) + 1;
     $('home-first48').innerHTML += earlyList.length ? `<div style="margin-top:14px;padding-top:10px;border-top:1.5px solid #fde7d2;">
-        <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#1d4ed8;"><i class="fa-solid fa-leaf"></i> 신상 초기 ${earlyList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">등록 10일 이내 · 직전 7일 대부분이 등록 전이라 급증 TOP 10에서는 빠져요</span></div>
-        ${earlyList.map(r => { const c = created.get(Number(r.product_no)); return `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
+        <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#1d4ed8;"><i class="fa-solid fa-leaf"></i> 신상 초기 ${earlyList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">판매 시작(첫 결제) 5일째까지 · 직전 7일엔 팔지 않아 급증 TOP 10에서는 빠져요</span></div>
+        ${earlyList.map(r => { const c = saleStart.get(r.product_no); return `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
           <span style="flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(r.product_name)}</span>
           ${adChip(r.product_no)}
-          <span style="color:#6b7280;font-size:.75rem;">등록 ${c.slice(5).replace('-', '/')} (${regAge(c)}일째)</span>
+          <span style="color:#6b7280;font-size:.75rem;">판매 시작 ${c.slice(5).replace('-', '/')} (${saleAge(c)}일째)</span>
           <span style="font-weight:700;color:#1e1b4b;">${fmt(r.prevQty)} → ${fmt(r.order_qty)}개</span>
           <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
         </div>`; }).join('')}</div>` : '';
