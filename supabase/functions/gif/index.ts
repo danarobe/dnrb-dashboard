@@ -55,6 +55,13 @@ async function projLevel(me: Me): Promise<Level> {
   return lv === "write" ? "write" : lv === "read" ? "read" : "none";
 }
 
+// GIF 메이커 사용 허용 목록(gif_users, 2026-12-04) — 관리자·MD/컨텐츠가 아닌 계정(CS팀·물류팀)도 이 목록에 있으면 쓴다. 못 읽으면 막는다
+async function gifUserAllowed(id: string): Promise<boolean> {
+  const r = await rest(`gif_users?user_id=eq.${enc(id)}&select=user_id`);
+  if (!r.ok) return false;
+  return ((await r.json()) as unknown[]).length > 0;
+}
+
 // ── 프로젝트 ──
 const P_COLS = "id,name,rev,updated_at,data,created_by,created_by_name,shared,shared_at,shared_by_name";
 type PRow = { id: string; name: string; rev: number; updated_at: string; data: ProjectData; created_by: string | null; created_by_name: string; shared: boolean; shared_at: string | null; shared_by_name: string };
@@ -233,13 +240,24 @@ async function uploadUrls(body: any) {
 
 // ── 프로젝트 권한 (관리자만) ──
 async function permsList() {
-  const [u, p] = await Promise.all([
+  const [u, p, g] = await Promise.all([
     rest("app_users?select=id,name,role,login_blocked&role=in.(admin,staff,marketer)&order=name.asc"),
     rest("gif_perms?select=user_id,level,by_name,at"),
+    rest("gif_users?select=user_id"),
   ]);
-  if (!u.ok || !p.ok) return err("db", 500);
+  if (!u.ok || !p.ok || !g.ok) return err("db", 500);
   const perms = new Map((await p.json() as { user_id: string; level: string; by_name: string; at: string }[]).map((x) => [x.user_id, x]));
-  const users = (await u.json() as { id: string; name: string; role: string; login_blocked: boolean | null }[])
+  type URow = { id: string; name: string; role: string; login_blocked: boolean | null };
+  const list = await u.json() as URow[];
+  // 허용 목록으로 쓰는 계정(CS팀·물류팀)도 권한을 줄 수 있게 같이 보여 준다 (2026-12-04)
+  const extra = (await g.json() as { user_id: string }[]).map((x) => x.user_id).filter((id) => !list.some((x) => x.id === id));
+  if (extra.length) {
+    const e = await rest(`app_users?select=id,name,role,login_blocked&id=in.(${enc(extra.map((id) => `"${id.replace(/["\\]/g, "")}"`).join(","))})`);
+    if (!e.ok) return err("db", 500);
+    list.push(...(await e.json() as URow[]));
+    list.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  }
+  const users = list
     .filter((x) => x.role === "admin" || x.login_blocked !== true)   // 퇴사 처리된 계정은 뺀다
     .map((x) => {
       const admin = x.role === "admin";
@@ -258,7 +276,7 @@ async function permsSet(me: Me, body: any) {
   const target = (await u.json())[0];
   if (!target) return err("not_found", 404);
   if (target.role === "admin") return err("admin_fixed", 400);                          // 관리자는 항상 쓰기
-  if (!["staff", "marketer"].includes(target.role)) return err("not_gif_user", 400);    // GIF 메이커를 못 쓰는 역할
+  if (!["staff", "marketer"].includes(target.role) && !(await gifUserAllowed(target.id))) return err("not_gif_user", 400);    // GIF 메이커를 못 쓰는 계정(허용 목록에도 없음)
   const r = level === "none"
     ? await rest(`gif_perms?user_id=eq.${enc(userId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } })
     : await rest("gif_perms?on_conflict=user_id", {
@@ -447,7 +465,8 @@ Deno.serve(async (req) => {
 
   const u = await verifyAuthToken(req);
   if (!u) return err("unauthorized", 401);
-  if (u.role !== "admin" && u.role !== "staff") return err("forbidden", 403);   // 관리자 + MD/컨텐츠만 (verifyAuthToken이 marketer → staff로 합쳐 줌)
+  // 관리자 + MD/컨텐츠 (verifyAuthToken이 marketer → staff로 합쳐 줌) + 허용 목록(gif_users — CS팀·물류팀 가운데 관리자가 허용한 계정, 2026-12-04)
+  if (u.role !== "admin" && u.role !== "staff" && !(await gifUserAllowed(u.id))) return err("forbidden", 403);
   const me: Me = { id: u.id, name: u.name, admin: u.role === "admin" };
 
   try {

@@ -39,6 +39,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   rscan_actions: ["admin"],                   // 수거 완료 처리 기록 (2026-09-28) — 관리자 읽기 전용(아래 규칙), 쓰기는 cafe24-analytics만
   agent_users: ["admin", "staff", "cs"],      // AI 에이전트 접근 허용 목록 (2026-09-28) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙)
   alba_leave_approvers: ["admin"],            // 알바 휴가 승인 담당 목록 (2026-11-13) — 관리자만 읽기·쓰기(직원은 서버 wm-me가 판단)
+  gif_users: ["admin", "staff", "cs"],        // GIF 메이커 사용 허용 목록 (2026-12-04) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 진짜 차단은 gif 함수가 같은 표로
   npm_users: ["admin", "staff", "cs"],        // 상품 관리 메뉴 보기 허용 목록 (2026-11-30) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 메뉴 표시만 정함(권한은 상품 관리 시스템의 역할)
   hire_users: ["admin", "staff", "cs"],       // 알바 채용·면접비 접근 허용 목록 (2026-10-14) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 서버 wm-hire가 같은 표로 강제
   cxl_users: ["admin", "staff", "cs"],        // 취소·반품 접수 접근 허용 목록 (2026-10-08) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙)
@@ -129,7 +130,7 @@ Deno.serve(async (req) => {
       // 맥 이름(host)은 안 보냄 — 주소 전체가 화면이 쓰는 그 한 가지일 때만(보안 점검 2026-12-02: select 를 두 번 적거나 host 조건으로 떠보는 길을 막음)
       if (table === "automation_workers" && p !== "automation_workers?name=eq.mac&select=name,last_seen") return json({ error: "접근 권한이 없습니다" }, 403);
     }
-    if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
+    if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users" || table === "gif_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
       const own = new URLSearchParams(p.split("?")[1] ?? "").get("user_id") === `eq.${me.id}`;
       if (m !== "GET" || !own) return json({ error: "접근 권한이 없습니다" }, 403);
     }
