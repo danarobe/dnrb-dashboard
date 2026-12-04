@@ -699,6 +699,21 @@
     .cn-help { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; font-size: .76rem; }
     .cn-help-k { background: #f3f4f6; color: #374151; border-radius: 6px; padding: 2px 8px; font-weight: 600; white-space: nowrap; }
     .cn-help details { color: #4b5563; }
+    /* 입고 엑셀 올리기 — 읽을 시트 고르기(2026-12-04) */
+    .cn-sheetpick { border: 1.5px solid #c7d2fe; background: #fff; border-radius: 12px; padding: 10px 12px; margin: 8px 0 10px; }
+    .cn-sheethd { font-size: .8rem; font-weight: 800; color: #3730a3; }
+    .cn-sheethd span { font-weight: 500; color: #4b5563; }
+    .cn-sheetrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .cn-sheetbtn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; min-width: 150px; max-width: min(100%, 300px); border: 1.5px solid #d1d5db; background: #fff; border-radius: 10px; padding: 8px 12px; cursor: pointer; font: inherit; color: #111827; transition-property: border-color, background-color, scale; transition-duration: 150ms; }
+    @media (hover: hover) { .cn-sheetbtn:hover:not(:disabled) { border-color: #818cf8; } }
+    .cn-sheetbtn:active:not(:disabled) { scale: 0.96; }
+    .cn-sheetbtn[aria-pressed="true"] { border-color: #4f46e5; background: #eef2ff; }
+    .cn-sheetbtn[aria-pressed="true"] .cn-sheetnm { color: #3730a3; }
+    .cn-sheetbtn:disabled { cursor: default; background: #f9fafb; }
+    .cn-sheetnm { font-size: .84rem; font-weight: 800; overflow-wrap: anywhere; }
+    .cn-sheetsub { font-size: .72rem; color: #4b5563; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .cn-sheettag { font-size: .68rem; font-weight: 700; border-radius: 99px; padding: 1px 8px; max-width: 280px; overflow-wrap: anywhere; }
+    .cn-sheetoff { font-size: .72rem; color: #6b7280; margin-top: 8px; }
     .cn-help details[open] { flex-basis: 100%; }
     .cn-help summary { cursor: pointer; color: #4f46e5; font-weight: 700; width: max-content; }
     .cn-help ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
@@ -6483,7 +6498,7 @@ function unshipSmLine() {
 const CN_TABS_FX = ['fx', '원>달러>위안 환전', null, 'fa-solid fa-money-bill-transfer'];   // 2026-10-22 — 관리자만(can_price)
 const CN_TABS = [['check', '입고 검수', null, 'fa-solid fa-clipboard-check'], ['prod', '상품별 현황', null, 'fa-solid fa-layer-group'], ['pend', '미송 점검', null, 'fa-solid fa-hourglass-half'], ['defect', '불량 기록', null, 'fa-solid fa-triangle-exclamation'], ['misong', '미송 확인', null, 'fa-solid fa-truck-ramp-box'], ['order', '주문서', null, 'fa-solid fa-file-signature'], ['buy', '주문하기', null, 'fa-solid fa-cart-plus'], ['cost', '입고 비용', null, 'fa-solid fa-coins']];   // 주문하기 = 2026-10-20 사용자 요청(수량을 적으면 주문서 양식 엑셀로)   // 주문서 탭 = 2026-10-19 사용자 요청('전체' 보기 아래에 늘어서던 주문서 목록을 따로)
 const cnTabs = () => cnCsOnly() ? CN_TABS.filter(t => t[0] === 'check' || t[0] === 'misong') : [...CN_TABS, CN_TABS_FX].map(t => { const n = t[0] === 'order' ? cnOrderPendingList().length : 0; return n ? [t[0], t[1], `<span style="color:#dc2626;">업로드 필요 ${n}</span>`, t[3]] : t; }).filter(t => (t[0] !== 'cost' || !cnState.data || cnState.data.can_price) && (t[0] !== 'fx' || (cnState.data && cnState.data.can_price)) && (t[0] !== 'buy' || !cnState.data || cnState.data.can_edit) && (t[0] !== 'order' || !cnState.data || cnState.data.can_edit));   // 물류팀 = 입고 검수·상품별 현황만(2026-10-22 — 주문서·주문하기·입고 비용·환전 숨김)   // 입고 비용 = 관리자만, 주문하기 = 관리자·MD
-const cnState = { data: null, loading: false, tab: 'check', shipId: 'all', costShipId: null, filter: 'all', prodFilter: 'all', pendFilter: 'pend', pendCmp: null, lineFilter: 'all', pending: null, sales: null, salesLoading: false, open: { check: new Set(), prod: new Set() }, thumbs: {}, thumbAsked: new Set(), thumbWant: [], thumbT: null, thumbScroll: false };
+const cnState = { data: null, loading: false, tab: 'check', shipId: 'all', costShipId: null, filter: 'all', prodFilter: 'all', pendFilter: 'pend', pendCmp: null, lineFilter: 'all', pending: null, upFile: null, sales: null, salesLoading: false, open: { check: new Set(), prod: new Set() }, thumbs: {}, thumbAsked: new Set(), thumbWant: [], thumbT: null, thumbScroll: false };
 /* 실질 단가 점검(2026-12-02 — 570#이 80위안인데 실질 단가 5,381원으로 나온 일의 재발 방지). 관리자(단가를 보는 사람)에게만, 모든 탭 위에.
    입고마다 ① 출고 서류의 물건값 합계와 옵션 줄 금액 합이 1% 넘게 다른지 ② 낸 돈(총 합계)이 물건값의 98~130% 범위인지(에이전시 4~10% + 경비)
    ③ 비용까지 얹은 1위안당 실질 원가가 다른 입고들의 가운데값에서 −15%~+20% 안인지 본다. 하나라도 걸리면 빨간 상자로 알린다. */
@@ -6683,42 +6698,104 @@ function cnParseDoc(grid) {
     skipped: neg.map(bk => r2(bk.total)),  // 더하지 않은 마이너스 묶음(환불·차감 정산)
   };
 }
-// 입고 엑셀에서 읽을 시트(2026-11-24 사용자 요청 — "'출고 정산서' 시트는 앞으로 무시"): 이름이 '출고 정산서'인 시트는 건너뛰고,
-// 머리글 줄(색상·출고)이 있는 첫 시트를 읽는다. 그런 시트가 없으면 정산서가 아닌 첫 시트.
+// 입고 엑셀의 시트 고르기(2026-12-04 사용자 요청 — "여러 시트 중 어떤 시트를 참고할지 선택하게": 새 물류사는 한 파일에 출고 시트를 날짜별로 계속 쌓아 보낸다).
+//   시트 종류: ship = 머리글 줄(색상·출고)이 있는 출고 시트(고를 수 있음) · skip = 이름이 '출고 정산서'(2026-11-24 사용자 지정 — 늘 무시) · other = 그 밖(색상·출고 열 없음) · empty = 빈 시트.
+//   출고 시트가 하나도 없는 파일은 예전처럼 other 시트를 A~H 열 순서로 읽는다(그때만 other 를 고를 수 있음).
+//   dup = 출고일(월·일)과 전달 수량 합이 같은 입고가 이미 있음 → 이미 올린 시트로 봄 · sameDate = 출고일만 같은 입고가 있음.
+//   자동으로 고르는 때 = 고를 시트가 하나뿐이거나, 아직 안 올린 것으로 보이는 시트가 딱 하나일 때. 그 밖에는 고르기 전까지 아무것도 읽어 두지 않는다.
 const CN_SKIP_SHEET_RE = /출고\s*정산서/;
-function cnPickShipSheet(wb, XLSX) {
-  const names = wb.SheetNames, ok = names.filter(n => !CN_SKIP_SHEET_RE.test(n));
-  const gridOf = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
-  const hasHead = g => g.slice(0, 10).some(r => { const c = (r || []).map(v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim()); return c.includes('색상') && c.includes('출고'); });
-  let name = null, grid = null; const shipLike = [];
-  for (const n of ok) { const g = gridOf(n); if (hasHead(g)) { shipLike.push(n); if (!name) { name = n; grid = g; } } }
-  if (!name) { name = ok[0] || names[0]; grid = gridOf(name); }
-  return { name, index: names.indexOf(name), grid, skipped: names.filter(n => CN_SKIP_SHEET_RE.test(n)), others: shipLike.filter(n => n !== name), total: names.length };
+function cnSheetFill(s) {   // 그 시트를 읽어 줄 수·수량·출고일·이미 올린 입고인지 채운다
+  const d = cnState.data || {}, now = Date.now();
+  const shipQty = id => (d.lines || []).filter(l => l.shipment_id === id).reduce((n, l) => n + (l.qty_sent || 0), 0);
+  s.parsed = cnParseGrid(s.grid); s.arr = cnParseArrival(s.grid);
+  s.n = s.parsed.lines.length; s.qty = s.parsed.lines.reduce((n, l) => n + l.qty_sent, 0);
+  // 출고일은 엑셀에 월·일만 있어 해가 바뀌면 어긋날 수 있다 → 월·일이 같고 최근 200일 안의 입고와 비교
+  const same = s.arr.ship ? (d.ships || []).filter(x => { const sd = String(x.ship_date || '').slice(0, 10); return sd.slice(5) === s.arr.ship.slice(5) && Math.abs(now - new Date(sd + 'T00:00:00').getTime()) < 200 * 864e5; }) : [];
+  s.dup = same.find(x => shipQty(x.id) === s.qty) || null;
+  s.sameDate = s.dup ? null : (same[0] || null);
+  return s;
+}
+function cnShipSheets(wb, XLSX) {
+  const txt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const hasHead = g => g.slice(0, 10).some(r => { const c = (r || []).map(txt); return c.includes('색상') && c.includes('출고'); });
+  return wb.SheetNames.map((name, index) => {
+    if (CN_SKIP_SHEET_RE.test(name)) return { name, index, kind: 'skip' };
+    const grid = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+    if (!hasHead(grid)) return { name, index, grid, kind: grid.some(r => (r || []).some(c => txt(c))) ? 'other' : 'empty' };
+    return cnSheetFill({ name, index, grid, kind: 'ship' });
+  });
 }
 async function cnFilePick(input) {
   const file = input.files[0]; input.value = '';
   if (!file) return;
   const panel = $('cn-upload-panel');
+  cnState.pending = null; cnState.upFile = null;
   panel.innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 엑셀을 읽는 중… (사진이 든 파일은 몇 초 걸려요)</p></div>';
   try {
-    const XLSX = await loadSheetJS();
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const pick = cnPickShipSheet(wb, XLSX), sheetName = pick.name, grid = pick.grid;
-    const parsed = cnParseGrid(grid);
-    if (!parsed.lines.length) throw new Error(`옵션 줄을 찾지 못했어요 — 시트 "${sheetName}"에 품번·색상·출고 열이 있는지 확인해 주세요`);
-    const title = file.name.replace(/\.(xlsx|xls)$/i, '').normalize('NFC');
-    const dm = title.match(/(\d{1,2})[:.\/-](\d{1,2})/);   // 파일 이름의 '9:25'·'9.25' → 출고일 추정(올해)
-    const guessDate = dm ? `${new Date().getFullYear()}-${String(dm[1]).padStart(2, '0')}-${String(dm[2]).padStart(2, '0')}` : '';
-    const arr = cnParseArrival(grid), fb = title.match(/(\d{1,4})\s*박스/);
-    let costs = null; try { costs = cnCostSheet(wb, XLSX, sheetName); } catch (e2) { costs = null; }
-    let thumbs = {}; try { thumbs = await cnExtractThumbs(await file.arrayBuffer(), XLSX, parsed.rowNames, pick.index); } catch (e3) { thumbs = {}; }
-    cnState.pending = { file_name: file.name.normalize('NFC'), sheet: sheetName, sheetPick: pick.total > 1 ? { skipped: pick.skipped, others: pick.others, total: pick.total } : null, title, ship_date: arr.ship || guessDate, arrival_date: arr.arrival || '', box_count: arr.boxes != null ? arr.boxes : fb ? Number(fb[1]) : '', costs, thumbs, ...parsed };
-    cnUploadPanelRender();
-  } catch (e) { panel.innerHTML = `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:10px 14px;font-size:.82rem;color:#b91c1c;margin-bottom:12px;">엑셀을 읽지 못했어요 — ${escHtml(e.message)}</div>`; }
+    const XLSX = await loadSheetJS(), buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const sheets = cnShipSheets(wb, XLSX);
+    let cands = sheets.filter(s => s.kind === 'ship'); const fallback = !cands.length;
+    if (fallback) cands = sheets.filter(s => s.kind === 'other').map(cnSheetFill);
+    if (!cands.some(s => s.n)) throw new Error(cands.length === 1 ? `옵션 줄을 찾지 못했어요 — 시트 "${cands[0].name}"에 품번·색상·출고 열이 있는지 확인해 주세요` : '읽을 수 있는 시트가 없어요 — 품번·색상·출고 열이 있는 시트인지 확인해 주세요');
+    const f = cnState.upFile = { XLSX, buf, wb, file_name: file.name.normalize('NFC'), sheets, cands, fallback, want: null };
+    const fresh = cands.filter(s => s.n && !s.dup);
+    const auto = cands.length === 1 ? cands[0] : fresh.length === 1 ? fresh[0] : null;
+    if (auto) await cnSheetChoose(auto.index); else cnUploadPanelRender();
+    if (cnState.upFile === f && !cnState.pending) cnUploadPanelRender();
+  } catch (e) { cnState.upFile = null; cnState.pending = null; panel.innerHTML = `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:10px 14px;font-size:.82rem;color:#b91c1c;margin-bottom:12px;">엑셀을 읽지 못했어요 — ${escHtml(e.message)}</div>`; }
+}
+async function cnSheetChoose(index) {   // 고른 시트로 '올릴 내용 확인'을 만든다(다른 시트를 누르면 그 시트로 다시)
+  const f = cnState.upFile; if (!f) return;
+  const s = f.cands.find(x => x.index === index); if (!s || !s.n) return;
+  const prev = cnState.pending;
+  if (prev && prev.sheetIndex === index) return;
+  // 시트를 바꿔도 직접 고쳐 적은 입고 이름·메모는 남긴다(날짜·박스 수량은 시트마다 달라 새로)
+  const tEl = $('cn-up-title'), nEl = $('cn-up-note');
+  const keepTitle = prev && tEl && tEl.value !== prev.titleAuto ? tEl.value : null, keepNote = prev && nEl ? nEl.value : '';
+  f.want = index;
+  $('cn-upload-panel').innerHTML = `<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 시트 "${escHtml(s.name.trim())}"을 읽는 중… (사진이 든 파일은 몇 초 걸려요)</p></div>`;
+  const multi = f.cands.length > 1, parsed = s.parsed;
+  const titleAuto = (multi ? s.name.trim() : f.file_name.replace(/\.(xlsx|xls)$/i, '')).normalize('NFC');   // 출고 시트가 여러 개인 파일은 시트 이름이 입고 이름
+  const dm = titleAuto.match(/(\d{1,2})[:.\/-](\d{1,2})/);   // 이름의 '9:25'·'9.25' → 출고일 추정(올해)
+  const guessDate = dm ? `${new Date().getFullYear()}-${String(dm[1]).padStart(2, '0')}-${String(dm[2]).padStart(2, '0')}` : '';
+  const arr = s.arr, fb = titleAuto.match(/(\d{1,4})\s*박스/);
+  if (s.costs === undefined) { try { s.costs = cnCostSheet(f.wb, f.XLSX, f.sheets.filter(x => x.kind === 'ship' || x.index === s.index).map(x => x.name)); } catch (e2) { s.costs = null; } }
+  if (!s.thumbs) { try { s.thumbs = await cnExtractThumbs(f.buf, f.XLSX, parsed.rowNames, s.index); } catch (e3) { s.thumbs = {}; } }
+  if (cnState.upFile !== f || f.want !== index) return;   // 읽는 사이 취소했거나 다른 시트·파일을 골랐으면 그만
+  cnState.pending = { file_name: multi ? `${f.file_name} › ${s.name.trim()}`.normalize('NFC') : f.file_name, sheet: s.name, sheetIndex: s.index, title: keepTitle != null ? keepTitle : titleAuto, titleAuto, note: keepNote, ship_date: arr.ship || guessDate, arrival_date: arr.arrival || '', box_count: arr.boxes != null ? arr.boxes : fb ? Number(fb[1]) : '', costs: s.costs, thumbs: s.thumbs, ...parsed };
+  cnUploadPanelRender();
+}
+function cnUploadCancel() { cnState.pending = null; cnState.upFile = null; cnUploadPanelRender(); }
+function cnSheetPickHtml() {   // 읽을 시트 고르기 — 시트가 둘 이상인 파일에서만
+  const f = cnState.upFile; if (!f || f.sheets.length < 2) return '';
+  const p = cnState.pending, cur = p ? p.sheetIndex : null, md = v => `${Number(v.slice(5, 7))}/${Number(v.slice(8, 10))}`;
+  const tagOf = s => s.dup ? `<span class="cn-sheettag" style="background:#fee2e2;color:#b91c1c;" title="출고일과 전달 수량 합이 같은 입고가 이미 있어요">이미 올린 입고 같아요</span><span class="cn-sheetsub">${escHtml(s.dup.title || '')}</span>`
+    : s.sameDate ? `<span class="cn-sheettag" style="background:#fef3c7;color:#92400e;" title="출고일이 같은 입고가 있어요(수량은 달라요)">출고일 같은 입고 있음</span><span class="cn-sheetsub">${escHtml(s.sameDate.title || '')}</span>`
+    : s.n && s.arr.ship ? '<span class="cn-sheettag" style="background:#dcfce7;color:#166534;" title="이 출고일로 올린 입고가 없어요">아직 안 올린 출고일</span>' : '';
+  const btn = s => { const on = s.index === cur;
+    return `<button type="button" class="cn-sheetbtn" aria-pressed="${on}"${s.n ? '' : ' disabled'} onclick="cnSheetChoose(${s.index})"><span class="cn-sheetnm">${on ? '<i class="fa-solid fa-circle-check"></i> ' : ''}${escHtml(s.name.trim())}</span><span class="cn-sheetsub">${s.n ? `옵션 ${fmt(s.n)}줄 · ${fmt(s.qty)}장${s.arr.ship ? ` · 출고 ${md(s.arr.ship)}` : ''}${s.arr.boxes != null ? ` · ${fmt(s.arr.boxes)}박스` : ''}` : '옵션 줄 없음'}</span>${tagOf(s)}</button>`; };
+  const inC = new Set(f.cands.map(s => s.index)), costNm = p && p.costs ? p.costs.sheet : null;   // 비용 시트로 읽은 시트는 따로 적는다
+  const names = (kind, cost) => f.sheets.filter(s => s.kind === kind && !inC.has(s.index) && (s.name === costNm) === !!cost).map(s => `"${escHtml(s.name.trim())}"`).join('·');
+  const off = [[names('other', true), '비용 시트로 읽음'], [names('skip'), '정산서 — 안 읽음'], [names('other'), '색상·출고 열 없음 — 안 읽음'], [names('empty'), '빈 시트']].filter(x => x[0]).map(x => `${x[0]} (${x[1]})`).join(' · ');
+  return `<div class="cn-sheetpick" role="group" aria-label="읽을 시트 고르기">
+    <div class="cn-sheethd"><i class="fa-solid fa-layer-group"></i> 읽을 시트 ${f.cands.length > 1 ? `<span>— 출고 시트 ${f.cands.length}개 중 하나를 골라요</span>` : `<span>— 시트 ${f.sheets.length}개 중 출고 시트는 하나예요</span>`}</div>
+    <div class="cn-sheetrow">${f.cands.map(btn).join('')}</div>
+    ${off ? `<div class="cn-sheetoff">그 밖의 시트: ${off}</div>` : ''}
+  </div>`;
 }
 function cnUploadPanelRender() {
   const p = cnState.pending, panel = $('cn-upload-panel');
-  if (!p) { panel.innerHTML = ''; return; }
+  if (!p) {   // 시트를 아직 안 골랐으면 고르기만(2026-12-04)
+    const f = cnState.upFile; if (!f) { panel.innerHTML = ''; return; }
+    const fresh = f.cands.filter(s => s.n && !s.dup).length;
+    panel.innerHTML = `<div style="border:1.5px solid #c7d2fe;background:#f8f9ff;border-radius:14px;padding:14px 16px;margin-bottom:14px;">
+      <div style="font-size:.9rem;font-weight:800;color:#3730a3;"><i class="fa-solid fa-file-excel"></i> 어느 시트를 올릴까요? — ${escHtml(f.file_name)}</div>
+      <div style="font-size:.78rem;color:#374151;margin-top:4px;">${f.fallback ? '출고 머리글(색상·출고)이 있는 시트가 없어요 — 읽을 시트를 골라 주세요.' : fresh ? `아직 안 올린 것으로 보이는 시트가 ${fresh}개예요 — 한 번에 하나씩 골라서 올려 주세요.` : '출고 시트가 모두 이미 올린 입고와 같아 보여요 — 그래도 올릴 시트가 있으면 골라 주세요.'}</div>
+      ${cnSheetPickHtml()}
+      <button class="toggle-btn" onclick="cnUploadCancel()">취소</button></div>`;
+    return;
+  }
   const names = [...new Set(p.lines.map(l => l.sname))];
   const qty = p.lines.reduce((t, l) => t + l.qty_sent, 0);
   const amt = p.lines.reduce((t, l) => t + l.qty_sent * (l.unit_price || 0), 0);
@@ -6726,7 +6803,7 @@ function cnUploadPanelRender() {
   const inp = (id, label, val, ph, type) => `<label style="font-size:.74rem;color:#4b5563;font-weight:600;">${label}<input id="${id}" type="${type || 'text'}" value="${escHtml(val || '')}" placeholder="${ph || ''}" style="display:block;margin-top:3px;border:1.5px solid #d1d5db;border-radius:8px;padding:6px 10px;font-size:.82rem;width:100%;box-sizing:border-box;" /></label>`;
   panel.innerHTML = `<div style="border:1.5px solid #c7d2fe;background:#f8f9ff;border-radius:14px;padding:14px 16px;margin-bottom:14px;">
     <div style="font-size:.9rem;font-weight:800;color:#3730a3;"><i class="fa-solid fa-file-excel"></i> 올릴 내용 확인 — ${escHtml(p.file_name)} <span style="font-weight:500;color:#6b7280;font-size:.74rem;">(시트 "${escHtml(p.sheet)}")</span></div>
-    ${p.sheetPick ? `<div style="font-size:.76rem;color:#374151;margin:4px 0 6px;"><i class="fa-solid fa-layer-group" style="color:#4f46e5;"></i> 시트 ${p.sheetPick.total}개 중 <b>"${escHtml(p.sheet)}"</b>만 읽었어요${p.sheetPick.skipped.length ? ` · ${p.sheetPick.skipped.map(n => `"${escHtml(n.trim())}"`).join('·')} 건너뜀` : ''}${p.sheetPick.others.length ? ` · <span style="color:#b45309;">다른 출고 시트 ${p.sheetPick.others.map(n => `"${escHtml(n)}"`).join('·')}는 안 읽었어요 — 그 출고분은 그 시트만 남긴 파일로 따로 올려 주세요</span>` : ''}</div>` : ''}
+    ${cnSheetPickHtml()}
     <div style="font-size:.82rem;color:#374151;margin:8px 0;">사입상품 <b>${fmt(names.length)}개</b> · 옵션 <b>${fmt(p.lines.length)}줄</b> · 전달 수량 <b>${fmt(qty)}장</b>${showPrice ? ` · 금액 <b>${cnYuan(amt)}</b>` : ''}</div>
     ${(() => { const ls = p.lines.filter(l => l.qty_left != null), ex = p.leftExtra || [], rest = ls.reduce((t, l) => t + l.qty_left, 0) + ex.reduce((t, x) => t + x.left, 0), done = ls.filter(l => l.qty_left === 0).length;
       return `<div style="font-size:.8rem;color:#374151;margin-bottom:8px;"><i class="fa-solid fa-hourglass-half" style="color:#c2410c;"></i> 미출고(F열): 옵션 <b>${fmt(ls.length)}줄</b>에 적힘 · 출완 <b>${fmt(done)}줄</b> · 아직 남은 수량 <b>${fmt(rest)}장</b>${ex.length ? ` · 출고 없이 미출고만 적힌 줄 <b>${fmt(ex.length)}개</b>(${ex.map(x => `${escHtml(x.sname)} ${escHtml([x.color, x.size].filter(Boolean).join(' / '))} ${x.left}`).join(', ')})` : ''}${p.blankRows ? ` · 출고·미출고 모두 빈 줄 ${fmt(p.blankRows)}개는 건너뜀` : ''} <span style="color:#6b7280;">— '미송 점검' 탭에서 주문 − 출고 − 미출고를 맞춰 봐요</span></div>`; })()}
@@ -6744,7 +6821,7 @@ function cnUploadPanelRender() {
     </div>
     <div id="cn-up-swaps">${cnUploadSwapHtml(p)}</div>
     <div style="display:flex;gap:8px;"><button class="toggle-btn" id="cn-up-save" style="background:#4f46e5;color:#fff;border-color:#4f46e5;" onclick="cnUploadSave()"><i class="fa-solid fa-floppy-disk"></i> 이 내용으로 저장</button>
-      <button class="toggle-btn" onclick="cnState.pending=null;cnUploadPanelRender()">취소</button></div>
+      <button class="toggle-btn" onclick="cnUploadCancel()">취소</button></div>
 </div>`;
 }
 function cnUploadFabricHtml(p) {   // 엑셀의 혼용률 열에서 읽은 값 — **비어 있는 상품에만 들어간다**(2026-10-13 사용자 지정: 이미 적어 둔 혼용률은 엑셀에 적혀 있어도 겹쳐 적히거나 바뀌지 않게. 서버 cn_upload도 같은 기준)
@@ -6763,13 +6840,15 @@ async function cnUploadSave() {
     if (cnDocGap(p.doc, amt) && !confirm(`서류의 물건값 합계(${cnYuan(p.doc.goods)})와 옵션 줄 금액 합(${cnYuan(amt)})이 달라요.\n이대로 저장하면 이 입고 상품의 실질 단가가 틀리게 나와요.\n\n그래도 저장할까요?`)) return; }
   const body = { title: $('cn-up-title').value, ship_date: $('cn-up-date').value || null, arrival_date: $('cn-up-arrival').value || null, box_count: $('cn-up-boxes').value === '' ? null : Number($('cn-up-boxes').value), note: $('cn-up-note').value, file_name: p.file_name, lines: p.lines, costs: p.costs || null, doc: p.doc ? { ...p.doc, src: '출고 서류(' + p.file_name + ')' } : null, thumbs: p.thumbs || {}, fabrics: p.fabrics || {}, left_extra: p.leftExtra || [] };
   if (!body.title.trim()) { showToast('입고 이름을 입력해 주세요'); return; }
-  const dup = ((cnState.data || {}).ships || []).find(x => x.file_name === p.file_name);
-  if (dup && !confirm(`같은 파일 이름의 입고 건이 이미 있어요 ("${dup.title}").\n그래도 새 입고 건으로 저장할까요?`)) return;
+  const sh = cnState.upFile && cnState.upFile.cands.find(x => x.index === p.sheetIndex);   // 고른 시트가 이미 올린 입고와 같아 보이면 한 번 더 묻는다(2026-12-04)
+  if (sh && sh.dup && !confirm(`이 시트는 이미 올린 입고 "${sh.dup.title}"와 출고일·전달 수량이 같아요.\n같은 출고분을 두 번 올리면 수량이 두 배로 잡혀요.\n\n그래도 새 입고 건으로 저장할까요?`)) return;
+  const dup = !(sh && sh.dup) && ((cnState.data || {}).ships || []).find(x => x.file_name === p.file_name);
+  if (dup && !confirm(`같은 파일${p.file_name.includes(' › ') ? '·같은 시트' : ' 이름'}의 입고 건이 이미 있어요 ("${dup.title}").\n그래도 새 입고 건으로 저장할까요?`)) return;
   const btn = $('cn-up-save'); btn.disabled = true;
   try {
     const r = await cnPost('cn_upload', body);
     if (Object.keys(p.thumbs || {}).length) Object.assign(cnState.thumbs, p.thumbs);
-    cnState.pending = null; cnUploadPanelRender();
+    cnState.pending = null; cnState.upFile = null; cnUploadPanelRender();
     cnState.shipId = r.shipment.id; cnState.filter = 'all';
     showToast(`입고 건 저장 완료 — 옵션 ${fmt(r.line_count)}줄${r.notified ? ` · 물류팀 ${r.notified}명에게 알림을 보냈어요` : ''}`);
     cnState.loading = false; await cnLoad(false); cnSetTab('check');
@@ -7167,7 +7246,7 @@ async function cnOrderPick(input, targetId, replaceId) {   // targetId = 일자�
   const file = input.files[0]; input.value = '';
   if (!file) return;
   const panel = $('cn-upload-panel');
-  cnState.pending = null;
+  cnState.pending = null; cnState.upFile = null;
   panel.innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 주문서를 읽는 중… (사진이 든 파일은 몇 초 걸려요)</p></div>';
   try {
     const XLSX = await loadSheetJS(), buf = await file.arrayBuffer();
@@ -8076,8 +8155,11 @@ async function cnThumbFilePick(input) {   // 이미 올린 입고 건의 엑셀�
     showToast('엑셀에서 사진을 꺼내는 중…');
     const XLSX = await loadSheetJS(), buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
-    const parsed = cnParseGrid(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }));
-    const thumbs = await cnExtractThumbs(buf, XLSX, parsed.rowNames);
+    // 출고 시트(머리글 색상·출고)가 있으면 그 시트들 전부에서 — 같은 품번은 앞 시트 사진(2026-12-04, 새 물류사 파일은 첫 시트가 '출고 정산서'). 없으면 예전처럼 첫 시트
+    const shs = cnShipSheets(wb, XLSX).filter(s => s.kind === 'ship');
+    let thumbs = {};
+    if (shs.length) { for (const s of shs) thumbs = Object.assign(await cnExtractThumbs(buf, XLSX, s.parsed.rowNames, s.index), thumbs); }
+    else { const parsed = cnParseGrid(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' })); thumbs = await cnExtractThumbs(buf, XLSX, parsed.rowNames); }
     const n = Object.keys(thumbs).length;
     if (!n) { showToast('이 엑셀에서 상품 사진을 찾지 못했어요'); return; }
     const r = await cnPost('cn_thumbs', { thumbs });
@@ -8115,7 +8197,8 @@ function cnParseCosts(grid, sheetName) {
   return out.items.length || out.payments.length ? out : null;
 }
 function cnCostSheet(wb, XLSX, shipSheet) {   // 비용 시트 = 이름에 물류비·관부가세·비용이 든 시트, 없으면 두 번째 시트('출고 정산서'·읽은 출고 시트는 빼고 — 2026-11-24)
-  const ns = wb.SheetNames.filter(n => !CN_SKIP_SHEET_RE.test(n) && n !== (shipSheet || wb.SheetNames[0]));
+  const ex = new Set([].concat(shipSheet || wb.SheetNames[0]));   // shipSheet = 읽은 출고 시트 이름 또는 출고 시트 이름 목록(2026-12-04 — 출고 시트가 여러 개인 파일)
+  const ns = wb.SheetNames.filter(n => !CN_SKIP_SHEET_RE.test(n) && !ex.has(n));
   const name = ns.find(n => /물류비|관부가세|비용/.test(n)) || ns[0];
   if (!name) return null;
   return cnParseCosts(XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' }), name);
