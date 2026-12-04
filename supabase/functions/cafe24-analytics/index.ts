@@ -1485,7 +1485,7 @@ Deno.serve(async (req) => {
     const viaAgent = !!agentSecret && safeEqual(req.headers.get("x-agent-secret") ?? "", agentSecret);
     // 반품 스캔 목록 자동 갱신(2026-09-22): pg_cron 잡 rscan-index-15min 이 x-cron-secret(CRON_SECRET)으로 rscan_build만 호출
     const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
-    const viaCron = action === "rscan_build" && !!cronSecret && safeEqual(req.headers.get("x-cron-secret") ?? "", cronSecret);
+    const viaCron = (action === "rscan_build" || action === "codi_scan") && !!cronSecret && safeEqual(req.headers.get("x-cron-secret") ?? "", cronSecret);
     const authed = viaSecret
       ? { id: "npm-sync", name: "상품관리 연동", role: "staff", exp: 0 }
       : viaAgent ? { id: "sales-agent", name: "매출 분석 에이전트", role: "admin", exp: 0 }
@@ -3934,16 +3934,34 @@ Deno.serve(async (req) => {
       };
       await Promise.all(Array.from({ length: Math.min(5, parents.length) }, pWorker));
       const childSet = new Set(children);
+      // 2026-12-04 대표 "상위 40개 밖 상품에 걸린 코디도": all_parents=1(관리자·에이전트)이면 밤 점검 표(codi_links, 48시간 안)의 다른 상품 연결도 더한다.
+      //   parents(=호출자가 준 잘 팔리는 상품)는 방금처럼 새로 읽은 값을 쓰고, 표에서는 그 밖의 상품만. 응답의 with_top·share_top = parents에 든 상품만 센 값
+      const topSet = new Set(parents);
+      const links: Record<string, number[]> = { ...addp };
+      let extraLinks = 0, linksOldest: string | null = null, linksKnown = false;
+      if (url.searchParams.get("all_parents") === "1" && authed.role === "admin") {
+        try {
+          const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+          const rows = ((await sbRest(`codi_links?select=parent_no,children,checked_at&checked_at=gte.${encodeURIComponent(since)}`)) ?? []) as { parent_no: number; children: number[]; checked_at: string }[];
+          linksKnown = rows.length > 0;
+          for (const r of rows) {
+            const pno = Number(r.parent_no);
+            if (!linksOldest || r.checked_at < linksOldest) linksOldest = r.checked_at;
+            if (topSet.has(pno)) continue;
+            links[String(pno)] = (r.children ?? []).map(Number).filter((n) => n > 0); extraLinks++;
+          }
+        } catch { linksKnown = false; }
+      }
       const parentsOf = new Map<number, number[]>();
-      for (const [pno, list] of Object.entries(addp)) for (const c of list) if (childSet.has(c) && c !== Number(pno)) (parentsOf.get(c) ?? parentsOf.set(c, []).get(c)!).push(Number(pno));
+      for (const [pno, list] of Object.entries(links)) for (const c of list) if (childSet.has(c) && c !== Number(pno)) (parentsOf.get(c) ?? parentsOf.set(c, []).get(c)!).push(Number(pno));
       // 부모가 있는 자식만 주문 조회(최대 30개, children 순서대로) — 부모와 같은 주문에 담긴 비율
-      const out: Record<string, { parents: number[]; orders: number; with_parent: number; share: number | null; by_parent: Record<string, number>; partial: boolean }> = {};
+      const out: Record<string, { parents: number[]; top_parents: number[]; orders: number; with_parent: number; share: number | null; with_top: number; share_top: number | null; by_parent: Record<string, number>; partial: boolean }> = {};
       const targets = children.filter((c) => parentsOf.has(c)).slice(0, maxT);
       let ci = 0;
       const cWorker = async () => {
         while (ci < targets.length) {
           const c = targets[ci++]; const ps = parentsOf.get(c)!; const pset = new Set(ps);
-          let orders = 0, withP = 0, partial = false; const byP: Record<string, number> = {};
+          let orders = 0, withP = 0, withTop = 0, partial = false; const byP: Record<string, number> = {};
           try {
             for (let offset = 0; offset < 300; offset += 100) {
               const b = await apiGet(`${API_BASE}/admin/orders?start_date=${sd}&end_date=${ed}&product_no=${c}&embed=items&limit=100&offset=${offset}&date_type=order_date`, token);
@@ -3953,17 +3971,59 @@ Deno.serve(async (req) => {
                 if (!items.some((it) => Number(it.product_no) === c)) continue;
                 orders++;
                 const hitP = items.map((it) => Number(it.product_no)).filter((n) => pset.has(n));
-                if (hitP.length) { withP++; for (const pn of new Set(hitP)) byP[String(pn)] = (byP[String(pn)] ?? 0) + 1; }
+                if (hitP.length) { withP++; if (hitP.some((n) => topSet.has(n))) withTop++; for (const pn of new Set(hitP)) byP[String(pn)] = (byP[String(pn)] ?? 0) + 1; }
               }
               if (list.length < 100) break;
               if (offset === 200) partial = true;
             }
-            out[String(c)] = { parents: ps, orders, with_parent: withP, share: orders > 0 ? Math.round(withP / orders * 100) : null, by_parent: byP, partial };
-          } catch { out[String(c)] = { parents: ps, orders: 0, with_parent: 0, share: null, by_parent: {}, partial: true }; }
+            const tps = ps.filter((n) => topSet.has(n));
+            out[String(c)] = { parents: ps, top_parents: tps, orders, with_parent: withP, share: orders > 0 ? Math.round(withP / orders * 100) : null,
+              with_top: withTop, share_top: tps.length && orders > 0 ? Math.round(withTop / orders * 100) : null, by_parent: byP, partial };
+          } catch { out[String(c)] = { parents: ps, top_parents: ps.filter((n) => topSet.has(n)), orders: 0, with_parent: 0, share: null, with_top: 0, share_top: null, by_parent: {}, partial: true }; }
         }
       };
       await Promise.all(Array.from({ length: Math.min(5, targets.length) }, cWorker));
-      return json({ period: { start: sd, end: ed }, parents: addp, parents_failed: failed, children: out, skipped: children.filter((c) => parentsOf.has(c)).length - targets.length });
+      return json({ period: { start: sd, end: ed }, parents: addp, parents_failed: failed, children: out, skipped: children.filter((c) => parentsOf.has(c)).length - targets.length,
+        extra_parents: extraLinks, links_known: linksKnown, links_oldest: linksOldest });
+    }
+
+    // ── 코디 연결 밤 점검 (2026-12-04): 진열·판매 중 상품의 추가구성상품(코디 상품) 목록을 codi_links 에 저장. 읽기만(카페24 GET) ──
+    //   pg_cron codi-scan-night(23:00~23:56 KST 8분마다)이 x-cron-secret 으로 부른다. 한 번에 최대 100개, 3시간 안에 읽은 상품은 건너뜀
+    //   (카페24 읽기 한도 초당 약 2번 — 실측 120개 80초). 진열·판매가 꺼진 상품의 줄은 지운다.
+    if (action === "codi_scan") {
+      if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
+      const lim = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+      const nos: number[] = [];
+      for (let off = 0; off < 8000; off += 100) {
+        const b = await apiGet(`${API_BASE}/admin/products?display=T&selling=T&fields=product_no&limit=100&offset=${off}`, token);
+        const l = (b.products ?? []) as Record<string, unknown>[];
+        nos.push(...l.map((x) => Number(x.product_no)).filter((n) => n > 0));
+        if (l.length < 100) break;
+      }
+      const nosSet = new Set(nos);
+      const have = ((await sbRest("codi_links?select=parent_no,checked_at")) ?? []) as { parent_no: number; checked_at: string }[];
+      const seen = new Map(have.map((r) => [Number(r.parent_no), Date.parse(r.checked_at)]));
+      const cut = Date.now() - 3 * 3600 * 1000;
+      const stale = nos.filter((n) => !((seen.get(n) ?? 0) > cut)).sort((a, b) => (seen.get(a) ?? 0) - (seen.get(b) ?? 0));
+      const todo = stale.slice(0, lim);
+      const done: { parent_no: number; children: number[]; checked_at: string }[] = []; const bad: number[] = [];
+      let ti = 0;
+      const w = async () => {
+        while (ti < todo.length) {
+          const no = todo[ti++];
+          try {
+            const b = await apiGet(`${API_BASE}/admin/products/${no}/additionalproducts`, token);
+            const list = ((((b.additionalproduct ?? {}) as Record<string, unknown>).additional_products ?? []) as unknown[]).map(Number).filter((n) => n > 0);
+            done.push({ parent_no: no, children: list, checked_at: new Date().toISOString() });
+            await cacheSet(`addp:${no}`, list);
+          } catch { bad.push(no); }
+        }
+      };
+      await Promise.all([w(), w()]);
+      if (done.length) await sbRest("codi_links?on_conflict=parent_no", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(done) });
+      const gone = nos.length >= 100 ? have.map((r) => Number(r.parent_no)).filter((n) => !nosSet.has(n)) : [];
+      for (let i = 0; i < gone.length; i += 100) await sbRest(`codi_links?parent_no=in.(${gone.slice(i, i + 100).join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      return json({ listed: nos.length, checked: done.length, failed: bad.length, removed: gone.length, left: stale.length - done.length, with_codi: done.filter((d) => d.children.length).length });
     }
 
     // ── 첫 판매 시각 (2026-12-01, 상품 전략 에이전트 "첫 판매 48시간 이내 상품은 급증 TOP10에서 빼고 따로"): admin·에이전트 전용, 읽기만 ──
