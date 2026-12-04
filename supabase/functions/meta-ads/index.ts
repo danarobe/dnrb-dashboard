@@ -195,6 +195,27 @@ Deno.serve(async (req) => {
   }
 
   try {
+    // ── 계정 일별 합계 (2026-12-04 대표 — "Meta ROAS는 2일이 지나도 집계가 늘어서 그래프는 매번 새로 읽어 그려야"):
+    //   에이전트 앱 광고 운영 보고서의 '전체 흐름' 그래프가 열 때마다 부름. 호출 1번(time_increment=1), 최대 31일, 10분 저장. 읽기 전용
+    if (action === "daily_totals") {
+      const s = url.searchParams.get("start_date") ?? "", e = url.searchParams.get("end_date") ?? "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || s > e) return json({ error: "start_date, end_date 필수 (YYYY-MM-DD)" }, 400);
+      if ((Date.parse(e) - Date.parse(s)) / 86400000 > 31) return json({ error: "기간은 31일까지" }, 400);
+      const cacheKey = `meta:daily_totals:${s}:${e}`;
+      const hit = await cacheGet(cacheKey, 10 * 60 * 1000);
+      if (hit) return json(hit);
+      const body = await graphGet(`${c.account}/insights`, {
+        time_range: JSON.stringify({ since: s, until: e }), time_increment: "1", limit: "100",
+        fields: "date_start,spend,actions,action_values",
+      }, c.token);
+      const days = ((body.data ?? []) as Record<string, unknown>[]).map((r) => ({
+        date: String(r.date_start ?? "").slice(0, 10), spend: num(r.spend), purchases: pickPurchase(r.actions), purchase_value: pickPurchase(r.action_values),
+      })).filter((r) => r.date);
+      const out = { period: { start: s, end: e }, days, read_at: new Date().toISOString() };
+      await cacheSet(cacheKey, out);
+      return json(out);
+    }
+
     if (action === "summary" || action === "topads") {
       const s = url.searchParams.get("start_date");
       const e = url.searchParams.get("end_date");
