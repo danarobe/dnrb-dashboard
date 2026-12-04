@@ -4152,6 +4152,21 @@ Deno.serve(async (req) => {
       return Object.values(out).some((x) => x.error) ? json(fsBody) : await respond(fsBody);   // 실패가 섞인 결과는 저장하지 않음
     }
 
+    // ── 상품 등록일만 (2026-12-04, 홈 '판매량 급증 TOP 10'의 신상 초기 분리 — 에이전트 상품 전략 보고서와 같은 기준) ──
+    //   GET ?action=product_created&product_nos=1,2,… (최대 300) → { products: { "번호": "YYYY-MM-DD" } } · 로그인한 직원 모두(등록일은 손님 화면에도 보이는 정보) · 읽기만
+    if (action === "product_created") {
+      if (!["admin", "staff", "cs"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
+      const nos = [...new Set((url.searchParams.get("product_nos") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 300);
+      if (!nos.length) return json({ error: "product_nos 필수" }, 400);
+      const hitPc = authed.role === "admin" ? await fromCache() : await cacheGet(cacheKey, CACHE_TTL_MS); if (hitPc) return json(hitPc);   // 저장 무시(nocache)는 관리자만
+      const products: Record<string, string> = {};
+      for (let i = 0; i < nos.length; i += 100) {
+        const b = await apiGet(`${API_BASE}/admin/products?product_no=${nos.slice(i, i + 100).join(",")}&fields=product_no,created_date&limit=100`, token);
+        for (const x of (b.products ?? []) as Record<string, unknown>[]) products[String(x.product_no)] = String(x.created_date ?? "").slice(0, 10);
+      }
+      return await respond({ products });
+    }
+
     // ── 상품 기본 정보 배치 조회 (관리자 전용): 진열 계산용 ──
     if (action === "productinfo") {
       if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);

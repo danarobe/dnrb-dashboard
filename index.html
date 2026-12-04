@@ -22324,6 +22324,8 @@ function crCohortRender(d) {
         ④ 2026-12-02 사용자 요청: 첫 수량이 팔린 지 48시간 이내인 상품은 빼고(에이전트 상품 전략 보고서와 같은 기준) 아래에 '첫 판매 48시간 이내 신상품'으로 따로.
            기준 시각 = 어제 밤 12시 → 그저께 00시 이후 첫 결제. 후보 = 이틀에 팔렸고 앞 12일엔 안 팔린 상품, 확정 = 서버 firstsale(등록일부터 결제 기록).
            확인이 안 되면 빼지 않고 그대로 두며 경고만(추측 안 함)
+        ⑤ 2026-12-04 사용자 요청(에이전트 상품 전략 보고서와 같은 기준): 등록일이 직전 7일 시작일 + 3일보다 뒤인 상품(= 등록 약 10일 이내, 직전 7일 대부분 판매 전)은
+           '신상 초기'로 따로 — 직전 7일 대부분이 등록 전이라 늘어 보이는 것. 등록일을 못 읽으면 빼지 않고 경고만
    주문수량 기준(취소 미차감): 취소는 늦게 발생해 최근 주가 왜곡되는 것 방지 */
 const trendState = { loading: false, loaded: false };
 async function loadTrending(force) {
@@ -22379,7 +22381,7 @@ async function loadTrending(force) {
       } catch (e) { fsKnown = false; }
     }
     const MIN_QTY = 10, K = 5;
-    const top = (cur.rows || [])
+    const surgeAll = (cur.rows || [])
       .filter(r => r.order_qty >= MIN_QTY && !first48.has(r.product_no))
       .map(r => {
         const p = prevMap.get(r.product_no);
@@ -22392,12 +22394,25 @@ async function loadTrending(force) {
         };
       })
       .filter(r => r.order_qty > r.prevQty)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 10);
+      .sort((a, b) => b.score - a.score);
+    // 신상 초기 분리 — 후보(급증 조건을 넘은 상품)의 등록일을 읽어 직전 7일 시작 + 3일보다 뒤면 따로
+    const earlyCut = dstr(new Date(prevStart.getTime() + 3 * day));
+    let createdKnown = true; const created = new Map();
+    if (surgeAll.length) {
+      try {
+        const pc = await anGet({ action: 'product_created', product_nos: surgeAll.map(r => r.product_no).slice(0, 300).join(',') });
+        for (const [no, c] of Object.entries(pc.products || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(c)) created.set(Number(no), c);
+        if (surgeAll.some(r => !created.has(Number(r.product_no)))) createdKnown = false;
+      } catch (e) { createdKnown = false; }
+    }
+    const isEarly = no => { const c = created.get(Number(no)); return !!c && c > earlyCut; };
+    const top = surgeAll.filter(r => !isEarly(r.product_no)).slice(0, 10);
+    const earlyList = surgeAll.filter(r => isEarly(r.product_no)).sort((a, b) => b.order_qty - a.order_qty);
 
     $('home-trending-period').textContent =
-      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내 제외`
+      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내·등록 10일 이내 신상 초기 제외`
       + (fsKnown ? '' : ' (⚠ 첫 판매 시각을 일부 확인하지 못해 신상품이 섞였을 수 있어요)')
+      + (createdKnown ? '' : ' (⚠ 등록일을 일부 읽지 못해 신상 초기 상품이 섞였을 수 있어요)')
       + (adsOk && !adCnt ? ' · 광고 정보를 받지 못해 광고 수는 비어 있어요' : '');
     // 첫 판매 48시간 이내 신상품 — 이틀 판매·조회·주문율(많이 팔린 순), 첫 결제 시각은 한국 시간
     const twoMap = new Map(twoRows.map(r => [r.product_no, r]));
@@ -22412,6 +22427,17 @@ async function loadTrending(force) {
           <span style="font-weight:700;color:#1e1b4b;">${fmt(r.order_qty)}개</span>
           <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
         </div>`).join('')}</div>` : '';
+    // 신상 초기 — 등록 10일 이내라 직전 7일 비교가 맞지 않는 상품(7일 판매 많은 순)
+    const regAge = c => Math.round((new Date(dstr(yest)).getTime() - new Date(c).getTime()) / day) + 1;
+    $('home-first48').innerHTML += earlyList.length ? `<div style="margin-top:14px;padding-top:10px;border-top:1.5px solid #fde7d2;">
+        <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#1d4ed8;"><i class="fa-solid fa-leaf"></i> 신상 초기 ${earlyList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">등록 10일 이내 · 직전 7일 대부분이 등록 전이라 급증 TOP 10에서는 빠져요</span></div>
+        ${earlyList.map(r => { const c = created.get(Number(r.product_no)); return `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
+          <span style="flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(r.product_name)}</span>
+          ${adChip(r.product_no)}
+          <span style="color:#6b7280;font-size:.75rem;">등록 ${c.slice(5).replace('-', '/')} (${regAge(c)}일째)</span>
+          <span style="font-weight:700;color:#1e1b4b;">${fmt(r.prevQty)} → ${fmt(r.order_qty)}개</span>
+          <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
+        </div>`; }).join('')}</div>` : '';
 
     el.innerHTML = top.length ? top.map((r, i) => {
       const badge = r.prevQty === 0
