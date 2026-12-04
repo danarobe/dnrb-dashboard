@@ -11560,7 +11560,8 @@ async function anCodiLoad(ds, de) {
   anState.codi = { key, loading: true, data: null, error: null };
   if (!parents.length) { anState.codi = { key, loading: false, data: { children: {} }, error: null }; return; }
   try {
-    const d = await anGet({ action: 'codi', parents: parents.join(','), children: children.join(','), start_date: ds, end_date: de, max: 60 });
+    // 2026-12-04 사용자 "상품 분석에도 같은 기준": 부모 = 진열 중인 모든 상품(밤 점검 표) + 이 기간 판매 상위 40(새로 읽음), 주문은 기간 전체를 한 번에 읽어 코디 상품 전부를 셈
+    const d = await anGet({ action: 'codi', parents: parents.join(','), children: children.join(','), start_date: ds, end_date: de, all_parents: 1, scan: 'orders' });
     if (!anState.codi || anState.codi.key !== key) return;   // 그사이 다른 기간을 조회함
     anState.codi = { key, loading: false, data: d, error: null };
   } catch (e) {
@@ -11579,10 +11580,15 @@ function anCodiChip(r) {
   const nameOf = no => { const x = anState.rows.find(y => y.product_no === Number(no)); return x ? x.product_name : `상품 ${no}`; };
   const ps = Object.entries(c.by_parent || {}).sort((a, b) => b[1] - a[1]);
   const top = ps.length ? nameOf(ps[0][0]) : (c.parents || []).length ? nameOf(c.parents[0]) : '';
+  // 상위 40 = 이 기간 판매 상위 40개 상품(예전 기준). 그 밖 상품에 걸린 코디가 있으면 '│ 상위40 n%'를 따로
+  const topSet = new Set((c.top_parents || []).map(Number)), hasTop = Array.isArray(c.top_parents);
+  const outN = hasTop ? (c.parents || []).filter(n => !topSet.has(Number(n))).length : 0;
   const tip = `주문 ${fmt(c.orders)}건 중 ${fmt(c.with_parent)}건이 같이 주문됨` +
-    (ps.length ? '\n' + ps.slice(0, 3).map(([no, n]) => `· ${nameOf(no)} ${fmt(n)}건`).join('\n') : '');
+    (hasTop ? `\n상위 40개 판매 상품만 세면: ${c.share_top == null ? '상위 40개에는 안 걸림' : `${fmt(c.with_top)}건(${c.share_top}%)`}` : '') +
+    (ps.length ? '\n' + ps.slice(0, 3).map(([no, n]) => `· ${nameOf(no)} ${fmt(n)}건${hasTop && !topSet.has(Number(no)) ? ' (상위 40 밖)' : ''}`).join('\n') : '');
   const [bg, fg, bd] = c.share >= AN_CODI_HI ? ['#fee2e2', '#b91c1c', '#fecaca'] : ['#fef3c7', '#92400e', '#fde68a'];
-  return ` <span title="${escHtml(tip)}" style="display:inline-block;background:${bg};color:${fg};border:1px solid ${bd};border-radius:6px;padding:0 6px;font-size:.68rem;font-weight:800;white-space:nowrap;cursor:help;vertical-align:1px;"><i class="fa-solid fa-link"></i> 코디 ${c.share}%</span>` +
+  const topTxt = outN ? `<span style="margin-left:4px;padding-left:5px;border-left:1px solid ${fg};opacity:.85;">상위40 ${c.share_top == null ? '없음' : c.share_top + '%'}</span>` : '';
+  return ` <span title="${escHtml(tip)}" style="display:inline-block;background:${bg};color:${fg};border:1px solid ${bd};border-radius:6px;padding:0 6px;font-size:.68rem;font-weight:800;white-space:nowrap;cursor:help;vertical-align:1px;"><i class="fa-solid fa-link"></i> 코디 ${c.share}%${topTxt}</span>` +
     (top ? `<div style="font-size:.66rem;color:#6b7280;margin-top:1px;">↳ ${escHtml(String(top).slice(0, 24))}${ps.length > 1 ? ` 외 ${ps.length - 1}` : ''}</div>` : '');
 }
 function anCodiNote() {
@@ -11592,7 +11598,7 @@ function anCodiNote() {
   if (c.error) return `<div style="font-size:.74rem;color:#b45309;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> 코디 구매 비율을 못 읽었어요 — ${escHtml(c.error)} (다시 조회하면 다시 시도해요)</div>`;
   const all = Object.values((c.data && c.data.children) || {}).filter(x => x.share != null);
   const n = all.filter(x => x.share >= AN_CODI_MIN && x.orders >= AN_CODI_MIN_ORDERS).length;
-  return `<div style="font-size:.74rem;color:#6b7280;margin-bottom:6px;line-height:1.6;"><span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:6px;padding:0 6px;font-weight:800;"><i class="fa-solid fa-link"></i> 코디 N%</span> 주문 3건 이상 · <b style="color:#92400e;">20~50% 노랑</b> · <b style="color:#b91c1c;">50% 이상 빨강</b></div>`;
+  return `<div style="font-size:.74rem;color:#6b7280;margin-bottom:6px;line-height:1.6;"><span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:6px;padding:0 6px;font-weight:800;"><i class="fa-solid fa-link"></i> 코디 N%</span> 주문 3건 이상 · <b style="color:#92400e;">20~50% 노랑</b> · <b style="color:#b91c1c;">50% 이상 빨강</b> · 진열 중인 모든 상품에 걸린 코디 기준, '상위40' = 이 기간 판매 상위 40개 상품만 센 비율${c.data && c.data.links_known === false ? ' <b style="color:#b45309;">(전체 상품 코디 목록을 못 읽어 상위 40개 기준만)</b>' : ''}</div>`;
 }
 
 function anRateBadge(rate) {

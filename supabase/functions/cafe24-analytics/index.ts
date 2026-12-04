@@ -3939,7 +3939,7 @@ Deno.serve(async (req) => {
       const topSet = new Set(parents);
       const links: Record<string, number[]> = { ...addp };
       let extraLinks = 0, linksOldest: string | null = null, linksKnown = false;
-      if (url.searchParams.get("all_parents") === "1" && authed.role === "admin") {
+      if (url.searchParams.get("all_parents") === "1") {   // 관리자·MD(이 액션 자체가 둘만) — 2026-12-04 워크스페이스 상품 분석도 같은 기준
         try {
           const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
           const rows = ((await sbRest(`codi_links?select=parent_no,children,checked_at&checked_at=gte.${encodeURIComponent(since)}`)) ?? []) as { parent_no: number; children: number[]; checked_at: string }[];
@@ -3956,6 +3956,52 @@ Deno.serve(async (req) => {
       for (const [pno, list] of Object.entries(links)) for (const c of list) if (childSet.has(c) && c !== Number(pno)) (parentsOf.get(c) ?? parentsOf.set(c, []).get(c)!).push(Number(pno));
       // 부모가 있는 자식만 주문 조회(최대 30개, children 순서대로) — 부모와 같은 주문에 담긴 비율
       const out: Record<string, { parents: number[]; top_parents: number[]; orders: number; with_parent: number; share: number | null; with_top: number; share_top: number | null; by_parent: Record<string, number>; partial: boolean }> = {};
+      // ── scan=orders(2026-12-04, 상품 분석): 자식마다 주문을 따로 읽지 않고 기간 주문을 한 번에 읽어 **부모가 있는 자식 전부**를 센다(한도 없음).
+      //    3일씩 나눠 1000건 단위로 읽음(카페24 읽기 최대 300번), 같은 조건 결과는 30분 저장. 세는 법은 아래 자식별 방식과 같음(주문일 기준·상태 무관)
+      if (url.searchParams.get("scan") === "orders") {
+        const tset = new Set(children.filter((c) => parentsOf.has(c)));
+        const sig = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([...tset].sort((a, b) => a - b).map((c) => [c, parentsOf.get(c)!.slice().sort((a, b) => a - b)])) + "|" + parents.slice().sort((a, b) => a - b).join(","))))).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+        const ck = `codiscan:${sd}~${ed}:${sig}`;
+        const hitScan = await cacheGet(ck, 30 * 60 * 1000);
+        if (hitScan) return json(hitScan);
+        const st = new Map<number, { orders: number; withP: number; withTop: number; byP: Record<string, number> }>();
+        for (const c of tset) st.set(c, { orders: 0, withP: 0, withTop: 0, byP: {} });
+        const chunks: [string, string][] = [];
+        for (let t = Date.parse(sd); t <= Date.parse(ed); t += 3 * 86400000) chunks.push([ymd(t), ymd(Math.min(t + 2 * 86400000, Date.parse(ed)))]);
+        let calls = 0, ki = 0;
+        const kWorker = async () => {
+          while (ki < chunks.length) {
+            const [a, b] = chunks[ki++];
+            for (let offset = 0; ; offset += 1000) {
+              if (++calls > 300) throw new Error("기간이 길어 주문을 다 읽지 못했어요 — 기간을 줄여 주세요");
+              if (offset > 14000) throw new Error("한 번에 읽을 수 있는 주문 수를 넘었어요 — 기간을 줄여 주세요");
+              const bd = await apiGet(`${API_BASE}/admin/orders?start_date=${a}&end_date=${b}&date_type=order_date&embed=items&fields=order_id,items&limit=1000&offset=${offset}`, token);
+              const list = (bd.orders ?? []) as Record<string, any>[];
+              for (const o of list) {
+                const nos = new Set(((o.items ?? []) as Record<string, any>[]).map((it) => Number(it.product_no)));
+                for (const c of nos) {
+                  const x = st.get(c); if (!x) continue;
+                  x.orders++;
+                  const hitP = parentsOf.get(c)!.filter((pn) => nos.has(pn));
+                  if (hitP.length) { x.withP++; if (hitP.some((n) => topSet.has(n))) x.withTop++; for (const pn of hitP) x.byP[String(pn)] = (x.byP[String(pn)] ?? 0) + 1; }
+                }
+              }
+              if (list.length < 1000) break;
+            }
+          }
+        };
+        await Promise.all([kWorker(), kWorker()]);
+        const outS: Record<string, unknown> = {};
+        for (const [c, x] of st) {
+          const ps = parentsOf.get(c)!, tps = ps.filter((n) => topSet.has(n));
+          outS[String(c)] = { parents: ps, top_parents: tps, orders: x.orders, with_parent: x.withP, share: x.orders > 0 ? Math.round(x.withP / x.orders * 100) : null,
+            with_top: x.withTop, share_top: tps.length && x.orders > 0 ? Math.round(x.withTop / x.orders * 100) : null, by_parent: x.byP, partial: false };
+        }
+        const bodyS = { period: { start: sd, end: ed }, parents: addp, parents_failed: failed, children: outS, skipped: 0, scan: "orders", order_calls: calls,
+          extra_parents: extraLinks, links_known: linksKnown, links_oldest: linksOldest };
+        if (!failed.length) await cacheSet(ck, bodyS);
+        return json(bodyS);
+      }
       const targets = children.filter((c) => parentsOf.has(c)).slice(0, maxT);
       let ci = 0;
       const cWorker = async () => {
