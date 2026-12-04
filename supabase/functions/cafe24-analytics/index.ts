@@ -3964,6 +3964,13 @@ Deno.serve(async (req) => {
         const ck = `codiscan:${sd}~${ed}:${sig}`;
         const hitScan = await cacheGet(ck, 30 * 60 * 1000);
         if (hitScan) return json(hitScan);
+        // 보안 검토(2026-12-04): 카페24 읽기 한도(몰 전체 공용)를 지키려고 — 기간은 93일까지, 저장본이 없는 새 계산은 한 사람이 10분에 6번까지
+        const spanDays = Math.round((Date.parse(ed) - Date.parse(sd)) / 86400000) + 1;
+        if (!(spanDays >= 1 && spanDays <= 93)) return json({ error: "코디 비율은 93일 이하 기간만 계산해요 — 기간을 줄여 주세요" }, 400);
+        const rlKey = `codiscanrl:${authed.id}`;
+        const rl = ((await cacheGet(rlKey, 10 * 60 * 1000)) ?? { n: 0 }) as { n: number };
+        if (rl.n >= 6) return json({ error: "코디 비율 계산을 너무 자주 했어요 — 10분 뒤에 다시 조회해 주세요" }, 429);
+        await cacheSet(rlKey, { n: rl.n + 1 });
         const st = new Map<number, { orders: number; withP: number; withTop: number; byP: Record<string, number> }>();
         for (const c of tset) st.set(c, { orders: 0, withP: 0, withTop: 0, byP: {} });
         const chunks: [string, string][] = [];
