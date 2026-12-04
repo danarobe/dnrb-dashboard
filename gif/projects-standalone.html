@@ -382,7 +382,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <div class="ed-body">
       <div class="ed-stage">
         <canvas id="edCanvas"></canvas>
-        <p class="ed-tip">상품명과 멘트를 드래그해서 위치를 옮길 수 있어요.</p>
+        <p class="ed-tip">상품명과 멘트를 드래그해서 위치를 옮길 수 있어요. Shift를 누른 채 누르거나, Shift를 누른 채 빈 곳을 끌면 둘을 함께 골라 같이 옮겨요 (방향키도 돼요).</p>
       </div>
       <div class="ed-side" id="edSide">
         <div class="ed-sec" id="secT"></div>
@@ -1313,7 +1313,7 @@ async function downloadAll() {
 }
 
 // ── 편집 창 ──
-const _ed = { i: -1, drag: null, hits: null, rect: null };
+const _ed = { i: -1, drag: null, hits: null, rect: null, sel: [], mq: null };   // sel = 여러 개 선택(Shift), mq = 끄는 중인 선택 상자
 const edCanvas = document.getElementById('edCanvas');
 const edCtx = edCanvas.getContext('2d');
 
@@ -1369,7 +1369,7 @@ document.getElementById('secT').innerHTML = styleControls('t');
 document.getElementById('secC').innerHTML = styleControls('c');
 
 function openEd(i) {
-  _ed.i = i;
+  _ed.i = i; _ed.sel = []; _ed.mq = null;
   document.getElementById('edModal').classList.add('show');
   document.getElementById('edCount').textContent = `${i + 1} / ${P.photos.length}`;
   document.getElementById('edPrev').disabled = i === 0;
@@ -1378,7 +1378,7 @@ function openEd(i) {
   edLayout(); edSync(); drawEd();
 }
 function closeEd() {
-  _ed.i = -1; _ed.drag = null;
+  _ed.i = -1; _ed.drag = null; _ed.sel = []; _ed.mq = null;
   document.getElementById('edModal').classList.remove('show');
   drawGrid();
 }
@@ -1432,6 +1432,15 @@ function drawEd() {
       edCtx.lineDashOffset = 5.5;
       edCtx.strokeStyle = 'rgba(255,255,255,.9)'; edCtx.strokeRect(h.x - 7, h.y - 7, h.w + 14, h.h + 14);
       edCtx.lineDashOffset = 0;
+    }
+    // 여러 개 선택한 것(Shift)은 주황 테두리, 끄는 중인 선택 상자
+    const picked = _ed.mq ? edMarquee() : _ed.sel;
+    edCtx.setLineDash([]); edCtx.lineWidth = 2.5; edCtx.strokeStyle = 'rgba(255,140,60,.95)';
+    for (const k of picked) { const h = out.hits[k]; if (h) edCtx.strokeRect(h.x - 7, h.y - 7, h.w + 14, h.h + 14); }
+    if (_ed.mq) {
+      const a = _ed.mq.start, b = _ed.mq.cur, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), hh = Math.abs(a.y - b.y);
+      edCtx.fillStyle = 'rgba(255,140,60,.14)'; edCtx.fillRect(x, y, w, hh);
+      edCtx.lineWidth = 1.5; edCtx.strokeRect(x, y, w, hh);
     }
     edCtx.restore();
   });
@@ -1510,31 +1519,73 @@ function edHit(pt) {
   }
   return null;
 }
+// 선택 상자에 걸친 것 (+ 이미 골라 둔 것)
+function edMarquee() {
+  const m = _ed.mq; if (!m || !_ed.hits) return [];
+  const x0 = Math.min(m.start.x, m.cur.x), x1 = Math.max(m.start.x, m.cur.x), y0 = Math.min(m.start.y, m.cur.y), y1 = Math.max(m.start.y, m.cur.y);
+  const out = m.base.slice();
+  for (const k of ['t', 'c']) { const h = _ed.hits[k]; if (h && h.x <= x1 && h.x + h.w >= x0 && h.y <= y1 && h.y + h.h >= y0 && !out.includes(k)) out.push(k); }
+  return out;
+}
+const edSelLive = () => _ed.sel.filter(k => _ed.hits && _ed.hits[k]);
 edCanvas.addEventListener('pointerdown', ev => {
   if (ev.button !== 0 || _ed.i < 0) return;
   const pt = edPoint(ev), k = edHit(pt);
-  if (!k) return;
-  const h = _ed.hits[k];
-  _ed.drag = { k, id: ev.pointerId, dx: pt.x - (h.x + h.w / 2), dy: pt.y - (h.y + h.h / 2) };
+  if (ev.shiftKey) {
+    // Shift: 누른 것을 선택에 넣거나 빼고, 빈 곳이면 선택 상자를 끈다
+    if (!k) { _ed.mq = { id: ev.pointerId, start: pt, cur: pt, base: edSelLive(), x: ev.clientX, y: ev.clientY }; edCanvas.setPointerCapture(ev.pointerId); drawEd(); return; }
+    _ed.sel = _ed.sel.includes(k) ? _ed.sel.filter(x => x !== k) : [..._ed.sel, k];
+    drawEd();
+    if (!_ed.sel.includes(k)) return;
+  } else if (!k) { if (_ed.sel.length) { _ed.sel = []; drawEd(); } return; }
+  else if (!(_ed.sel.includes(k) && edSelLive().length > 1)) { if (_ed.sel.length) { _ed.sel = []; drawEd(); } }
+  // 여러 개를 골랐으면 고른 것 전부를, 아니면 누른 것 하나를 옮긴다
+  const keys = _ed.sel.includes(k) && edSelLive().length > 1 ? edSelLive() : [k];
+  const off = {};
+  keys.forEach(x => { const h = _ed.hits[x]; off[x] = { dx: pt.x - (h.x + h.w / 2), dy: pt.y - (h.y + h.h / 2) }; });
+  _ed.drag = { keys, off, id: ev.pointerId, moved: false };
   edCanvas.setPointerCapture(ev.pointerId);
   edCanvas.style.cursor = 'grabbing';
 });
 edCanvas.addEventListener('pointermove', ev => {
   const pt = edPoint(ev), g = _ed.drag;
+  if (_ed.mq) { if (ev.pointerId === _ed.mq.id) { _ed.mq.cur = pt; drawEd(); } return; }
   if (!g) { edCanvas.style.cursor = edHit(pt) ? 'grab' : 'default'; return; }
   if (ev.pointerId !== g.id) return;
   const r = _ed.rect, lay = P.photos[_ed.i].lay;
-  const o = lay[g.k];
-  o.x = Math.max(0, Math.min(1, (pt.x - g.dx - r.x) / r.w));
-  o.y = Math.max(0, Math.min(1, (pt.y - g.dy - r.y) / r.h));
-  lay.manual = true;
+  g.keys.forEach(k => {
+    const o = lay[k], f = g.off[k];
+    o.x = Math.max(0, Math.min(1, (pt.x - f.dx - r.x) / r.w));
+    o.y = Math.max(0, Math.min(1, (pt.y - f.dy - r.y) / r.h));
+  });
+  lay.manual = true; g.moved = true;
   drawEd();
 });
 const edDragEnd = ev => {
+  if (_ed.mq && ev.pointerId === _ed.mq.id) {
+    const m = _ed.mq, dragged = Math.hypot(ev.clientX - m.x, ev.clientY - m.y) >= 5;
+    if (dragged) _ed.sel = edMarquee();
+    _ed.mq = null; drawEd();
+    return;
+  }
   if (!_ed.drag || ev.pointerId !== _ed.drag.id) return;
+  const moved = _ed.drag.moved;
   _ed.drag = null; edCanvas.style.cursor = 'default';
-  save();
+  if (moved) save();
 };
+// 방향키: Shift로 고른 것을 1px씩(Shift를 누르면 10px씩) 옮긴다
+document.addEventListener('keydown', ev => {
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+  if (!d || _ed.i < 0 || _ed.drag || _ed.mq || ev.altKey || ev.metaKey || ev.ctrlKey || !P || P.canEdit === false) return;
+  const t = ev.target, tag = t && t.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && t.type !== 'checkbox') || (t && t.isContentEditable)) return;
+  const keys = edSelLive(), r = _ed.rect; if (!keys.length || !r) return;
+  ev.preventDefault();
+  const lay = P.photos[_ed.i].lay, k = edCanvas.width / 1000, step = (ev.shiftKey ? 10 : 1) * k;
+  keys.forEach(x => { const o = lay[x]; o.x = Math.max(0, Math.min(1, o.x + d[0] * step / r.w)); o.y = Math.max(0, Math.min(1, o.y + d[1] * step / r.h)); });
+  lay.manual = true;
+  drawEd(); save();
+});
 edCanvas.addEventListener('pointerup', edDragEnd);
 edCanvas.addEventListener('pointercancel', edDragEnd);
 document.getElementById('edModal').addEventListener('pointerdown', ev => { if (ev.target.id === 'edModal') closeEd(); });

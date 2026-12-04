@@ -4,6 +4,7 @@
 <meta name="robots" content="noindex">
 <script src="../config.js"></script>
 <script src="gm-ws.js?v=2"></script>
+<script src="gm-draft.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>배너 만들기 — PC 배너와 모바일 배너</title>
@@ -55,6 +56,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'N
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: var(--accent-h); }
 .btn.small { height: 28px; padding: 0 10px; font-size: 12px; }
+.draft-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--radius); background: #fff; }
+.draft-bar .sp { flex: 1; }
+.draft-bar.hidden { display: none; }
+.draft-note { font-size: 12px; color: var(--t3); line-height: 1.45; }
+.draft-note.ok { color: #047857; }
+.draft-note.err { color: #b91c1c; }
 .inp, .txa { width: 100%; border: 1px solid var(--border); border-radius: var(--radius); padding: 7px 9px; font: inherit; font-size: 13px; color: var(--t1); background: #fff; }
 .inp:focus, .txa:focus { outline: none; border-color: var(--accent); }
 .txa { resize: vertical; min-height: 58px; line-height: 1.45; }
@@ -212,6 +219,12 @@ body.dropping::after { content: '여기에 놓으면 사진이 추가돼요'; po
   </aside>
 
   <main class="main">
+    <div class="draft-bar" id="draftBar">
+      <span class="draft-note" id="draftNote" role="status">작업 내용은 이 컴퓨터에 자동으로 임시 저장돼요.</span>
+      <span class="sp"></span>
+      <button type="button" class="btn small" id="draftSave" title="지금까지 한 작업을 이 컴퓨터(이 브라우저)에 저장해요. 창을 닫았다 다시 열어도 이어서 할 수 있어요.">임시 저장</button>
+      <button type="button" class="btn small" id="draftNew" title="올린 사진과 제목을 모두 비우고 임시 저장한 내용도 지워요">새로 시작</button>
+    </div>
     <section class="panel">
       <div class="phead">
         <b>PC 배너</b><small>1920×1000</small><span class="sp"></span>
@@ -310,6 +323,13 @@ try {
   if (/^#[0-9a-f]{6}$/i.test(s.bg)) T.bg = s.bg.toLowerCase();
   if (s.fmt === 'png') T.fmt = 'png';
 } catch {}
+// 임시 저장 (아래 '임시 저장' 묶음) — 고칠 때마다 잠깐 뒤 이 컴퓨터에 저장한다
+const Draft = window.GMDraft && GMDraft.supported ? GMDraft.open('banner') : null;
+let _draftReady = false, _draftT = 0, _draftBusy = false, _draftAgain = false, _draftQuiet = 0;
+function draftTouch() {
+  if (!Draft || !_draftReady) return;
+  clearTimeout(_draftT); _draftT = setTimeout(() => draftSave(false), 2000);
+}
 function remember() { try { localStorage.setItem('gm_bn_v1', JSON.stringify({ top: T.top, sub: T.sub, bg: T.bg, fmt: T.fmt })); } catch {} }
 
 let _toastT = 0;
@@ -439,6 +459,7 @@ async function paintHQ(kind, ctx) {
 let _raf = 0;
 const dirty = { pc: true, mo: true };
 function redraw(kind) {
+  draftTouch();
   if (kind) dirty[kind] = true; else dirty.pc = dirty.mo = true;
   if (_raf) return;
   _raf = requestAnimationFrame(() => {
@@ -519,6 +540,7 @@ function addPhoto(bmp, name, fy, fx) {
   el.onclick = ev => { if (ev.target === x) return removePhoto(ph); assign(sel, ph); };
   el.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/x-gm-photo', String(ph.id)); ev.dataTransfer.effectAllowed = 'copy'; });
   $('pool').appendChild(el);
+  draftTouch();
   return ph;
 }
 function removePhoto(ph) {
@@ -527,6 +549,7 @@ function removePhoto(ph) {
   ORDER.forEach(k => { if (st[k].ph === ph) clearSlot(k); });
   const el = document.querySelector(`.pth[data-id="${ph.id}"]`); if (el) el.remove();
   try { ph.bmp.close && ph.bmp.close(); } catch {}
+  draftTouch();
   syncUI();
 }
 async function decode(file) {
@@ -944,11 +967,96 @@ $('savePc').onclick = () => saveWith($('savePc'), ['pc']);
 $('saveMo').onclick = () => saveWith($('saveMo'), ['mo']);
 $('saveBoth').onclick = () => saveWith($('saveBoth'), ['pc', 'mo']);
 
+// ───────────────────────── 임시 저장 (이 컴퓨터에만) ─────────────────────────
+// 올린 사진·칸에 넣은 사진과 위치·확대·글자·배경색을 이 브라우저에 넣어 둔다(gm-draft.js). 다시 열면 그대로 이어서 한다.
+// 서버로는 보내지 않고, 로그인한 계정별로 따로 둔다. (불러온 상세페이지 사진 줄은 넣지 않는다 — 주소로 다시 불러오면 된다)
+const DRAFT_IDLE = '작업 내용은 이 컴퓨터에 자동으로 임시 저장돼요.';
+function draftNote(msg, cls) { const el = $('draftNote'); el.textContent = msg; el.className = 'draft-note' + (cls ? ' ' + cls : ''); }
+const draftEmpty = () => !photos.length && !T.title.trim();
+function draftState() {
+  const slots = {};
+  ORDER.forEach(k => { const x = st[k]; slots[k] = { ph: x.ph ? x.ph.id : null, cx: x.cx, cy: x.cy, z: x.z, auto: x.auto }; });
+  return { v: 1, sel, scene: _scene, T: { ...T }, slots, photos: photos.map(p => ({ id: p.id, bmp: p.bmp, name: p.name, fy: p.fy, fx: p.fx })) };
+}
+async function draftSave(manual) {
+  if (!Draft || !_draftReady) return;
+  clearTimeout(_draftT);
+  if (document.querySelector('.slot.dragging') && !manual) { draftTouch(); return; }
+  if (_draftBusy) { _draftAgain = true; return; }
+  _draftBusy = true;
+  try {
+    if (draftEmpty()) { await Draft.clear(); draftNote(DRAFT_IDLE); }
+    else {
+      const r = await Draft.save(Draft.pack(draftState()));
+      if (manual || (!r.same && Date.now() > _draftQuiet)) draftNote(`임시 저장됨 · ${GMDraft.when(r.at || Date.now())} · 이 컴퓨터에만 저장돼요`, 'ok');
+    }
+  } catch (e) {
+    console.error('draft', e);
+    draftNote('임시 저장을 하지 못했어요 — 이 컴퓨터의 저장 공간이 부족하거나, 브라우저가 저장을 막고 있어요.', 'err');
+  } finally {
+    _draftBusy = false;
+    if (_draftAgain) { _draftAgain = false; draftTouch(); }
+  }
+}
+async function draftInit() {
+  if (!Draft) { $('draftBar').classList.add('hidden'); return; }
+  let got = null;
+  try { got = await Draft.load(); } catch (e) { console.error('draft', e); }
+  const d = got && got.data;
+  // (불러오는 사이에 이미 사진을 올리기 시작했으면 그 작업을 그대로 둔다)
+  if (d && Array.isArray(d.photos) && !photos.length && !T.title.trim() && (d.photos.length || (d.T && String(d.T.title || '').trim()))) {
+    const byId = new Map();
+    d.photos.forEach(p => { if (p && p.bmp) byId.set(p.id, addPhoto(p.bmp, p.name || '사진', p.fy, p.fx)); });
+    ORDER.forEach(k => {
+      const x = (d.slots || {})[k], ph = x && x.ph != null ? byId.get(x.ph) : null;
+      if (!ph) return;
+      Object.assign(st[k], { ph, cx: +x.cx || 0.5, cy: +x.cy || 0.5, z: clamp(+x.z || 1, 1, 3), auto: !!x.auto });
+      settle(k);
+    });
+    if (d.T) {
+      if (typeof d.T.title === 'string') T.title = d.T.title.slice(0, 200);
+      if (typeof d.T.top === 'string') T.top = d.T.top.slice(0, 40);
+      if (typeof d.T.sub === 'string') T.sub = d.T.sub.slice(0, 40);
+      if (/^#[0-9a-f]{6}$/i.test(d.T.bg || '')) T.bg = d.T.bg.toLowerCase();
+      $('tTop').value = T.top; $('tTitle').value = T.title; $('tSub').value = T.sub;
+      setBg(T.bg);
+    }
+    if (ORDER.includes(d.sel)) sel = d.sel;
+    _scene = Math.max(_scene, d.scene | 0);
+    syncUI(); redraw(); suggestSoon();
+    ensureFonts().then(() => redraw());
+    _draftQuiet = Date.now() + 15000;   // 불러왔다는 안내가 바로 덮이지 않게
+    draftNote(`임시 저장한 작업을 불러왔어요 · ${GMDraft.when(got.at)}에 저장${got.missing ? ` (사진 ${got.missing}장은 되살리지 못했어요)` : ''}`, 'ok');
+    clearTimeout(_draftT);
+  }
+  _draftReady = true;
+  if (!(d && d.photos) && !draftEmpty()) draftTouch();
+}
+$('draftSave').onclick = async () => {
+  if (draftEmpty()) { draftNote('아직 저장할 작업이 없어요 — 사진을 올리거나 제목을 써 주세요.'); return; }
+  const b = $('draftSave'); b.disabled = true;
+  draftNote('임시 저장하는 중…');
+  try { await draftSave(true); } finally { b.disabled = false; }
+};
+$('draftNew').onclick = async () => {
+  if (!confirm('올린 사진과 제목을 모두 비우고 새로 시작할까요?\n임시 저장한 내용도 함께 지워져요.')) return;
+  photos.slice().forEach(removePhoto);
+  T.title = ''; $('tTitle').value = '';
+  redraw(); syncUI();
+  clearTimeout(_draftT);
+  try { if (Draft) await Draft.clear(); } catch (e) { console.error('draft', e); }
+  draftNote(DRAFT_IDLE);
+};
+// 창을 가리거나 닫을 때 한 번 더 저장해 둔다
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && _draftReady && !draftEmpty()) draftSave(false); });
+window.addEventListener('pagehide', () => { if (_draftReady && !draftEmpty()) draftSave(false); });
+
 // ───────────────────────── 시작 ─────────────────────────
 setBg(T.bg);
 syncUI();
 redraw();
 ensureFonts().then(() => redraw());
+draftInit();
 // 시험용: 저장될 그림을 그대로 돌려준다
 window.__bn = { render, st, T, SLOT, photos, assign, select, addFiles, redraw, PCT, MOT, findPhoto, cutPhoto };
 </script>
