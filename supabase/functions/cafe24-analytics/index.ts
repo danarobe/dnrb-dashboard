@@ -3911,6 +3911,9 @@ Deno.serve(async (req) => {
       const parse = (k: string, cap: number) => [...new Set((url.searchParams.get(k) ?? "").split(",").map((x) => Number(x)).filter((n) => n > 0))].slice(0, cap);
       const parents = parse("parents", 60), children = parse("children", 600);
       const maxT = Math.min(60, Math.max(1, Number(url.searchParams.get("max") ?? 30) || 30));
+      // 2026-12-04 대표 "실키 미디 셔츠가 코디 상품인데 에이전트엔 코디 체크가 안 됨": 추가구성 목록을 하루 저장본으로 읽어, 전날 새로 건 코디 상품이 보고서에 빠짐
+      //   → fresh=1(관리자·에이전트만)이면 저장본을 1시간까지만 믿는다(부모 최대 60개 = 카페24 읽기 60번, 하루 한 번 보고서용)
+      const addpTtl = (url.searchParams.get("fresh") === "1" && authed.role === "admin") ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
       const sd = url.searchParams.get("start_date") ?? "", ed = url.searchParams.get("end_date") ?? "";
       if (!parents.length || !children.length || !/^\d{4}-\d{2}-\d{2}$/.test(sd) || !/^\d{4}-\d{2}-\d{2}$/.test(ed)) return json({ error: "parents·children·start_date·end_date 필수" }, 400);
       const addp: Record<string, number[]> = {};
@@ -3919,7 +3922,7 @@ Deno.serve(async (req) => {
       const pWorker = async () => {
         while (pi < parents.length) {
           const no = parents[pi++];
-          const hit = (await cacheGet(`addp:${no}`, 24 * 60 * 60 * 1000)) as number[] | null;
+          const hit = (await cacheGet(`addp:${no}`, addpTtl)) as number[] | null;
           if (hit) { addp[String(no)] = hit; continue; }
           try {
             const b = await apiGet(`${API_BASE}/admin/products/${no}/additionalproducts`, token);
