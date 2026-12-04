@@ -22529,7 +22529,8 @@ function crCohortRender(d) {
         ④ 2026-12-02 사용자 요청: 첫 수량이 팔린 지 48시간 이내인 상품은 빼고(에이전트 상품 전략 보고서와 같은 기준) 아래에 '첫 판매 48시간 이내 신상품'으로 따로.
            기준 시각 = 어제 밤 12시 → 그저께 00시 이후 첫 결제. 후보 = 이틀에 팔렸고 앞 12일엔 안 팔린 상품, 확정 = 서버 firstsale(등록일부터 결제 기록).
            확인이 안 되면 빼지 않고 그대로 두며 경고만(추측 안 함)
-        ⑤ 2026-12-04 사용자 요청(에이전트 상품 전략 보고서와 같은 기준): 판매 시작(첫 결제일 — 카페24에 진열·판매를 켠 날짜가 없음)이 최근 5일 안인 상품은
+        ⑤ (같은 날 저녁 최종: 판매 개시 = 진열·판매를 켠 때(product_live, 1시간마다 기록)부터 7일째까지, 직전 7일 0개인 나머지는 '판매 재개')
+           2026-12-04 사용자 요청(에이전트 상품 전략 보고서와 같은 기준): 판매 시작(첫 결제일 — 카페24에 진열·판매를 켠 날짜가 없음)이 최근 5일 안인 상품은
            '신상 초기'로 따로(같은 날 처음엔 '등록 10일 이내'였다가 "너무 길고, 등록만 해 두고 판매를 늦게 켠 상품도 있다"로 바꿈). 확인 못 하면 빼지 않고 경고만
    주문수량 기준(취소 미차감): 취소는 늦게 발생해 최근 주가 왜곡되는 것 방지 */
 const trendState = { loading: false, loaded: false };
@@ -22578,14 +22579,24 @@ async function loadTrending(force) {
     const earlyCand = (cur.rows || []).filter(r => r.order_qty >= 10 && !(prevMap.get(r.product_no)?.order_qty > 0)).map(r => r.product_no);
     const fsCand = [...new Set([...cand, ...earlyCand])].slice(0, 150);
     const kstDay = t => { const d = new Date(t); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d); };
-    let fsKnown = !!two, startKnown = true, first48 = new Map(), saleStart = new Map(), fsMap = null;
-    if (fsCand.length) {
-      try { fsMap = (await anGet({ action: 'firstsale', product_nos: fsCand.join(','), end_date: dstr(yest), days: 5 })).products || {}; } catch (e) { fsMap = null; }
-    }
+    // → 같은 날 저녁 사용자 정정("진열·판매를 켠 때와 첫 결제는 다르다 — 켠 때부터 7일"): 판매 개시 = 서버 live_scan이 1시간마다 기록한 '진열·판매가 처음 보인 시각'(product_live).
+    //   기록 시작(2026-12-04) 전부터 켜져 있던 상품만 첫 결제일로 '추정'. 직전 7일 0개인데 신상 초기가 아니면 TOP 10에 '판매 재개'로
+    let fsKnown = !!two, startKnown = true, first48 = new Map(), firstDay = new Map(), saleStart = new Map(), saleEst = new Set(), fsMap = null, liveMap = null;
+    await Promise.all([
+      fsCand.length ? anGet({ action: 'firstsale', product_nos: fsCand.join(','), end_date: dstr(yest), days: 7 }).then(r => { fsMap = r.products || {}; }).catch(() => {}) : null,
+      earlyCand.length ? anGet({ action: 'product_live', product_nos: earlyCand.slice(0, 300).join(',') }).then(r => { liveMap = r.products || {}; }).catch(() => {}) : null,
+    ]);
     const fsBad = no => { const x = fsMap && fsMap[String(no)]; return !x || x.error || (x.sold_before === false && !x.first_sale_at); };
-    for (const no of fsCand) { const x = fsMap && fsMap[String(no)]; if (x && !x.error && x.sold_before === false && x.first_sale_at) { const d0 = kstDay(x.first_sale_at); if (d0) saleStart.set(no, d0); } }
-    if (two) for (const no of cand) { if (fsBad(no)) { fsKnown = false; continue; } const st = saleStart.get(no); if (st && st >= dstr(twoStart)) first48.set(no, fsMap[String(no)].first_sale_at); }
-    if (earlyCand.some(no => !first48.has(no) && fsBad(no))) startKnown = false;
+    for (const no of fsCand) { const x = fsMap && fsMap[String(no)]; if (x && !x.error && x.sold_before === false && x.first_sale_at) { const d0 = kstDay(x.first_sale_at); if (d0) firstDay.set(no, d0); } }
+    if (two) for (const no of cand) { if (fsBad(no)) { fsKnown = false; continue; } const st = firstDay.get(no); if (st && st >= dstr(twoStart)) first48.set(no, fsMap[String(no)].first_sale_at); }
+    const resumedNo = new Set();
+    for (const no of earlyCand) {
+      const l = liveMap && liveMap[String(no)], ls = l && l.since ? kstDay(l.since) : '';
+      if (ls && ls <= dstr(yest)) { if (l.resumed === true) resumedNo.add(no); else saleStart.set(no, ls); }
+      else if (firstDay.has(no)) { saleStart.set(no, firstDay.get(no)); saleEst.add(no); }
+      else if (!first48.has(no) && fsBad(no)) startKnown = false;
+    }
+    if (earlyCand.length && !liveMap) startKnown = false;
     const MIN_QTY = 10, K = 5;
     const surgeAll = (cur.rows || [])
       .filter(r => r.order_qty >= MIN_QTY && !first48.has(r.product_no))
@@ -22601,15 +22612,16 @@ async function loadTrending(force) {
       })
       .filter(r => r.order_qty > r.prevQty)
       .sort((a, b) => b.score - a.score);
-    // 신상 초기 분리 — 판매 시작(첫 결제)이 최근 5일 안(48시간 이내는 위 상자)인 상품은 TOP 10에서 빼고 따로
-    const isEarly = no => saleStart.has(no) && !first48.has(no);
+    // 신상 초기 분리 — 판매 개시(진열·판매를 켠 날 = 1일째)가 7일째까지인 상품(첫 판매 48시간 이내는 위 상자)은 TOP 10에서 빼고 따로
+    const earlyFrom = dstr(new Date(yest.getTime() - 6 * day));
+    const isEarly = no => { const st = saleStart.get(no); return !!st && st >= earlyFrom && !first48.has(no); };
     const top = surgeAll.filter(r => !isEarly(r.product_no)).slice(0, 10);
     const earlyList = surgeAll.filter(r => isEarly(r.product_no)).sort((a, b) => b.order_qty - a.order_qty);
 
     $('home-trending-period').textContent =
-      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내·판매 시작 5일 이내 신상 초기 제외`
+      `${dstr(curStart).replace(/-/g, '.')} ~ ${dstr(yest).replace(/-/g, '.')} vs 직전 7일 · 주문수량 기준 · 이번 주 ${MIN_QTY}개 이상 · 첫 판매 48시간 이내·판매 개시 7일 이내 신상 초기 제외`
       + (fsKnown ? '' : ' (⚠ 첫 판매 시각을 일부 확인하지 못해 신상품이 섞였을 수 있어요)')
-      + (startKnown ? '' : ' (⚠ 판매 시작일을 일부 확인하지 못해 신상 초기 상품이 섞였을 수 있어요)')
+      + (startKnown ? '' : ' (⚠ 판매 개시일을 일부 확인하지 못해 신상 초기 상품이 섞였을 수 있어요)')
       + (adsOk && !adCnt ? ' · 광고 정보를 받지 못해 광고 수는 비어 있어요' : '');
     // 첫 판매 48시간 이내 신상품 — 이틀 판매·조회·주문율(많이 팔린 순), 첫 결제 시각은 한국 시간
     const twoMap = new Map(twoRows.map(r => [r.product_no, r]));
@@ -22627,18 +22639,18 @@ async function loadTrending(force) {
     // 신상 초기 — 등록 10일 이내라 직전 7일 비교가 맞지 않는 상품(7일 판매 많은 순)
     const saleAge = c => Math.round((new Date(dstr(yest)).getTime() - new Date(c).getTime()) / day) + 1;
     $('home-first48').innerHTML += earlyList.length ? `<div style="margin-top:14px;padding-top:10px;border-top:1.5px solid #fde7d2;">
-        <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#1d4ed8;"><i class="fa-solid fa-leaf"></i> 신상 초기 ${earlyList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">첫 결제가 ${dstr(new Date(yest.getTime() - 4 * day)).slice(5).replace('-', '/')}~${dstr(new Date(yest.getTime() - 2 * day)).slice(5).replace('-', '/')}인 상품 (첫 결제한 날 = 1일째 → 어제 기준 3~5일째) · 직전 7일엔 팔지 않아 급증 TOP 10에서는 빠져요</span></div>
+        <div style="margin-bottom:6px;"><b style="font-size:.8rem;color:#1d4ed8;"><i class="fa-solid fa-leaf"></i> 신상 초기 ${earlyList.length}개</b> <span style="font-size:.72rem;color:#6b7280;">진열·판매를 켠 날 = 1일째로 7일째까지 (${earlyFrom.slice(5).replace('-', '/')}~${dstr(yest).slice(5).replace('-', '/')}에 켠 상품) · 직전 7일엔 팔지 않아 급증 TOP 10에서는 빠져요</span></div>
         ${earlyList.map(r => { const c = saleStart.get(r.product_no); return `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed #f3f4f6;flex-wrap:wrap;">
           <span style="flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(r.product_name)}</span>
           ${adChip(r.product_no)}
-          <span style="color:#6b7280;font-size:.75rem;">판매 시작 ${c.slice(5).replace('-', '/')} (${saleAge(c)}일째)</span>
+          <span style="color:#6b7280;font-size:.75rem;" ${saleEst.has(r.product_no) ? 'title="판매 개시 기록(2026-12-04 시작) 전부터 켜져 있던 상품이라 첫 결제일로 셌어요"' : ''}>판매 개시 ${c.slice(5).replace('-', '/')} (${saleAge(c)}일째${saleEst.has(r.product_no) ? ' · 추정' : ''})</span>
           <span style="font-weight:700;color:#1e1b4b;">${fmt(r.prevQty)} → ${fmt(r.order_qty)}개</span>
           <span style="color:#6b7280;font-size:.75rem;">조회 ${fmt(r.views)} · 주문율 ${r.rate != null ? r.rate + '%' : '—'}</span>
         </div>`; }).join('')}</div>` : '';
 
     el.innerHTML = top.length ? top.map((r, i) => {
       const badge = r.prevQty === 0
-        ? '<span style="background:#ede9fe;color:#6d28d9;border-radius:6px;padding:2px 8px;font-size:.75rem;font-weight:800;">NEW</span>'
+        ? '<span title="직전 7일엔 안 팔렸지만 신상품이 아니에요 — 쉬었다가 다시 팔린 상품" style="background:#f3f4f6;color:#374151;border-radius:6px;padding:2px 8px;font-size:.75rem;font-weight:800;">판매 재개</span>'
         : `<span style="color:#dc2626;font-weight:800;">+${Math.round((r.order_qty - r.prevQty) / r.prevQty * 100)}%</span>`;
       const views = r.viewsDelta === null ? ''
         : `<span style="color:#6b7280;font-size:.75rem;">조회 ${r.viewsDelta >= 0 ? '+' : ''}${r.viewsDelta.toFixed(0)}%</span>`;

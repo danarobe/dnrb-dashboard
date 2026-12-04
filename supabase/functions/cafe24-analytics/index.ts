@@ -1485,7 +1485,7 @@ Deno.serve(async (req) => {
     const viaAgent = !!agentSecret && safeEqual(req.headers.get("x-agent-secret") ?? "", agentSecret);
     // 반품 스캔 목록 자동 갱신(2026-09-22): pg_cron 잡 rscan-index-15min 이 x-cron-secret(CRON_SECRET)으로 rscan_build만 호출
     const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
-    const viaCron = (action === "rscan_build" || action === "codi_scan") && !!cronSecret && safeEqual(req.headers.get("x-cron-secret") ?? "", cronSecret);
+    const viaCron = (action === "rscan_build" || action === "codi_scan" || action === "live_scan") && !!cronSecret && safeEqual(req.headers.get("x-cron-secret") ?? "", cronSecret);
     const authed = viaSecret
       ? { id: "npm-sync", name: "상품관리 연동", role: "staff", exp: 0 }
       : viaAgent ? { id: "sales-agent", name: "매출 분석 에이전트", role: "admin", exp: 0 }
@@ -4077,6 +4077,85 @@ Deno.serve(async (req) => {
       const gone = nos.length >= 100 ? have.map((r) => Number(r.parent_no)).filter((n) => !nosSet.has(n)) : [];
       for (let i = 0; i < gone.length; i += 100) await sbRest(`codi_links?parent_no=in.(${gone.slice(i, i + 100).join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
       return json({ listed: nos.length, checked: done.length, failed: bad.length, removed: gone.length, left: stale.length - done.length, with_codi: done.filter((d) => d.children.length).length });
+    }
+
+    // ── 판매 개시 시점 기록 live_scan (2026-12-04 대표 — "진열·판매를 한국어 쇼핑몰에 체크한 때부터 7일 = 신상 초기, 첫 결제일과는 다르다") ──
+    //   카페24에는 진열·판매를 켠 날짜가 없어 우리가 1시간마다(pg_cron live-scan-hourly) 진열·판매 중 상품 목록(국문몰)을 읽어
+    //   처음 보인 시각을 product_live.live_since 에 남긴다(오차 = 점검 간격 1시간 안). 카페24는 **읽기만**.
+    //   · 표가 비어 있던 첫 실행 = 그때 이미 켜져 있던 상품을 live_since 없이(기록 전) 넣기만 → 그 상품들은 보고서가 첫 결제일로 '추정'
+    //   · 새로 보인 상품이 예전에 팔린 적 있으면(직전 점검 시각 전 결제 주문) resumed = true → 신상이 아니라 '판매 재개'
+    //   · 꺼진 상품은 live=false·off_at, 다시 켜지면 live=true·reon_at(live_since 는 처음 켠 때 그대로)
+    //   · 목록이 비정상으로 적게 오면(지금 켜진 수의 절반 미만) 꺼짐 처리는 건너뜀
+    if (action === "live_scan") {
+      if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
+      const nos: number[] = [];
+      for (let off = 0; off < 8000; off += 100) {
+        const b = await apiGet(`${API_BASE}/admin/products?shop_no=1&display=T&selling=T&fields=product_no&limit=100&offset=${off}`, token);
+        const l = (b.products ?? []) as Record<string, unknown>[];
+        nos.push(...l.map((x) => Number(x.product_no)).filter((n) => n > 0));
+        if (l.length < 100) break;
+      }
+      const nowIso = new Date().toISOString();
+      const have = ((await sbRest("product_live?select=product_no,live,last_seen")) ?? []) as { product_no: number; live: boolean; last_seen: string }[];
+      const chunks = <T,>(a: T[], n = 100) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+      if (!have.length) {
+        if (nos.length < 100) return json({ error: `진열·판매 중 상품이 ${nos.length}개만 읽혀 첫 기록을 미룸` }, 502);
+        for (const c of chunks(nos)) await sbRest("product_live", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(c.map((n) => ({ product_no: n, live_since: null, seeded: true, first_seen: nowIso, last_seen: nowIso, live: true }))) });
+        return json({ seeded: nos.length });
+      }
+      const hv = new Map(have.map((r) => [Number(r.product_no), r]));
+      const lastScan = Math.max(...have.map((r) => Date.parse(r.last_seen) || 0));
+      const liveNow = have.filter((r) => r.live).length;
+      const newOn = nos.filter((n) => !hv.has(n)), reOn = nos.filter((n) => hv.get(n)?.live === false);
+      // 새로 보인 상품이 예전에 팔린 적 있는지 — 등록일부터 직전 점검 시각 전까지 결제 주문(상품당 최대 20조각, 못 읽으면 null)
+      const created = new Map<number, string>();
+      for (const c of chunks(newOn)) {
+        const b = await apiGet(`${API_BASE}/admin/products?product_no=${c.join(",")}&fields=product_no,created_date&limit=100`, token);
+        for (const x of (b.products ?? []) as Record<string, unknown>[]) created.set(Number(x.product_no), String(x.created_date ?? ""));
+      }
+      const kstYmd = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(t));
+      const soldBefore = async (no: number): Promise<boolean | null> => {
+        const c = created.get(no) ?? ""; const cMs = Date.parse(c);
+        if (!Number.isFinite(cMs) || !lastScan) return null;
+        if (cMs >= lastScan) return false;
+        const endMs = Date.parse(kstYmd(lastScan));   // 직전 점검이 있던 날(KST)까지
+        for (let b = endMs, k = 0; b >= Date.parse(kstYmd(cMs)) && k < 20; b -= MAX_RANGE_DAYS * dayMs, k++) {
+          const a = Math.max(Date.parse(kstYmd(cMs)), b - (MAX_RANGE_DAYS - 1) * dayMs);
+          const body = await apiGet(`${API_BASE}/admin/orders?start_date=${ymd(a)}&end_date=${ymd(b)}&date_type=pay_date&product_no=${no}&embed=items&fields=order_id,payment_date,items&limit=100`, token);
+          const list = (body.orders ?? []) as Record<string, any>[];
+          const hits = list.filter((o) => ((o.items ?? []) as Record<string, any>[]).some((it) => Number(it.product_no) === no));
+          if (list.length >= 20 && hits.length * 2 < list.length) return null;   // 상품 조건이 안 먹은 목록
+          if (hits.some((o) => (Date.parse(String(o.payment_date ?? "")) || Infinity) < lastScan)) return true;
+        }
+        return Date.parse(kstYmd(cMs)) <= Date.parse(kstYmd(lastScan)) - 20 * MAX_RANGE_DAYS * dayMs ? null : false;
+      };
+      const newRows: Record<string, unknown>[] = [];
+      for (const n of newOn) {
+        let r: boolean | null = null; try { r = await soldBefore(n); } catch { r = null; }
+        newRows.push({ product_no: n, live_since: nowIso, seeded: false, resumed: r, first_seen: nowIso, last_seen: nowIso, live: true });
+      }
+      for (const c of chunks(newRows)) await sbRest("product_live", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(c) });
+      for (const c of chunks(reOn)) await sbRest(`product_live?product_no=in.(${c.join(",")})`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ live: true, reon_at: nowIso }) });
+      const seen = nos.filter((n) => hv.has(n));
+      for (const c of chunks(seen)) await sbRest(`product_live?product_no=in.(${c.join(",")})`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ last_seen: nowIso }) });
+      const listedSet = new Set(nos);
+      const offOk = nos.length >= 100 && nos.length * 2 >= liveNow;
+      const goneOff = offOk ? have.filter((r) => r.live && !listedSet.has(Number(r.product_no))).map((r) => Number(r.product_no)) : [];
+      for (const c of chunks(goneOff)) await sbRest(`product_live?product_no=in.(${c.join(",")})`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ live: false, off_at: nowIso }) });
+      return json({ listed: nos.length, new_on: newOn.length, resumed: newRows.filter((r) => r.resumed === true).length, re_on: reOn.length, off: goneOff.length, off_skipped: !offOk });
+    }
+
+    // ── 판매 개시 시점 읽기 product_live (홈 '판매량 급증 TOP 10'·상품 전략 담당) — product_nos(최대 300) → 상품별 {since, resumed, live}
+    //   since = 진열·판매가 처음 보인 시각(null = 기록 시작 전부터 켜져 있던 상품), tracking_since = 기록을 시작한 시각
+    if (action === "product_live") {
+      if (!["admin", "staff", "cs"].includes(authed.role) || viaCron || viaSecret) return json({ error: "접근 권한이 없습니다" }, 403);
+      const nos = [...new Set((url.searchParams.get("product_nos") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 300);
+      if (!nos.length) return json({ error: "product_nos 필수" }, 400);
+      const rows = ((await sbRest(`product_live?product_no=in.(${nos.join(",")})&select=product_no,live_since,resumed,live,seeded`)) ?? []) as Record<string, unknown>[];
+      const first = ((await sbRest("product_live?seeded=is.true&select=first_seen&order=first_seen.asc&limit=1")) ?? []) as { first_seen: string }[];
+      const products: Record<string, unknown> = {};
+      for (const r of rows) products[String(r.product_no)] = { since: r.live_since ?? null, resumed: r.resumed ?? null, live: r.live, seeded: !!r.seeded };
+      return json({ tracking_since: first[0]?.first_seen ?? null, products });
     }
 
     // ── 첫 판매 시각 (2026-12-01, 상품 전략 에이전트 "첫 판매 48시간 이내 상품은 급증 TOP10에서 빼고 따로"): admin·에이전트 전용, 읽기만 ──
