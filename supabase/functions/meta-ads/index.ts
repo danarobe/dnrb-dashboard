@@ -200,7 +200,9 @@ Deno.serve(async (req) => {
     if (action === "daily_totals") {
       const s = url.searchParams.get("start_date") ?? "", e = url.searchParams.get("end_date") ?? "";
       if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || s > e) return json({ error: "start_date, end_date 필수 (YYYY-MM-DD)" }, 400);
-      if ((Date.parse(e) - Date.parse(s)) / 86400000 > 31) return json({ error: "기간은 31일까지" }, 400);
+      const ps = Date.parse(`${s}T00:00:00Z`), pe = Date.parse(`${e}T00:00:00Z`);   // 보안 검토: 없는 날짜(2026-13-45)는 NaN이라 기간 검사를 지나므로 되돌려 확인
+      if (!Number.isFinite(ps) || !Number.isFinite(pe) || new Date(ps).toISOString().slice(0, 10) !== s || new Date(pe).toISOString().slice(0, 10) !== e) return json({ error: "올바른 날짜가 아니에요" }, 400);
+      if ((pe - ps) / 86400000 > 31) return json({ error: "기간은 31일까지" }, 400);
       const cacheKey = `meta:daily_totals:${s}:${e}`;
       const hit = await cacheGet(cacheKey, 10 * 60 * 1000);
       if (hit) return json(hit);
