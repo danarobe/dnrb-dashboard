@@ -1430,7 +1430,7 @@
         </button>
         <input type="text" id="perfSearch" placeholder="상품명 검색" oninput="renderSoon('renderPerfResult')"
                style="border:1.5px solid #d1d5db;border-radius:8px;padding:7px 12px;font-size:.82rem;outline:none;min-width:170px;" />
-        <span style="font-size:.75rem;color:#6b7280;">판매수량 = 주문수량 − 취소·반품완료 수량 · 마진율은 카페24 상품정보의 공급가(+부가세 10%) 기준 · <b>중국 사입 상품은 중국 사입/제작 관리의 실질 단가(+부가세 10%) 기준</b>(관리자·MD 화면)</span>
+        <span style="font-size:.75rem;color:#6b7280;">판매수량 = 주문수량 − 취소·반품완료 수량 · 마진율은 카페24 상품정보의 공급가(+부가세 10%) 기준 · <b>중국 사입 상품의 공급가 = 단가(위안) × 250원</b>(관리자·MD 화면, 실질단가는 참고 표시)</span>
       </div>
 
       <!-- 집계 기준 안내 -->
@@ -1754,7 +1754,7 @@
       </div>
       <!-- 원>달러>위안 환전 (2026-10-22 사용자 요청 — 관리자만) -->
       <div id="cn-pane-fx" class="cn-pane" style="display:none;">
-        <div class="cn-help"><span class="cn-help-k">선입선출로 입고별 1위안 원가 계산</span><span class="cn-help-k">관리자 전용</span><details><summary>사용법</summary><ul><li><b>①</b> 은행 '바로환전' 내역을 복사해 붙여넣기 (같은 주문번호는 한 번만)</li><li><b>②</b> 송금마다 보낸 달러 · 에이전시 통장에 들어온 위안 입력</li><li><b>실질 단가</b>는 종합 판매·상품 분석·순익 시나리오 마진에도 쓰여요</li></ul></details></div>
+        <div class="cn-help"><span class="cn-help-k">선입선출로 입고별 1위안 원가 계산</span><span class="cn-help-k">관리자 전용</span><details><summary>사용법</summary><ul><li><b>①</b> 은행 '바로환전' 내역을 복사해 붙여넣기 (같은 주문번호는 한 번만)</li><li><b>②</b> 송금마다 보낸 달러 · 에이전시 통장에 들어온 위안 입력</li><li><b>실질 단가</b>는 종합 판매 데이터에 참고로만 보여요 (마진율은 단가 × 250원 기준)</li></ul></details></div>
         <div id="cn-fx-body"></div>
       </div>
       <!-- 미송 점검 (2026-10-23 사용자 요청 — 아직 안 들어온 수량 다시 체크 + 미송 엑셀과 비교 + 주문 − 출고 − 미출고 = 0 확인) -->
@@ -8218,8 +8218,25 @@ function cnCostSums(c) {   // 항목 합계와 엑셀에 적힌 총합 비교용
 // 2026-10-22 개편: 고정 200원 → 서버 환전 모델(cn_list의 fx — 관리자만). 입고마다 rate(1위안 원가)·base(물건값 1위안당 원화, 에이전시 10%·경비 포함)·ratio(들여오는 비용 ÷ 물건값 원화).
 //   모델이 없으면(관리자가 아니거나 옛 응답) 예전처럼 200원 × (1 + 비용 ÷ 물건 결제).
 const CN_FX = 200;
-// 마진율의 원가(부가세 포함) — 일반 상품 = 공급가 × 1.1, 중국 사입 = 실질 단가 + 실제 수입 부가세 몫(서버 cost_vat, 2026-10-22 사용자 지적: 실질 단가 × 1.1은 부대비용에도 부가세를 붙이는 셈)
-function mgCost(supply, costVat) { return costVat != null && isFinite(costVat) && costVat > 0 ? Number(costVat) : Number(supply) * 1.1; }
+// 마진율의 원가(부가세 포함) = 공급가 × 1.1 — 모든 상품 같은 식.
+//   중국 사입 상품은 서버가 공급가 자리에 '단가(위안) × 250원'을 넣어 준다(2026-12-08 사용자 결정 — 예전의 '실질 단가 + 수입 부가세 몫(cost_vat)'은 없앰).
+//   실질 단가는 종합 판매 데이터에 '실질단가'로 참고 표시만 하고 어떤 계산에도 넣지 않는다.
+function mgCost(supply) { return Number(supply) * 1.1; }
+// 중국 사입 공급가 말풍선(종합 판매 데이터·상품 분석 공용) — 글자만 돌려줌(붙일 때 escHtml)
+function cnYuanTxt(y) { const n = Number(y); return isFinite(n) ? String(Math.round(n * 100) / 100) : ''; }
+function cnSupplyTip(yuan, supply, price, real, c24, snames, withCost) {
+  const L = [];
+  L.push(yuan > 0 ? `공급가 = 단가 ¥${cnYuanTxt(yuan)} × 250원 = ${fmt(supply)}원` : `공급가 ${fmt(supply)}원 (단가 × 250원)`);
+  if (price > 0 && supply > 0) L.push(`마진율 = {1 − (${fmt(supply)} × 1.1) ÷ ${fmt(price)}} × 100 = ${((1 - supply * 1.1 / price) * 100).toFixed(1)}%`);
+  L.push('단가 = 가장 최근 입고의 단가 (옵션마다 다르면 가장 높은 값)');
+  if (real > 0) L.push(cnRealTip(real, withCost));
+  if (c24 > 0) L.push(`카페24 공급가 ${fmt(c24)}원`);
+  if (snames && snames.length) L.push('사입상품명: ' + snames.join(', '));
+  return L.join('\n');
+}
+function cnRealTip(real, withCost) {
+  return `실질단가 ${fmt(real)}원 — 환전·에이전시·들여오는 비용까지 넣은 실제 원가 (부가세 제외${withCost === false ? ', 비용 시트가 없어 들여오는 비용은 빠진 값' : ''})\n참고용이에요. 마진율이나 다른 계산에는 쓰지 않아요.`;
+}
 const cnFxShip = shipId => { const fx = (cnState.data || {}).fx; return fx && fx.ships ? fx.ships[String(shipId)] || null : null; };
 const cnFxAvg = () => { const fx = (cnState.data || {}).fx; return fx && fx.avg_rate ? fx.avg_rate : CN_FX; };   // 단가 아래 작은 '원' 표시용 누적 평균 1위안 원가
 const cnShipBase = shipId => { const sh = cnFxShip(shipId); return sh ? sh.base : CN_FX; };
@@ -11760,8 +11777,8 @@ async function fetchAnalytics(auto = false) {
       action: 'summary', start_date: ds, end_date: de,
       device_type: $('anDevice').value,
     });
-    // 마진율(2026-10-18 사용자 요청 — 종합 판매 데이터와 같은 계산): (판매가 − 공급가×1.1) ÷ 판매가. 중국 사입 상품은 서버가 공급가 자리에 실질 단가를 넣어 줌(관리자·MD)
-    anState.rows = (data.rows || []).map(r => ({ ...r, margin: r.price > 0 && r.supply_price > 0 ? (r.price - mgCost(r.supply_price, r.cost_vat)) / r.price * 100 : NaN }));
+    // 마진율(2026-10-18 사용자 요청 — 종합 판매 데이터와 같은 계산): (판매가 − 공급가×1.1) ÷ 판매가. 중국 사입 상품은 서버가 공급가 자리에 단가(위안) × 250원을 넣어 줌(관리자·MD, 2026-12-08)
+    anState.rows = (data.rows || []).map(r => ({ ...r, margin: r.price > 0 && r.supply_price > 0 ? (r.price - mgCost(r.supply_price)) / r.price * 100 : NaN }));
     anState.costError = data.cost_error || null;
     anCodiLoad(ds, de);   // 코디 구매 비율(백그라운드 — 표는 먼저 그림)
     if (!auto) showToast(`${data.product_count}개 상품 · 조회 ${fmt(data.totals.views)} / 주문 ${fmt(data.totals.order_count)}건`);
@@ -11943,7 +11960,7 @@ function renderAnalytics() {
   let html = `${sortNote}${anCodiNote()}${anState.costError ? `<div style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> ${escHtml(anState.costError)}</div>` : ''}<div class="table-wrap"><table>
     <thead><tr>
       <th style="width:44px;" class="m-hide">#</th><th style="text-align:left;">상품</th>
-      <th>조회수</th><th class="m-hide">주문수</th><th>판매수량</th>${isStaff() ? '' : '<th class="m-hide">주문금액</th>'}<th>주문율</th><th>마진율<br class="m-hide"><span class="m-hide" style="font-size:.7rem;font-weight:400;color:#6b7280;">공급가×1.1 기준<br>중국 사입은 실질 단가 + 수입 부가세</span></th>
+      <th>조회수</th><th class="m-hide">주문수</th><th>판매수량</th>${isStaff() ? '' : '<th class="m-hide">주문금액</th>'}<th>주문율</th><th>마진율<br class="m-hide"><span class="m-hide" style="font-size:.7rem;font-weight:400;color:#6b7280;">공급가×1.1 기준<br>중국 사입 공급가 = 단가 × 250원</span></th>
     </tr></thead><tbody>`;
   sorted.forEach((r, i) => {
     html += `<tr>
@@ -11954,7 +11971,7 @@ function renderAnalytics() {
       <td>${fmt(r.order_qty)}</td>
       ${isStaff() ? '' : `<td class="m-hide">${fmt(r.order_amount)}원</td>`}
       <td>${anRateBadge(r.rate)}</td>
-      <td>${marginBadge(r.margin)}${r.cost_src === 'cn' ? `<div style="margin-top:2px;line-height:1;"><span title="중국 사입/제작 관리의 실질 단가 ${fmt(r.supply_price)}원 기준 (부가세 제외)${r.supply_c24 > 0 ? '&#10;카페24 공급가 ' + fmt(r.supply_c24) + '원' : ''}&#10;사입상품명: ${escHtml((r.cn_snames || []).join(', '))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">중국 사입 실질 단가</span></div>` : ''}</td>
+      <td>${marginBadge(r.margin)}${r.cost_src === 'cn' ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(r.cn_yuan, r.supply_price, r.price, r.cn_real, r.supply_c24, r.cn_snames, r.cn_with_cost))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">중국 사입 · 단가×250</span></div>` : ''}</td>
     </tr>`;
   });
   html += '</tbody></table></div>';
@@ -11971,8 +11988,8 @@ function downloadAnalyticsCSV() {
     ? '상품번호,상품명,조회수,주문수,판매수량,주문율(%),마진율(%),원가 기준,코디 구매 비율(%)'
     : '상품번호,상품명,조회수,주문수,판매수량,주문금액,주문율(%),마진율(%),원가 기준,코디 구매 비율(%)'];
   sorted.forEach(r => lines.push(isStaff()
-    ? `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 실질 단가' : '공급가'},${cd(r)}`
-    : `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.order_amount},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 실질 단가' : '공급가'},${cd(r)}`,
+    ? `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 단가×250원' : '공급가'},${cd(r)}`
+    : `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.order_amount},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 단가×250원' : '공급가'},${cd(r)}`,
   ));
   dlCSV(lines.join('\n'), `상품_조회수_주문율_${$('anDateStart').value}_${$('anDateEnd').value}.csv`);
 }
@@ -19185,7 +19202,7 @@ function fillProfitFromStores(ds, de) {
   store.salesData.forEach(r => {
     const cd = findCostData(r.productName);
     if (cd && cd.salePrice > 0 && r.salesQty > 0) {
-      w += (cd.salePrice - mgCost(cd.supplyCost, cd.costVat)) / cd.salePrice * 100 * r.salesQty;
+      w += (cd.salePrice - mgCost(cd.supplyCost)) / cd.salePrice * 100 * r.salesQty;
       wQty += r.salesQty;
     }
   });
@@ -21023,7 +21040,7 @@ async function fetchProfitData() {
       for (const r of perf.rows) {
         const q = (r.paid_qty || 0) - (r.cancel_qty || 0);
         if (q > 0 && r.price > 0 && r.supply_price > 0) {
-          wm += ((r.price - mgCost(r.supply_price, r.cost_vat)) / r.price) * 100 * q; wq += q;
+          wm += ((r.price - mgCost(r.supply_price)) / r.price) * 100 * q; wq += q;
         }
       }
       if (wq > 0) $('pf-margin').value = (wm / wq).toFixed(1);
@@ -22731,7 +22748,7 @@ async function loadHome(force) {
       qty += r.salesQty;
       const cd = findCostData(r.productName);
       if (cd && cd.salePrice > 0 && r.salesQty > 0) {
-        w += (cd.salePrice - mgCost(cd.supplyCost, cd.costVat)) / cd.salePrice * 100 * r.salesQty;
+        w += (cd.salePrice - mgCost(cd.supplyCost)) / cd.salePrice * 100 * r.salesQty;
         wQty += r.salesQty;
       }
     });
@@ -23932,7 +23949,7 @@ async function ptFetchMonth(ym) {
     paid += r.paid_qty; cancel += r.cancel_qty;
     const sq = Math.max(0, r.paid_qty - r.cancel_qty);
     if (r.supply_price > 0 && r.price > 0 && sq > 0) {
-      w += (r.price - mgCost(r.supply_price, r.cost_vat)) / r.price * 100 * sq; wq += sq;   // 홈 타일과 동일한 가중평균
+      w += (r.price - mgCost(r.supply_price)) / r.price * 100 * sq; wq += sq;   // 홈 타일과 동일한 가중평균
     }
   }
   const stat = {
@@ -24076,8 +24093,9 @@ async function fetchPerfApi() {
         cancelOnlyQty: r.cancel_only_qty || 0,
       });
       if (r.supply_price > 0 && r.price > 0) {
-        // 중국 사입 상품은 서버가 공급가 자리에 '실질 단가'를 넣어 준다(관리자만, cost_src 'cn' — 2026-10-16 사용자 요청). 원래 공급가 = supply_c24
-        store.costMap[(r.product_name || '').toLowerCase().trim()] = { supplyCost: r.supply_price, costVat: r.cost_vat ?? null, cnVat: r.cn_vat ?? null, salePrice: r.price, cn: r.cost_src === 'cn', c24: r.supply_c24, cnNames: r.cn_snames || [], cnWithCost: r.cn_with_cost };
+        // 중국 사입 상품은 서버가 공급가 자리에 '단가(위안) × 250원'을 넣어 준다(관리자·MD, cost_src 'cn' — 2026-12-08 사용자 결정). 원래 공급가 = supply_c24
+        //   cnReal(실질 단가)은 공급가 칸 아래 '실질단가'로 보여 주기만 한다 — 마진율·원가율·합계 어디에도 넣지 말 것.
+        store.costMap[(r.product_name || '').toLowerCase().trim()] = { supplyCost: r.supply_price, salePrice: r.price, cn: r.cost_src === 'cn', c24: r.supply_c24, cnNames: r.cn_snames || [], cnWithCost: r.cn_with_cost, cnYuan: r.cn_yuan ?? null, cnReal: r.cn_real ?? null };
         mappedCost++;
       }
     });
@@ -24147,7 +24165,7 @@ function renderPerfResult() {
 
     const cd = findCostData(r.productName);
     if (cd && cd.salePrice > 0 && r.salesQty > 0) {
-      const vatCost = mgCost(cd.supplyCost, cd.costVat);
+      const vatCost = mgCost(cd.supplyCost);
       wMargin   += ((cd.salePrice - vatCost) / cd.salePrice) * 100 * r.salesQty;
       wCostRate += (vatCost / cd.salePrice) * 100 * r.salesQty;
       mapped++;
@@ -24260,11 +24278,11 @@ function renderPerfResult() {
       const cd = findCostData(row.productName);
       let mg='—',cr='—',sc='—';
       if (cd && cd.salePrice > 0) {
-        const vatCost = mgCost(cd.supplyCost, cd.costVat);  // 공급가 × 1.1 (부가세 포함 실원가) — 중국 사입은 실질 단가 + 수입 부가세 몫
+        const vatCost = mgCost(cd.supplyCost);  // 공급가 × 1.1 (부가세 포함 실원가) — 중국 사입 공급가 = 단가(위안) × 250원
         const m = ((cd.salePrice - vatCost) / cd.salePrice) * 100;
         const c = (vatCost / cd.salePrice) * 100;
         mg = marginBadge(m); cr = costBadge(c); sc = fmt(cd.supplyCost)+'원';
-        if (cd.cn) sc += `<div style="margin-top:2px;line-height:1;"><span title="중국 사입/제작 관리의 실질 단가 = 위안 × 물건값 1위안당 원가(환전 내역 선입선출 × 출고 서류 총 합계 — 에이전시 10%·경비 포함) × (1 + 들여오는 비용 비율), 부가세 제외${cd.cnWithCost === false ? ' (비용 시트가 없어 들여오는 비용은 빠진 값)' : ''}&#10;마진율 원가 = 실질 단가 + 수입 부가세 몫 ${fmt(cd.cnVat || 0)}원 = ${fmt(Math.round(mgCost(cd.supplyCost, cd.costVat)))}원 (실질 단가 × 1.1이 아님 — 부가세는 물건값에만 붙음)&#10;사입상품명: ${escHtml((cd.cnNames || []).join(', '))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:normal;line-height:1.25;padding:1px 6px;">중국 사입 실질 단가</span></div>${cd.c24 > 0 && cd.c24 !== cd.supplyCost ? `<div style="font-size:.66rem;color:#6b7280;">카페24 공급가 ${fmt(cd.c24)}원</div>` : ''}${cd.cnVat ? `<div style="font-size:.66rem;color:#92400e;">+ 수입 부가세 ${fmt(cd.cnVat)}원</div>` : ''}`;
+        if (cd.cn) sc += `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(cd.cnYuan, cd.supplyCost, cd.salePrice, null, cd.c24, cd.cnNames))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;font-size:.66rem;font-weight:800;cursor:help;white-space:normal;line-height:1.25;padding:1px 6px;">중국 사입${cd.cnYuan > 0 ? ' ¥' + cnYuanTxt(cd.cnYuan) + '×250' : ''}</span></div>${cd.cnReal > 0 ? `<div title="${escHtml(cnRealTip(cd.cnReal, cd.cnWithCost))}" style="margin-top:2px;font-size:.66rem;color:#6b7280;cursor:help;">실질단가 ${fmt(cd.cnReal)}원</div>` : ''}`;
       }
       html += `<tr>
         <td class="m-hide">${row.rank}</td>

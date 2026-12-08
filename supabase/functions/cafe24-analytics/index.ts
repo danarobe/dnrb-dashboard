@@ -959,6 +959,10 @@ function cnMatchC24(names: string[], manualOf: (name: string) => unknown, cps: R
 //   입고의 물건값 1위안당 원가 base = 총 합계 × 1위안 원가 ÷ 물건값, 들여오는 비용 비율 ratio = 부가세 제외 비용 ÷ (총 합계 × 1위안 원가).
 //   실질 단가 = 단가(위안) × base × (1 + ratio) — 화면 cnRealWon·종합 판매 데이터(cnRealCostByProduct)·상품관리 내보내기(cn_export)가 모두 이 값.
 const CN_FX_FALLBACK = 200;
+// 마진율용 공급가(2026-12-08 사용자 결정 — "공급가는 실질 단가가 아니라 중국 상품의 단가 × 250원으로 고정, 마진율도 이 금액 기준"):
+//   종합 판매 데이터·상품 분석·에이전트의 중국 사입 상품 공급가 = 단가(위안) × 250원, 마진율 = 1 − 공급가 × 1.1 ÷ 판매가(일반 상품과 같은 식).
+//   실질 단가(cnFxModel)는 종합 판매 데이터에 '실질단가'로 참고 표시만 — 마진율·다른 계산에는 쓰지 않는다. 상품 관리 시스템 원가(단가 × 250, 2026-12-02)와 같은 값.
+const CN_WON_PER_YUAN = 250;
 function cnCostExVat(costs: Record<string, any> | null) {
   const items = ((costs?.items ?? []) as Record<string, any>[]);
   const sum = items.reduce((t, x) => t + (Number(x.amount) || 0), 0), vat = items.filter((x) => /부가세/.test(String(x.name ?? ""))).reduce((t, x) => t + (Number(x.amount) || 0), 0);
@@ -1051,7 +1055,7 @@ function cnLineWon(fx: ReturnType<typeof cnFxModel>, shipId: unknown, unitPrice:
   return { won: Math.round(r != null ? base * (1 + r) : base), ratio: r, vat: Math.round(base * vr) };
 }
 
-async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean }>> {
+async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean; yuan: number | null }>> {
   const [ships, lines, prodRows, buys, remits] = await Promise.all([
     sbRest("cn_shipments?select=id,costs,ship_date,doc&limit=500"),
     sbRest("cn_lines?select=shipment_id,sname,qty_sent,unit_price&limit=20000"),
@@ -1060,6 +1064,15 @@ async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map
     sbRest("cn_remits?select=*&limit=5000"),
   ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
   const fx = cnFxModel(ships, lines, buys, remits);   // 2026-10-22: 고정 200원 → 환전 내역 선입선출 1위안 원가 × 출고 서류 총 합계(에이전시 10% 등 포함)
+  // 단가(위안) = 그 품번이 들어온 **가장 최근 입고**(출고일, 같으면 입고 번호)의 단가, 한 입고에서 옵션마다 다르면 가장 높은 값 — cn_export(상품 관리 시스템 원가)와 같은 규칙
+  const shipDay = new Map((ships ?? []).map((s) => [Number(s.id), String(s.ship_date ?? "")]));
+  const yuanBy = new Map<string, { day: string; id: number; yuan: number }>();
+  for (const l of lines ?? []) {
+    const name = String(l.sname ?? ""), y = Number(l.unit_price), id = Number(l.shipment_id); if (!name || l.unit_price == null || !(y > 0)) continue;
+    const day = shipDay.get(id) ?? "", cur = yuanBy.get(name);
+    if (!cur || day > cur.day || (day === cur.day && id > cur.id)) yuanBy.set(name, { day, id, yuan: y });
+    else if (day === cur.day && id === cur.id && y > cur.yuan) cur.yuan = y;
+  }
   const by = new Map<string, { cost: { sum: number; qty: number; vat: number }; all: { sum: number; qty: number; vat: number } }>();
   for (const l of lines ?? []) {
     const name = String(l.sname ?? ""), q = Number(l.qty_sent) || 0;
@@ -1083,10 +1096,12 @@ async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map
       acc.set(no, a);
     }
   }
-  const out = new Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean }>();
+  const out = new Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean; yuan: number | null }>();
   for (const [no, a] of acc) {
     const use = a.cost.qty > 0 ? a.cost : a.all;
-    if (use.qty > 0) out.set(no, { won: Math.round(use.sum / use.qty), vat: Math.round(use.vat / use.qty), snames: a.snames, qty: use.qty, with_cost: a.cost.qty > 0 });
+    // 품번이 여럿 묶인 카페24 상품은 가장 높은 단가(상품 관리 시스템과 같음)
+    const ys = a.snames.map((n) => yuanBy.get(n)?.yuan ?? 0).filter((y) => y > 0), yuan = ys.length ? Math.max(...ys) : null;
+    if (use.qty > 0) out.set(no, { won: Math.round(use.sum / use.qty), vat: Math.round(use.vat / use.qty), snames: a.snames, qty: use.qty, with_cost: a.cost.qty > 0, yuan });
   }
   return out;
 }
@@ -1498,7 +1513,7 @@ Deno.serve(async (req) => {
     // performance는 역할에 따라 응답이 달라서(비관리자 order_amount=0) 키에 역할 포함.
     const qsKey = new URLSearchParams(url.search);
     qsKey.delete("nocache"); qsKey.sort();
-    const cacheKey = `an:${qsKey.toString()}` + (action === "performance" ? `:${authed.role}:cn6` : "") + (action === "cancelwatch" ? ":r2" : "");   // r1 = 취소 사유·옵션 포함, r2 = cancel_items(신청 단위) 포함(2026-11-05)   // cn6 = 취소만 수량 cancel_only_qty(2026-11-04)   // cn5 = MD에게 roas_amt(2026-10-30)   // cn3 = 환전 내역·출고 서류 총 합계 반영(2026-10-22)   // cn1 = 중국 사입 실질 단가 반영(2026-10-16) 전 캐시를 쓰지 않게
+    const cacheKey = `an:${qsKey.toString()}` + (action === "performance" ? `:${authed.role}:cn7` : "") + (action === "cancelwatch" ? ":r2" : "");   // r1 = 취소 사유·옵션 포함, r2 = cancel_items(신청 단위) 포함(2026-11-05)   // cn7 = 중국 사입 공급가 = 단가 × 250원(2026-12-08)   // cn6 = 취소만 수량 cancel_only_qty(2026-11-04)   // cn5 = MD에게 roas_amt(2026-10-30)   // cn3 = 환전 내역·출고 서류 총 합계 반영(2026-10-22)   // cn1 = 중국 사입 실질 단가 반영(2026-10-16) 전 캐시를 쓰지 않게
     const noCache = url.searchParams.get("nocache") === "1";
     // 저장 시간: 분석용 조회는 30분(2026-10-01 사용자 결정 — 첫 조회가 6~35초라 다시 기다리는 일을 줄임, 그동안 새 주문·취소는 미반영),
     //   미발송 목록은 10분 그대로(물류팀 실시간 작업 — 화면 새로고침 버튼은 nocache). api_cache 행은 1시간 뒤 자동 삭제.
@@ -4266,12 +4281,15 @@ Deno.serve(async (req) => {
         await Promise.all(Array.from({ length: Math.min(8, out.length) }, worker));
       }
       // 중국 사입 마진 원가(2026-10-22 사용자 요청 "에이전트 마진율에도 똑같이"): supply_price(카페24 공급가)는 그대로 두고(카테고리별 진열이 직접 씀)
-      //   cost_src·cn_real_cost(실질 단가)·cn_vat(실제 수입 부가세 몫)·cost_vat(= 마진율 원가)를 덧붙인다 — 에이전트 marginRate가 cost_vat를 쓴다.
+      //   cost_src·cn_yuan(단가)·cn_supply(= 단가 × 250원)·cost_vat(= 마진율 원가 = cn_supply × 1.1, 2026-12-08부터)를 덧붙인다 — 에이전트 marginRate가 cost_vat를 쓴다.
+      //   cn_real_cost(실질 단가)·cn_vat(수입 부가세 몫)는 참고 값(마진율에 안 씀).
       try {
         const cn = await cnRealCostByProduct(token, noCache);
         for (const p of out) {
-          const c = cn.get(Number(p.product_no)); if (!c) continue;
-          Object.assign(p, { cost_src: "cn", cn_real_cost: c.won, cn_vat: c.vat, cost_vat: c.won + c.vat, cn_snames: c.snames, cn_with_cost: c.with_cost });
+          const c = cn.get(Number(p.product_no)); if (!c || !(Number(c.yuan) > 0)) continue;
+          // 2026-12-08 사용자 결정: 마진율 원가(cost_vat) = 단가(위안) × 250원 × 1.1. 실질 단가(cn_real_cost)·수입 부가세 몫(cn_vat)은 참고 값으로만 남김(계산에 안 씀)
+          const sup = Math.round(Number(c.yuan) * CN_WON_PER_YUAN);
+          Object.assign(p, { cost_src: "cn", cn_yuan: c.yuan, cn_supply: sup, cost_vat: Math.round(sup * 1.1), cn_real_cost: c.won, cn_vat: c.vat, cn_snames: c.snames, cn_with_cost: c.with_cost });
         }
       } catch { /* 실질 단가를 못 읽으면 공급가 × 1.1 그대로 */ }
       return json({ products: out });
@@ -5022,7 +5040,7 @@ Deno.serve(async (req) => {
         product_no: number; product_name: string;
         paid_qty: number; order_amount: number; cancel_qty: number; cancel_only_qty: number;
         price: number; supply_price: number;
-        supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean;
+        supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_real?: number;
       };
       const map = new Map<number, Perf>();
       for (const r of sales) {
@@ -5065,7 +5083,9 @@ Deno.serve(async (req) => {
         }
       }
 
-      // ④ 중국 사입 상품은 공급가 대신 '실질 단가'(중국 사입 관리 — 위안 × 200 × (1 + 들여오는 비용 비율), 부가세 제외) — 2026-10-16 사용자 요청
+      // ④ 중국 사입 상품의 공급가 = **단가(위안) × 250원 고정**(2026-12-08 사용자 결정 — 예전엔 실질 단가). 마진율 = 1 − 공급가 × 1.1 ÷ 판매가(화면, 일반 상품과 같은 식).
+      //    실질 단가는 cn_real로 따로 내려 화면이 '실질단가'로 참고 표시만 한다(마진율·다른 계산에 안 씀). cost_vat·cn_vat는 더 이상 안 보냄.
+      //    (아래는 옛 설명) 공급가 대신 '실질 단가'(중국 사입 관리 — 위안 × 200 × (1 + 들여오는 비용 비율), 부가세 제외) — 2026-10-16 사용자 요청
       //    "일반 상품은 공급가×1.1, 중국 사입 상품은 실질 단가×1.1로 마진율". 화면들은 supply_price × 1.1로 마진을 계산하므로 그 자리에 넣고, 원래 공급가는 supply_c24로.
       //    관리자 + MD(staff — 2026-10-16 사용자 요청 "MD도 그렇게 보이게"). 물류·CS는 공급가 그대로. 못 읽으면 공급가 그대로(cn_cost_error).
       let cnCostError: string | null = null;
@@ -5074,11 +5094,11 @@ Deno.serve(async (req) => {
         try {
           const cn = await cnRealCostByProduct(token, noCache);
           for (const row of map.values()) {
-            const c = cn.get(row.product_no); if (!c) continue;
-            row.supply_c24 = row.supply_price; row.supply_price = c.won; row.cost_src = "cn"; row.cn_snames = c.snames; row.cn_with_cost = c.with_cost;
-            row.cn_vat = c.vat; row.cost_vat = c.won + c.vat;   // 마진율 원가 = 실질 단가 + 실제 수입 부가세 몫(2026-10-22 — 실질 단가 × 1.1 아님)
+            const c = cn.get(row.product_no); if (!c || !(Number(c.yuan) > 0)) continue;
+            row.supply_c24 = row.supply_price; row.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); row.cost_src = "cn"; row.cn_snames = c.snames; row.cn_with_cost = c.with_cost;
+            row.cn_yuan = Number(c.yuan); row.cn_real = c.won;   // 실질 단가 = 참고 표시만
           }
-        } catch (e) { cnCostError = "중국 사입 실질 단가를 읽지 못해 공급가로 계산했어요 — " + String(e).slice(0, 120); }
+        } catch (e) { cnCostError = "중국 사입 단가를 읽지 못해 카페24 공급가로 계산했어요 — " + String(e).slice(0, 120); }
       }
       const rows = [...map.values()].sort((a, b) => b.paid_qty - a.paid_qty);
       // 주문금액(판매합계)은 관리자만 — 직원·CS는 UI에서도 숨김/블러 처리되는 값이라 서버에서 0으로 제거
@@ -5106,7 +5126,7 @@ Deno.serve(async (req) => {
     type Row = {
       product_no: number; product_name: string;
       views: number; order_count: number; order_qty: number; order_amount: number; rate: number;
-      price?: number; supply_price?: number; supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean;
+      price?: number; supply_price?: number; supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_real?: number;
     };
     const map = new Map<number, Row>();
     const rowOf = (no: number, name: string): Row => {
@@ -5150,9 +5170,10 @@ Deno.serve(async (req) => {
       if (authed.role === "admin" || authed.role === "staff") {
         const cn = await cnRealCostByProduct(token, noCache);
         for (const r of rows) {
-          const c = cn.get(r.product_no); if (!c || r.supply_price === undefined) continue;
-          r.supply_c24 = r.supply_price; r.supply_price = c.won; r.cost_src = "cn"; r.cn_snames = c.snames; r.cn_with_cost = c.with_cost;
-          r.cn_vat = c.vat; r.cost_vat = c.won + c.vat;   // 마진율 원가 = 실질 단가 + 실제 수입 부가세 몫(2026-10-22 — 실질 단가 × 1.1 아님)
+          const c = cn.get(r.product_no); if (!c || r.supply_price === undefined || !(Number(c.yuan) > 0)) continue;
+          // 2026-12-08: 공급가 = 단가(위안) × 250원 고정(종합 판매 데이터와 같음), 실질 단가(cn_real)는 참고 값
+          r.supply_c24 = r.supply_price; r.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); r.cost_src = "cn"; r.cn_snames = c.snames; r.cn_with_cost = c.with_cost;
+          r.cn_yuan = Number(c.yuan); r.cn_real = c.won;
         }
       }
     } catch (e) { costError = "마진율 계산용 상품 정보를 읽지 못했어요 — " + String(e).slice(0, 120); }
