@@ -184,6 +184,12 @@ body.ro #fName, body.ro #fTitle, body.ro #fCaption, body.ro #fReels { background
 .ed-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .ed-title { font-size: 14px; font-weight: 700; }
 .ed-count { font-size: 12px; color: var(--t3); font-weight: 600; flex: 1; }
+.ed-fullbtn { height: 28px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 6px; background: var(--tag-bg); font: inherit; font-size: 12px; font-weight: 600; color: var(--t2); cursor: pointer; white-space: nowrap; }
+.ed-fullbtn:hover { border-color: var(--t1); color: var(--t1); }
+.ed-fullbtn[aria-pressed="true"] { background: var(--t1); border-color: var(--t1); color: #fff; }
+/* 화면 꽉 채우기: 여백·둥근 모서리 없이 창 전체 */
+.ed-backdrop.full { padding: 0; }
+.ed-backdrop.full .ed-dialog { max-width: none; height: 100vh; max-height: 100vh; border-radius: 0; }
 .ed-x { border: none; background: none; font-size: 16px; color: var(--t3); cursor: pointer; padding: 4px 6px; border-radius: 4px; }
 .ed-x:hover { background: var(--tag-bg); color: var(--t1); }
 .ed-body { display: flex; min-height: 0; flex: 1; overflow: auto; }
@@ -379,6 +385,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <div class="ed-head">
       <span class="ed-title">멘트 스타일 편집</span>
       <span class="ed-count" id="edCount"></span>
+      <button class="ed-fullbtn" id="edFullBtn" type="button" onclick="edFullToggle()" aria-pressed="false" title="편집 창을 모니터 화면 가득 채워요. 다시 누르거나 Esc 키를 누르면 돌아와요.">⛶ 화면 꽉 채우기</button>
       <button class="ed-x" onclick="closeEd()" title="닫기">✕</button>
     </div>
     <div class="ed-body">
@@ -1315,7 +1322,7 @@ async function downloadAll() {
 }
 
 // ── 편집 창 ──
-const _ed = { i: -1, drag: null, hits: null, rect: null, sel: [], mq: null, hover: null };   // sel = 여러 개 선택(Shift), mq = 끄는 중인 선택 상자
+const _ed = { i: -1, drag: null, hits: null, rect: null, sel: [], mq: null, hover: null, full: false };   // sel = 여러 개 선택(Shift), mq = 끄는 중인 선택 상자
 const edCanvas = document.getElementById('edCanvas');
 const edCtx = edCanvas.getContext('2d');
 
@@ -1421,9 +1428,52 @@ function openEd(i) {
   document.getElementById('edPrev').disabled = i === 0;
   document.getElementById('edNext').disabled = i === P.photos.length - 1;
   document.getElementById('btnStyleAll').textContent = '이 스타일을 모든 사진에 적용';
+  // 지난번에 '화면 꽉 채우기'로 봤으면 이번에도 그렇게 연다
+  let wantFull = false; try { wantFull = localStorage.getItem(ED_FULL_KEY) === '1'; } catch {}
+  if (wantFull && !_ed.full) edFullSet(true);
   edLayout(); edSync(); drawEd();
 }
+// ── 화면 꽉 채우기 ── 편집 창을 모니터 화면 전체로 (고른 보기 방식은 기억해 둔다)
+// 이 화면은 워크스페이스 안의 틀(iframe) 속에 있으므로, 바깥 틀들을 화면 전체로 펼치고 맨 바깥 창을 전체 화면으로 바꾼다.
+// 전체 화면을 브라우저가 막아도(또는 Esc로 풀어도) 틀은 창 가득 펼쳐진 채로 쓸 수 있다.
+const ED_FULL_KEY = 'gm_proj_edfull';
+function edFrames() {
+  const out = []; let w = window;
+  try { while (w !== w.top && w.frameElement) { out.push(w.frameElement); w = w.parent; } } catch {}
+  return out;
+}
+const edTopDoc = () => { try { return window.top.document; } catch { return document; } };
+function edFullSet(on, viaEsc) {
+  on = !!on;
+  if (_ed.full === on) return;
+  _ed.full = on;
+  document.getElementById('edModal').classList.toggle('full', on);
+  const b = document.getElementById('edFullBtn');
+  b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.textContent = on ? '⛶ 원래 크기로' : '⛶ 화면 꽉 채우기';
+  edFrames().forEach(f => {
+    if (on) {
+      if (f.dataset.gmFull == null) f.dataset.gmFull = f.getAttribute('style') || '';
+      f.style.cssText += ';position:fixed !important;left:0 !important;top:0 !important;width:100vw !important;height:100vh !important;max-height:none !important;min-height:0 !important;z-index:2147483000 !important;';
+    } else if (f.dataset.gmFull != null) { f.setAttribute('style', f.dataset.gmFull); delete f.dataset.gmFull; }
+  });
+  const top = edTopDoc();
+  try {
+    if (on && !top.fullscreenElement && top.documentElement.requestFullscreen) { const p = top.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => {}); }
+    else if (!on && !viaEsc && top.fullscreenElement && top.exitFullscreen) { const p = top.exitFullscreen(); if (p && p.catch) p.catch(() => {}); }
+  } catch {}
+  const relay = () => { if (_ed.i >= 0) { edLayout(); drawEd(); } };
+  relay(); setTimeout(relay, 120); setTimeout(relay, 450);
+}
+function edFullToggle() {
+  const on = !_ed.full;
+  try { localStorage.setItem(ED_FULL_KEY, on ? '1' : '0'); } catch {}
+  edFullSet(on);
+}
+// Esc 등으로 브라우저 전체 화면이 풀리면 원래 크기로 돌아온다
+try { edTopDoc().addEventListener('fullscreenchange', () => { if (_ed.full && !edTopDoc().fullscreenElement) edFullSet(false, true); }); } catch {}
+window.addEventListener('pagehide', () => { if (_ed.full) edFullSet(false); });
 function closeEd() {
+  if (_ed.full) edFullSet(false);
   _ed.i = -1; _ed.drag = null; _ed.sel = []; _ed.mq = null;
   document.getElementById('edModal').classList.remove('show');
   drawGrid();
@@ -1681,7 +1731,10 @@ document.addEventListener('keydown', ev => {
 edCanvas.addEventListener('pointerup', edDragEnd);
 edCanvas.addEventListener('pointercancel', edDragEnd);
 document.getElementById('edModal').addEventListener('pointerdown', ev => { if (ev.target.id === 'edModal') closeEd(); });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && _ed.i >= 0) closeEd(); });
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape' || _ed.i < 0) return;
+  if (_ed.full) edFullSet(false); else closeEd();   // 꽉 채운 상태에서는 Esc가 먼저 원래 크기로 돌린다
+});
 window.addEventListener('resize', () => { if (_ed.i >= 0) { edLayout(); drawEd(); } });
 
 // ── 프로젝트 권한 ──

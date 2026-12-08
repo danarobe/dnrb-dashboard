@@ -424,6 +424,7 @@ input[type=range] { accent-color: var(--accent); flex: 1; min-width: 70px; }
               <div class="tips-sec">옮기기</div>
               <div class="tips-row"><span class="tips-k"><kbd>끌기</kbd></span><span>글자·라벨·작은 사진·상품 옮기기</span></div>
               <div class="tips-row"><span class="tips-k"><kbd>빈 곳 끌기</kbd></span><span>배경 사진 위치 옮기기</span></div>
+              <div class="tips-row"><span class="tips-k"><kbd>모서리 ▫ 끌기</kbd></span><span>고른 것의 크기 바꾸기</span></div>
               <div class="tips-row"><span class="tips-k"><kbd>마우스 휠</kbd></span><span>배경 사진 확대·축소</span></div>
               <div class="tips-row"><span class="tips-k"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></span><span>고른 것을 1px씩 옮기기</span></div>
               <div class="tips-row"><span class="tips-k"><kbd>Shift</kbd><i>+</i><kbd>방향키</kbd></span><span>10px씩 옮기기</span></div>
@@ -1706,6 +1707,14 @@ function drawEditor() {
   const mq = _drag && _drag.marquee ? marqueeKeys(c) : null;
   const picked = mq || [...(popKey ? [popKey] : []), ...multiKeys(c)];
   drawCard(edCtx, c, curS(), cw / W, { outline: hov, selected: picked, outlineIm: hovIm, selectedIm: popIm });
+  if (!mq && !(_drag && !_drag.resize)) {
+    // 고른 것의 모서리 손잡이 (끌면 크기 조절) — 옮기는 중에는 숨긴다
+    const k = cw / W, q = Math.max(7, 9 * dpr);
+    edCtx.save();
+    edCtx.lineWidth = Math.max(1, dpr * 1.2); edCtx.fillStyle = '#fff'; edCtx.strokeStyle = 'rgba(232,80,10,1)';
+    resizeHandles(c).forEach(p => { edCtx.fillRect(p.x * k - q / 2, p.y * k - q / 2, q, q); edCtx.strokeRect(p.x * k - q / 2, p.y * k - q / 2, q, q); });
+    edCtx.restore();
+  }
   if (mq) {
     // 선택 상자 (Shift를 누른 채 빈 곳을 끄는 동안)
     const k = cw / W, a = _drag.start, b = _drag.cur;
@@ -2625,6 +2634,71 @@ $('multiClear').onclick = () => { clearMulti(); redraw(); };
   document.addEventListener('pointerdown', ev => { if (pinned && !box.contains(ev.target)) { pinned = false; sync(); } });
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && (pinned || hover)) { pinned = hover = false; sync(); } });
 })();
+// ── 모서리 손잡이로 크기 조절 (2026-12-08) ── 고른 것(꾸미기 창을 연 것·여러 개 선택)의 네 모서리 네모를 끌면 커지고 작아진다.
+// 맞은편 모서리는 제자리에 둔다. 글자 = 글자 크기, 꾸밈 기호 = 크기, 도형 = 가로·세로, 작은 사진 = 폭, 상품 = 크기. (라벨·색상 칩은 손잡이 없음)
+// 값의 범위는 꾸미기 창의 '크기' 칸과 같다.
+function sizeKind(c, key) {
+  if (TEXT_KEYS.includes(key)) return 'text';
+  if (isXt(key)) return c.xt[+key.slice(2)] ? 'xt' : null;
+  if (key.startsWith('sticker')) return c.stickers[+key.slice(7)] ? 'sticker' : null;
+  if (key.startsWith('shape')) return c.shapes[+key.slice(5)] ? 'shape' : null;
+  if (key.startsWith('inset')) return c.insets[+key.slice(5)] ? 'inset' : null;
+  if (key.startsWith('goods')) return (c.goods || [])[+key.slice(5)] ? 'goods' : null;
+  return null;
+}
+function sizeGet(c, key) {
+  const kd = sizeKind(c, key), n = +((key.match(/\d+$/) || [])[0] ?? -1);
+  if (kd === 'text') return { size: curS()[key].size };
+  if (kd === 'xt') return { size: xtStyle(c.xt[n], curS()).size };
+  if (kd === 'sticker') return { size: c.stickers[n].size };
+  if (kd === 'shape') return { w: c.shapes[n].w, h: c.shapes[n].h };
+  if (kd === 'inset') return { w: c.insets[n].w || INSET_W };
+  if (kd === 'goods') return { s: c.goods[n].s || 1 };
+  return null;
+}
+function sizeSet(c, key, from, f) {
+  const kd = sizeKind(c, key), n = +((key.match(/\d+$/) || [])[0] ?? -1);
+  const half = v => Math.round(v * 2) / 2;
+  if (kd === 'text') setP(key + '.size', clamp(half(from.size * f), 6, 240));
+  else if (kd === 'xt') xtAcc(c, n).set(c.xt[n].k + '.size', clamp(half(from.size * f), 6, 240));
+  else if (kd === 'sticker') c.stickers[n].size = clamp(Math.round(from.size * f), 16, 700);
+  else if (kd === 'shape') { const s = c.shapes[n]; s.w = clamp(Math.round(from.w * f), s.type === 'line' ? 10 : 4, 1600); if (s.type !== 'line') s.h = clamp(Math.round(from.h * f), 4, 2000); }
+  else if (kd === 'inset') c.insets[n].w = clamp(Math.round(from.w * f * 100) / 100, 0.12, 0.6);
+  else if (kd === 'goods') c.goods[n].s = clamp(Math.round(from.s * f * 100) / 100, 0.3, 2.5);
+}
+const boxOf = e => ({ x: e.x - 8, y: e.y - 8, w: e.w + 16, h: e.h + 16 });
+const cornersOf = b => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }];
+// 손잡이를 보여 줄 것: 꾸미기 창을 연 것(상품 안의 사진 한 장만 고른 경우는 빼고) 또는 여러 개 선택한 것들
+function resizeKeys(c) {
+  if (!c) return [];
+  const m = multiKeys(c);
+  const keys = popKey && !popIm ? [popKey] : m.length ? m : [];
+  return keys.filter(k => sizeKind(c, k));
+}
+function resizeHandles(c) {
+  const keys = resizeKeys(c); if (!keys.length) return [];
+  const out = [];
+  elementsOf(c, curS()).forEach(e => { if (keys.includes(e.key)) cornersOf(boxOf(e)).forEach((p, i) => out.push({ x: p.x, y: p.y, key: e.key, i })); });
+  return out;
+}
+function handleAt(c, pt) {
+  const r = edCanvas.getBoundingClientRect(), q = 9 * W / (r.width || W);   // 화면의 9px만큼
+  return resizeHandles(c).find(p => Math.abs(pt.x - p.x) <= q && Math.abs(pt.y - p.y) <= q) || null;
+}
+// 끄는 중: 처음 크기 × 비율로 바꾼 뒤, 맞은편 모서리가 제자리에 오게 위치를 맞춘다
+function resizeApply(c, pt) {
+  const g = _drag, f = clamp(Math.hypot(pt.x - g.fix.x, pt.y - g.fix.y) / g.d0, 0.05, 20);
+  g.keys.forEach(k => sizeSet(c, k, g.from[k].size, f));
+  const els = elementsOf(c, curS());
+  g.keys.forEach(k => {
+    const e = els.find(x => x.key === k); if (!e) return;
+    const now = cornersOf(boxOf(e))[(g.corner + 2) % 4], was = g.from[k].fix;
+    const dx = was.x - now.x, dy = was.y - now.y;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+    const p = posOf(c, k);
+    setPos(c, k, { x: p.x + dx / W, y: p.y + dy / H, side: p.side });
+  });
+}
 // 끄는 중인 선택 상자에 걸친 것들 (+ 이미 골라 둔 것)
 function marqueeKeys(c) {
   const g = _drag; if (!c || !g || !g.marquee) return [];
@@ -3573,6 +3647,18 @@ edCanvas.addEventListener('pointerdown', ev => {
   edCanvas.classList.add('grabbing');
   // 글자 칸을 처음 옮기면 다른 글자 칸들은 지금 자리에 고정한다 (따라 움직이지 않게)
   const pin = keys => { if (keys.some(k => TEXT_KEYS.includes(k))) { const A = autoText(c, curS()); TEXT_KEYS.forEach(k => { if (A.pos[k] && !c.pos[k]) c.pos[k] = { ...A.pos[k] }; }); } };
+  // 고른 것의 모서리 손잡이를 잡았으면 크기 조절 (여러 개를 골랐으면 같은 비율로 함께)
+  const hd = ev.shiftKey ? null : handleAt(c, pt);
+  if (hd) {
+    const keys = resizeKeys(c);
+    pin(keys);
+    const els = elementsOf(c, curS()), from = {};
+    keys.forEach(k => { const el = els.find(x => x.key === k); if (el) from[k] = { size: sizeGet(c, k), fix: cornersOf(boxOf(el))[(hd.i + 2) % 4] }; });
+    const live = keys.filter(k => from[k]), fix = from[hd.key].fix;
+    _drag = { resize: true, key: hd.key, keys: live, corner: hd.i, from, fix, d0: Math.max(6, Math.hypot(pt.x - fix.x, pt.y - fix.y)), start: pt, client: [ev.clientX, ev.clientY] };
+    redraw();
+    return;
+  }
   if (ev.shiftKey) {
     // Shift: 여러 개 선택. 빈 곳이면 선택 상자를 끌고, 무언가를 눌렀으면 그것을 선택에 넣거나 뺀다.
     let m = multiOf(c);
@@ -3603,11 +3689,14 @@ edCanvas.addEventListener('pointermove', ev => {
   const c = card(); if (!c) return;
   const pt = toCard(ev);
   if (!_drag) {
-    const e = hit(pt), k = e ? e.key : null, im = photoAt(e, pt);
-    if (k !== _hover || im !== _hoverIm) { _hover = k; _hoverIm = im; edCanvas.style.cursor = k ? 'pointer' : 'grab'; redraw(); }
+    const hd = handleAt(c, pt);
+    const e = hd ? null : hit(pt), k = e ? e.key : null, im = photoAt(e, pt);
+    const cur = hd ? (hd.i % 2 ? 'nesw-resize' : 'nwse-resize') : k ? 'pointer' : 'grab';
+    if (k !== _hover || im !== _hoverIm || edCanvas.style.cursor !== cur) { _hover = k; _hoverIm = im; edCanvas.style.cursor = cur; redraw(); }
     return;
   }
   if (_drag.marquee) { _drag.cur = pt; redraw(); return; }
+  if (_drag.resize) { resizeApply(c, pt); if (popKey) placePop(); redraw(); return; }
   const dx = pt.x - _drag.start.x, dy = pt.y - _drag.start.y;
   if (_drag.im) {
     // 상품 안의 사진 한 장만 옮긴다
@@ -3633,6 +3722,13 @@ function endDrag(ev) {
     // 선택 상자를 놓음: 상자에 걸친 것을 고른다 (끌지 않고 누르기만 했으면 그대로 둔다)
     if (c && !clicked) { const m = marqueeKeys(c); if (m.length) closePop(); setMulti(m); }
     _drag = null; edCanvas.classList.remove('grabbing');
+    redraw();
+    return;
+  }
+  if (_drag && _drag.resize) {
+    // 크기 조절을 놓음: 꾸미기 창의 숫자와 목록의 작은 그림을 새 크기로
+    _drag = null; edCanvas.classList.remove('grabbing');
+    if (c) { if (popKey) renderPop(); renderInsetRows(); changed(); }
     redraw();
     return;
   }
