@@ -92,12 +92,34 @@ const RSCAN_DEFAULTS = {
 async function rscanSettings() {
   try { const rows = await sbRest("rscan_settings?id=eq.1&select=settings"); return { ...RSCAN_DEFAULTS, ...((rows?.[0]?.settings) ?? {}) }; } catch { return RSCAN_DEFAULTS; }
 }
+// ── 수거 완료를 먼저 처리한 네이버페이 교환 = 불량 교환 (2026-12-08 사용자 요청 "이런 경우만 체크되도록") ──
+//   배경: 불량 교환은 새 송장을 뽑으려고 네이버페이센터에서 **수거 완료를 손으로 먼저** 누르고 새 상품을 보낸다(반품 상자는 며칠 뒤 도착).
+//   그러면 네이버 '수거 상태'는 수거중으로 남아 아침 엑셀(수거가 끝난 목록)에 안 들어오고, 카페24는 네이버의 선택 사유(파손 및 불량)를 안 넘겨줘서 빨간 표시가 안 붙었다.
+//   흔적: 카페24 품목의 return_collected_date(수거 완료 처리 시각). 실측(최근 90일 네이버페이 교환 114건) — 실제 수거는 교환 요청 뒤 39시간 이상, 손으로 누른 건 0.1~1.5시간.
+//   판정 ⓐ 스캔할 때 우체국 배달완료 시각을 알면: 수거 완료 처리 < 우체국 배달완료 → 확실 ⓑ 그 밖(목록 등): 수거 완료 처리가 교환 요청 뒤 24시간 안.
+//   네이버페이 교환에만 적용(자사몰은 사유 코드가 있음).
+const RSCAN_EARLY_HOURS = 24;
+function rscanEarlyCollect(e: Record<string, any>): string | null {
+  if (!e.naver || e.kind !== "exchange" || !e.collected_at) return null;
+  const col = Date.parse(String(e.collected_at)); if (!isFinite(col)) return null;
+  const md = (ms: number) => { const d = new Date(ms + 9 * 3600000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+  const dl = e.epost_delivered ? Date.parse(String(e.epost_delivered)) : NaN;
+  if (isFinite(dl)) return col < dl ? `수거 완료 처리 ${md(col)} → 반품 상자 도착 ${md(dl)}` : null;   // 우체국 시각을 알면 그것만 믿는다
+  const req = e.req_at ? Date.parse(String(e.req_at)) : NaN;
+  if (isFinite(req) && col >= req && col - req < RSCAN_EARLY_HOURS * 3600000) {
+    const h = (col - req) / 3600000;
+    return `교환 요청 ${h < 1 ? Math.max(1, Math.round(h * 60)) + "분" : (Math.round(h * 10) / 10) + "시간"} 뒤 수거 완료 처리`;
+  }
+  return null;
+}
 function rscanJudge(entry: Record<string, any>, st: typeof RSCAN_DEFAULTS) {
   const reason = String(entry.reason ?? "");
   const has = (words: string[]) => words.find((w) => w && reason.includes(w));
   if (entry.naver) {
     const w = has(st.naver_words);
     if (w) return { level: "alert", type: /오배송/.test(w) ? "오배송" : "불량", by: "네이버 사유", hit: w };
+    const early = rscanEarlyCollect(entry);
+    if (early) return { level: "alert", type: "불량", by: "수거 완료를 먼저 처리한 교환(불량 교환) —", hit: early };
     return null;
   }
   const t = String(entry.reason_type ?? "");
@@ -197,23 +219,28 @@ async function rscanIssuePending(targets: Record<string, any>[], all: Record<str
 // 우체국 배송조회에서 반품 소포의 '반품원등기번호'(= 원래 보낸 송장) 읽기(2026-11-10 사용자 요청 — "원송장과 매칭된 반품 송장으로도 찾게, 바코드로 찍는 건 반품 송장").
 //   네이버페이 반품은 카페24에 반품 송장이 없고 네이버페이센터 엑셀에 없으면 못 찾음 → 우체국 조회 화면의 '반품원등기번호: 6080…'.
 //   우체국에 보내는 건 송장번호뿐. 찾은 원송장은 잠깐 저장(api_cache — 1시간 뒤 자동 삭제), 못 찾으면 저장 안 함(다음 스캔에 다시 물음).
-async function rscanEpostOrig(inv: string): Promise<string | null> {
-  if (!/^\d{13}$/.test(inv)) return null;
-  const ck = `rscan:epost:${inv}`;
-  const hit = (await cacheGet(ck, 50 * 60 * 1000).catch(() => null)) as { orig: string | null } | null;   // api_cache는 1시간 뒤 자동 삭제
-  if (hit && hit.orig) return hit.orig;
-  let orig: string | null = null;
+//   + 배달완료 시각(2026-12-08): 같은 화면의 'YYYY.MM.DD HH:MM 우체국 배달완료' 줄 → delivered(한국 시각 ISO). 수거 완료를 먼저 처리한 교환 판정에 씀.
+async function rscanEpostInfo(inv: string): Promise<{ orig: string | null; delivered: string | null }> {
+  const none = { orig: null, delivered: null };
+  if (!/^\d{13}$/.test(inv)) return none;
+  const ck = `rscan:epost2:${inv}`;
+  const hit = (await cacheGet(ck, 50 * 60 * 1000).catch(() => null)) as { orig: string | null; delivered: string | null } | null;   // api_cache는 1시간 뒤 자동 삭제
+  if (hit && hit.orig && hit.delivered) return hit;
+  let orig: string | null = null, delivered: string | null = null;
   try {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
     const r = await fetch(`https://service.epost.go.kr/trace.RetrieveDomRigiTraceList.comm?sid1=${inv}&displayHeader=N`, { signal: ctl.signal, headers: { "User-Agent": "Mozilla/5.0" } });
     clearTimeout(t);
-    if (!r.ok) return null;
+    if (!r.ok) return none;
     const txt = (await r.text()).replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
     const m = txt.match(/반품원등기번호\s*:?\s*(\d{13})/);
     orig = m ? m[1] : null;
-  } catch (_) { return null; }   // 우체국 응답 없음 — 저장하지 않음
-  if (orig) await cacheSet(ck, { orig }).catch(() => {});
-  return orig;
+    const ds = [...txt.matchAll(/(20\d\d)\.(\d\d)\.(\d\d)\s+(\d\d):(\d\d)\s+\S+\s+배달완료/g)];
+    const d = ds.length ? ds[ds.length - 1] : null;
+    delivered = d ? `${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}:00+09:00` : null;
+  } catch (_) { return none; }   // 우체국 응답 없음 — 저장하지 않음
+  if (orig) await cacheSet(ck, { orig, delivered }).catch(() => {});
+  return { orig, delivered };
 }
 function rscanStartDate(days: number) { const d = rscanYesterday(); d.setUTCDate(d.getUTCDate() - (days - 1)); return d.toISOString().slice(0, 10); }
 // 워크스페이스에서 수거 완료 처리한 접수 → { by, at, recover } (2026-09-28 사용자 요청: 누가 눌렀는지·재고 복구 여부를 나중에도 확인)
@@ -310,6 +337,8 @@ function rscanEntriesOf(o: Record<string, any>, kind: "return" | "exchange", nrS
       order_id: o.order_id, order_date: String(o.order_date ?? "").slice(0, 10), place: o.order_place_name ?? "", naver,
       claim_code: c.claim_code ?? null, reason_type: c.claim_reason_type ?? null, reason: String(c.claim_reason ?? "").trim(),
       ret_fee: kind === "return" ? rscanRetFee(c) : null,   // 반품 배송비 차감액(양수, 원) — 변심인데 0이면 수거 완료를 막음(2026-10-23)
+      // 교환 요청·수거 완료 처리 시각(2026-12-08 — 수거 완료를 먼저 처리한 네이버페이 교환 판정용 rscanEarlyCollect)
+      ...(kind === "exchange" && naver ? { req_at: its[0]?.exchange_request_date ?? null, collected_at: its[0]?.return_collected_date ?? null } : {}),
       claim_date: String(its[0]?.return_request_date ?? its[0]?.exchange_request_date ?? c.claim_due_date ?? "").slice(0, 10),
       status: its[0]?.status_text ?? its[0]?.order_status ?? "", status_extra: its[0]?.order_status_additional_info ?? "",
       buyer: o.billing_name ?? "", receiver: recv.name ?? "",
@@ -3644,8 +3673,8 @@ Deno.serve(async (req) => {
       if (!hits.length) {
         hits = await findByTracking(q, { via_tracking: true });
         if (!hits.length) {
-          const orig = await rscanEpostOrig(q);
-          if (orig && orig !== q) hits = await findByTracking(orig, { via_epost: orig, invoice: q, company: "우체국택배" });
+          const ep = await rscanEpostInfo(q), orig = ep.orig;
+          if (orig && orig !== q) hits = await findByTracking(orig, { via_epost: orig, invoice: q, company: "우체국택배", epost_delivered: ep.delivered });
         }
         if (hits.length) naverRow = null;
       }
