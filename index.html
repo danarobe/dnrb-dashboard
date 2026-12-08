@@ -497,6 +497,21 @@
     }
     .filter-tab.active { background:#4f46e5; border-color:#4f46e5; color:#fff; }
     .filter-tab:hover:not(.active) { border-color:#a5b4fc; color:#4f46e5; }
+    /* 종합 판매 데이터 — 대분류 보기(2026-12-08) */
+    .perf-catbar { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:10px; }
+    .perf-catlab { font-size:.82rem; font-weight:700; color:#374151; margin-right:2px; }
+    .perf-catbar .filter-tab .n { font-weight:600; opacity:.75; margin-left:2px; font-variant-numeric:tabular-nums; }
+    .perf-catnote { font-size:.8rem; color:#3730a3; background:#eef2ff; border-radius:8px; padding:7px 11px; margin-bottom:12px; }
+    .perf-catnote button { border:0; background:none; color:#4f46e5; font-weight:700; font-size:.8rem; cursor:pointer; text-decoration:underline; padding:0 2px; }
+    .perf-catcmp { margin-bottom:14px; }
+    .perf-catcmp > summary { cursor:pointer; font-size:.8rem; font-weight:700; color:#4f46e5; padding:2px 0; width:fit-content; }
+    .perf-catcmp .table-wrap { margin-top:8px; }
+    .perf-cat-tbl tbody td:first-child, .perf-cat-tbl thead th:first-child { text-align:left; }
+    .perf-cat-tbl tbody tr.on { background:#eef2ff; }
+    .perf-cat-tbl tbody tr.tot td { font-weight:700; border-bottom:2px solid #e5e7eb; }
+    .perf-cat-tbl .catbtn { border:0; background:none; padding:0; font:inherit; font-weight:700; color:#4338ca; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+    .perf-catfoot { font-size:.75rem; color:#6b7280; margin-top:6px; line-height:1.5; }
+    @media (max-width: 600px) { .perf-cat-tbl thead th, .perf-cat-tbl tbody td { padding-left:5px; padding-right:5px; } }
 
     /* 매핑 통계 */
     .info-bar {
@@ -24148,46 +24163,19 @@ function findCostData(productName) {
 function renderPerfResult() {
   if (store.salesData.length === 0) return;
 
-  let totalPaid=0, totalCancel=0, totalSalesQty=0, totalSalesAmt=0;
-  let wMargin=0, wCostRate=0, mapped=0;
-  let totalCancelAmt=0;  // 취소·반품 금액 (판매합계 기준 역산)
-
-  store.salesData.forEach(r => {
-    totalPaid     += r.paidQty;
-    totalCancel   += r.cancelQty;
-    totalSalesQty += r.salesQty;
-    totalSalesAmt += r.salesTotal;
-
-    // 취소·반품 금액 역산: 판매가 기준으로 취소수량만큼 환산
-    if (r.salePrice > 0 && r.cancelQty > 0) {
-      totalCancelAmt += r.salePrice * r.cancelQty;
-    }
-
-    const cd = findCostData(r.productName);
-    if (cd && cd.salePrice > 0 && r.salesQty > 0) {
-      const vatCost = mgCost(cd.supplyCost);
-      wMargin   += ((cd.salePrice - vatCost) / cd.salePrice) * 100 * r.salesQty;
-      wCostRate += (vatCost / cd.salePrice) * 100 * r.salesQty;
-      mapped++;
-    }
-  });
-
-  // 총매출 = 판매합계(순판매) + 취소·반품 금액
-  const grossSalesAmt = totalSalesAmt + totalCancelAmt;
-  // 순매출 = 판매합계(순판매)
-  const netSalesAmt   = totalSalesAmt;
-
-  const overallRR   = totalPaid > 0 ? totalCancel / totalPaid * 100 : 0;   // 기록 저장(perfSnapshot)용 — 예전과 같은 취소·반품률
-  const totalCancelOnly = store.salesData.reduce((t, r) => t + (r.cancelOnlyQty || 0), 0);
-  const overallCancel = totalPaid > 0 ? totalCancelOnly / totalPaid * 100 : 0;
-  const avgMargin   = totalSalesQty > 0 && mapped > 0 ? wMargin   / totalSalesQty : NaN;
-  const avgCostRate = totalSalesQty > 0 && mapped > 0 ? wCostRate / totalSalesQty : NaN;
+  // 대분류 보기(2026-12-08 사용자 요청): 요약 카드·필터·표는 고른 대분류 기준. 결과 저장(perfSnapshot)은 늘 전체 기준(all).
+  const catSel = perfCatSel();
+  const all = perfTotals(store.salesData);
+  const baseRows = catSel === 'all' ? store.salesData : store.salesData.filter(r => perfCatHas(r.productNo, catSel));
+  const T = catSel === 'all' ? all : perfTotals(baseRows);
+  const catLbl = escHtml(perfCatName(catSel));
+  const { totalPaid, totalCancelAmt, grossSalesAmt, netSalesAmt, totalCancelOnly, overallCancel, avgMargin, mapped } = T;
 
   const ds = $('perfDateStart').value;
   const de = $('perfDateEnd').value;
   const period = ds&&de ? `${ds.replace(/-/g,'.')} ~ ${de.replace(/-/g,'.')}` : '기간 미선택';
 
-  let filtered = perfFilterData(store.salesData, store.perfFilter);
+  let filtered = perfFilterData(baseRows, store.perfFilter);
   // 상품명 검색
   const perfQ = ($('perfSearch').value || '').trim().toLowerCase();
   if (perfQ) filtered = filtered.filter(r => r.productName.toLowerCase().includes(perfQ));
@@ -24198,6 +24186,7 @@ function renderPerfResult() {
       <span style="font-size:.82rem;font-weight:700;color:#4f46e5;background:#ede9fe;padding:3px 12px;border-radius:50px;">${period}</span>
       <span style="font-size:.82rem;color:#6b7280;">총 ${store.salesData.length}개 상품</span>
     </div>
+    ${perfCatBarHtml(catSel)}
 
     ${isStaff() ? '' : `
     <!-- 매출 요약 바 (CS팀은 블러) -->
@@ -24222,18 +24211,18 @@ function renderPerfResult() {
     <!-- 성과 요약 카드 (전사 합계 — CS팀은 블러) -->
     <div class="cs-blur" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px;">
       <div style="border-radius:13px;padding:16px;color:#fff;background:#4f46e5;">
-        <div style="font-size:.75rem;font-weight:600;opacity:.85;margin-bottom:4px;">전체 순반품률 <span style="font-size:.7rem;opacity:.8;font-weight:400;">(${NET_GRADE_WIN}일 · ${netWinRangeTxt(NET_GRADE_WIN)})</span></div>
-        <div style="font-size:1.9rem;font-weight:800;">${netTotRate(NET_GRADE_WIN) != null ? netTotRate(NET_GRADE_WIN).toFixed(1) + '%' : '—'}</div>
-        <div style="font-size:.75rem;opacity:.8;margin-top:3px;">${store.netWinTotals ? NET_WINS.map(w => `${w}일 ${netTotRate(w) != null ? netTotRate(w).toFixed(1) + '%' : '—'}`).join(' · ') + ' · 배송완료일 기준' : '카페24 불러오기 필요'}</div>
+        <div style="font-size:.75rem;font-weight:600;opacity:.85;margin-bottom:4px;">${catLbl} 순반품률 <span style="font-size:.7rem;opacity:.8;font-weight:400;">(${NET_GRADE_WIN}일 · ${netWinRangeTxt(NET_GRADE_WIN)})</span></div>
+        <div style="font-size:1.9rem;font-weight:800;">${perfNetRate(NET_GRADE_WIN, catSel) != null ? perfNetRate(NET_GRADE_WIN, catSel).toFixed(1) + '%' : '—'}</div>
+        <div style="font-size:.75rem;opacity:.8;margin-top:3px;">${store.netWinTotals ? NET_WINS.map(w => `${w}일 ${perfNetRate(w, catSel) != null ? perfNetRate(w, catSel).toFixed(1) + '%' : '—'}`).join(' · ') + ' · 배송완료일 기준' : '카페24 불러오기 필요'}</div>
       </div>
       ${!isNaN(avgMargin) ? `
       <div style="border-radius:13px;padding:16px;color:#fff;background:#0e7490;">
-        <div style="font-size:.75rem;font-weight:600;opacity:.85;margin-bottom:4px;">전체 평균 마진율</div>
+        <div style="font-size:.75rem;font-weight:600;opacity:.85;margin-bottom:4px;">${catLbl} 평균 마진율</div>
         <div style="font-size:1.9rem;font-weight:800;">${fmtP(avgMargin)}</div>
-        <div style="font-size:.75rem;opacity:.7;margin-top:3px;">원가 매핑 ${mapped}/${store.salesData.length}개 · 부가세 포함 기준</div>
+        <div style="font-size:.75rem;opacity:.7;margin-top:3px;">원가 매핑 ${mapped}/${baseRows.length}개 · 부가세 포함 기준</div>
       </div>` : ''}
       <div style="border-radius:13px;padding:16px;color:#fff;background:#b45309;">
-        <div style="font-size:.75rem;font-weight:600;opacity:.85;margin-bottom:4px;">전체 취소율 <span style="font-size:.7rem;opacity:.8;font-weight:400;">(현재까지 누적 주문 기준)</span></div>
+        <div style="font-size:.75rem;font-weight:600;opacity:.85;margin-bottom:4px;">${catLbl} 취소율 <span style="font-size:.7rem;opacity:.8;font-weight:400;">(현재까지 누적 주문 기준)</span></div>
         <div style="font-size:1.9rem;font-weight:800;">${fmtP(overallCancel)}</div>
         <div style="font-size:.75rem;opacity:.8;margin-top:3px;">취소 ${fmt(totalCancelOnly)}개 ÷ 결제 ${fmt(totalPaid)}개 · 반품은 순반품률</div>
       </div>
@@ -24241,7 +24230,7 @@ function renderPerfResult() {
 
     <!-- 필터 -->
     <div class="filter-tabs">
-      <button class="filter-tab ${store.perfFilter==='all'?'active':''}"    onclick="setPerfFilter('all')">전체 (${store.salesData.length})</button>
+      <button class="filter-tab ${store.perfFilter==='all'?'active':''}"    onclick="setPerfFilter('all')">${catSel === 'all' ? '전체' : catLbl + ' 전체'} (${baseRows.length})</button>
       <button class="filter-tab ${store.perfFilter==='good'?'active':''}"   onclick="setPerfFilter('good')">우수</button>
       <button class="filter-tab ${store.perfFilter==='warn'?'active':''}"   onclick="setPerfFilter('warn')">주의</button>
       <button class="filter-tab ${store.perfFilter==='danger'?'active':''}" onclick="setPerfFilter('danger')">위험</button>
@@ -24331,11 +24320,11 @@ function renderPerfResult() {
 
   // 분석 완료 시 저장 패널 표시 + 스냅샷 보관
   $('perf-save-panel').style.display = 'block';
-  store.perfSnapshot = {
-    overallRR, avgMargin, avgCostRate,
-    totalPaid, totalCancel,
+  store.perfSnapshot = {   // 늘 전체 기준(대분류를 골라 보고 있어도)
+    overallRR: all.overallRR, avgMargin: all.avgMargin, avgCostRate: all.avgCostRate,
+    totalPaid: all.totalPaid, totalCancel: all.totalCancel,
     productCount: store.salesData.length,
-    mappedCount: mapped,
+    mappedCount: all.mapped,
     period: ds && de ? { start: ds, end: de } : null
   };
   // 저장 이름 자동 제안 (기간 있으면)
@@ -24502,6 +24491,104 @@ function perfFilterData(data, f) {
   }
 }
 function setPerfFilter(f) { store.perfFilter = f; renderPerfResult(); }
+
+/* ── 대분류 보기 (2026-12-08 사용자 요청 "카테고리 대분류별로 볼 수 있게") ──
+   대분류 = 추천·진열 칸과 같은 자료(서버 display_rank — OUTER·ONE-PIECE·TOP·BOTTOM·ACC에 **지금 진열된** 상품, 10분 저장). 서버 변경 없음.
+   store.perfCat = 'all' | 대분류 번호 | 'none'(다섯 대분류 어디에도 진열돼 있지 않음). 두 대분류에 함께 든 상품(세트)은 양쪽에 모두 들어간다.
+   고르면 요약 카드(매출·순반품률·마진율·취소율)·우수/주의/위험 칩·표가 모두 그 대분류 기준. 순위 칸은 전체 순위 그대로. 결과 저장은 늘 전체 기준. */
+function perfTotals(rows) {
+  let totalPaid = 0, totalCancel = 0, totalSalesQty = 0, totalSalesAmt = 0, wMargin = 0, wCostRate = 0, mapped = 0, totalCancelAmt = 0, totalCancelOnly = 0;
+  rows.forEach(r => {
+    totalPaid     += r.paidQty;
+    totalCancel   += r.cancelQty;
+    totalSalesQty += r.salesQty;
+    totalSalesAmt += r.salesTotal;
+    totalCancelOnly += r.cancelOnlyQty || 0;
+    // 취소·반품 금액 역산: 판매가 기준으로 취소수량만큼 환산
+    if (r.salePrice > 0 && r.cancelQty > 0) totalCancelAmt += r.salePrice * r.cancelQty;
+    const cd = findCostData(r.productName);
+    if (cd && cd.salePrice > 0 && r.salesQty > 0) {
+      const vatCost = mgCost(cd.supplyCost);
+      wMargin   += ((cd.salePrice - vatCost) / cd.salePrice) * 100 * r.salesQty;
+      wCostRate += (vatCost / cd.salePrice) * 100 * r.salesQty;
+      mapped++;
+    }
+  });
+  return {
+    count: rows.length, totalPaid, totalCancel, totalSalesQty, totalSalesAmt, totalCancelAmt, totalCancelOnly, mapped,
+    grossSalesAmt: totalSalesAmt + totalCancelAmt,   // 총매출 = 판매합계(순판매) + 취소·반품 금액
+    netSalesAmt: totalSalesAmt,                      // 순매출 = 판매합계(순판매)
+    overallRR: totalPaid > 0 ? totalCancel / totalPaid * 100 : 0,   // 기록 저장(perfSnapshot)용 — 예전과 같은 취소·반품률
+    overallCancel: totalPaid > 0 ? totalCancelOnly / totalPaid * 100 : 0,
+    avgMargin: totalSalesQty > 0 && mapped > 0 ? wMargin / totalSalesQty : NaN,
+    avgCostRate: totalSalesQty > 0 && mapped > 0 ? wCostRate / totalSalesQty : NaN,
+  };
+}
+function perfCatData() { const d = store.disp && store.disp.data; return d && Array.isArray(d.cats) && d.cats.length ? d : null; }
+function perfCatSel() {
+  const d = perfCatData(), c = store.perfCat;
+  if (!d || c == null || c === 'all') return 'all';
+  if (c === 'none') return 'none';
+  return d.cats.some(x => x.no === c) ? c : 'all';
+}
+function perfCatHas(no, cat) {
+  const d = perfCatData(); if (!d) return false;
+  const list = (no == null ? null : (d.products || {})[String(no)]) || [];
+  return cat === 'none' ? !list.length : list.some(e => e.c === cat);
+}
+function perfCatName(cat) {
+  if (cat === 'all') return '전체';
+  if (cat === 'none') return '대분류 없음';
+  const d = perfCatData(), c = d && d.cats.find(x => x.no === cat);
+  return c ? c.name : '전체';
+}
+function setPerfCat(c) { store.perfCat = c; renderPerfResult(); }
+function perfCatCmpToggle(el) { store.perfCatCmp = !!el.open; try { localStorage.setItem('dnrb_perf_catcmp', el.open ? '1' : '0'); } catch (e) {} }   // 펼쳐 둔 상태를 이 브라우저에 기억
+function perfCatCmpOpen() { if (store.perfCatCmp == null) { try { store.perfCatCmp = localStorage.getItem('dnrb_perf_catcmp') === '1'; } catch (e) { store.perfCatCmp = false; } } return !!store.perfCatCmp; }
+// 순반품률 묶음 {t: 배송완료, r: 반품} — 전체는 서버 합계 그대로, 대분류는 그 대분류 상품의 합
+function perfNetBucket(w, cat) {
+  if (cat === 'all') return store.netWinTotals ? store.netWinTotals[w] : null;
+  if (!store.netWin) return null;
+  let t = 0, r = 0;
+  for (const [no, x] of store.netWin) { if (!perfCatHas(no, cat)) continue; const b = x.w && x.w[w]; if (b) { t += b.t || 0; r += b.r || 0; } }
+  return { t, r };
+}
+function perfNetRate(w, cat) { const b = perfNetBucket(w, cat); return b && b.t > 0 ? b.r / b.t * 100 : null; }
+function perfCatBarHtml(sel) {
+  const st = store.disp, d = perfCatData(), lab = '<span class="perf-catlab">대분류</span>';
+  if (!d) {
+    if (!st || st.loading) return `<div class="perf-catbar">${lab}<span style="font-size:.78rem;color:#6b7280;"><i class="fa-solid fa-spinner fa-spin"></i> 대분류를 불러오는 중이에요</span></div>`;
+    return `<div class="perf-catbar">${lab}<span style="font-size:.78rem;color:#b45309;">대분류 정보를 못 읽었어요</span><button type="button" class="filter-tab" onclick="perfDispLoad()">다시 시도</button></div>`;
+  }
+  const arg = k => typeof k === 'number' ? k : `'${k}'`;
+  const opts = [{ k: 'all', name: '전체' }, ...d.cats.map(c => ({ k: c.no, name: c.name })), { k: 'none', name: '대분류 없음' }]
+    .map(o => ({ ...o, rows: o.k === 'all' ? store.salesData : store.salesData.filter(r => perfCatHas(r.productNo, o.k)) }))
+    .filter(o => o.k !== 'none' || o.rows.length);
+  let h = `<div class="perf-catbar" role="group" aria-label="대분류 고르기">${lab}` + opts.map(o =>
+    `<button type="button" class="filter-tab ${sel === o.k ? 'active' : ''}" aria-pressed="${sel === o.k}" onclick="setPerfCat(${arg(o.k)})">${escHtml(o.name)}<span class="n">${fmt(o.rows.length)}</span></button>`).join('') + '</div>';
+  if (sel !== 'all') h += `<div class="perf-catnote"><b>${escHtml(perfCatName(sel))}</b> 상품 ${fmt((opts.find(o => o.k === sel) || { rows: [] }).rows.length)}개만 보는 중이에요 — 아래 요약과 표가 모두 이 대분류 기준이에요. <button type="button" onclick="setPerfCat('all')">전체 보기</button></div>`;
+  if (isCS()) return h;   // 합계 비교 표는 요약 카드와 같은 값이라 CS팀에는 안 보임(카드도 가려짐)
+  const showAmt = !(isStaff() || isCS());
+  const dash = '<span style="color:#6b7280;">—</span>';
+  const line = o => {
+    const t = perfTotals(o.rows), nb = perfNetBucket(NET_GRADE_WIN, o.k);
+    return `<tr class="${o.k === 'all' ? 'tot ' : ''}${sel === o.k ? 'on' : ''}">
+      <td><button type="button" class="catbtn" onclick="setPerfCat(${arg(o.k)})" title="이 대분류만 보기">${escHtml(o.name)}</button></td>
+      <td>${fmt(t.count)}</td><td class="m-hide">${fmt(t.totalPaid)}</td><td>${fmt(t.totalSalesQty)}</td>
+      ${showAmt ? `<td class="m-hide">${t.totalSalesAmt > 0 ? fmt(t.totalSalesAmt) + '원' : '—'}</td>` : ''}
+      <td>${isNaN(t.avgMargin) ? dash : fmtP(t.avgMargin)}</td>
+      <td class="m-hide" title="취소 ${fmt(t.totalCancelOnly)}개 ÷ 결제 ${fmt(t.totalPaid)}개">${t.totalPaid > 0 ? fmtP(t.overallCancel) : dash}</td>
+      <td title="${nb && nb.t ? `반품 ${fmt(nb.r)} ÷ 배송완료 ${fmt(nb.t)}개` : ''}">${nb && nb.t > 0 ? (nb.r / nb.t * 100).toFixed(1) + '%' : dash}</td>
+    </tr>`;
+  };
+  h += `<details class="perf-catcmp"${perfCatCmpOpen() ? ' open' : ''} ontoggle="perfCatCmpToggle(this)"><summary>대분류별 합계 비교</summary>
+    <div class="table-wrap"><table class="perf-cat-tbl"><thead><tr>
+      <th>대분류</th><th>상품 수</th><th class="m-hide">결제수량</th><th>순판매량</th>${showAmt ? '<th class="m-hide">판매합계</th>' : ''}<th>평균 마진율</th><th class="m-hide">취소율</th><th>순반품률<span style="font-weight:400;color:#6b7280;"> ${NET_GRADE_WIN}일</span></th>
+    </tr></thead><tbody>${opts.map(line).join('')}</tbody></table></div>
+    <div class="perf-catfoot">대분류 = 지금 카페24에 진열된 기준이에요 (추천 · 진열 칸과 같은 자료). 두 대분류에 함께 든 상품은 양쪽에 모두 들어가서, 대분류를 다 더하면 전체보다 클 수 있어요.${opts.some(o => o.k === 'none') ? ' 대분류 없음 = 다섯 대분류 어디에도 진열돼 있지 않은 상품이에요.' : ''} 대분류 이름을 누르면 그 대분류만 볼 수 있어요.</div>
+  </details>`;
+  return h;
+}
 
 /* ══════════════════════════════════════
    [ D ] 샘플 CSV 다운로드
