@@ -1,6 +1,6 @@
 // 구글 드라이브 지정 폴더에서 사진 가져오기 (GIF 만들기 · 카드뉴스 화면)
 //   GMDrive.open({ onPick(files), title? })
-//   GMDrive.open({ title?, folder: { label?, onSave(folder, ui) } })  — 저장할 폴더 고르기(사진은 보기만). 관리자의 [구글 드라이브에 저장]용.
+//   GMDrive.open({ title?, folder: { label?, onSave(folder, ui) } })  — 저장할 폴더 고르기(사진은 보기만). [구글 드라이브에 저장]용.
 //       folder = { id, k, name, path }, ui.note(글) = 아래 줄에 진행 상황. onSave 가 true 를 돌려주면 창을 닫고, 글자를 돌려주면 그 글을 빨갛게 보여 준다.
 //   고른 사진을 File 목록으로 넘겨 준다. 순서 = 먼저 고르기 시작한 폴더부터, 폴더 안에서는 보이는 순서(이름 순서).
 //   사진을 누르면 크게 보기(← → 이동 · Space 선택), 왼쪽 위 동그라미를 누르면 선택. 폴더를 옮겨도 선택은 그대로 남는다(여러 폴더에서 골라 한 번에).
@@ -32,6 +32,7 @@
 .gdv-btn:disabled { opacity: .45; cursor: default; }
 .gdv-sec { font-size: 11.5px; font-weight: 700; color: #6b6660; margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; }
 .gdv-sec + .gdv-grid { margin-bottom: 18px; }
+.gdv-sec .gdv-jpg { margin-left: auto; height: 28px; padding: 0 12px; font-size: 12px; border-color: #e8500a; color: #c93f00; background: #fff8f4; }
 .gdv-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 18px; }
 .gdv-folder { display: flex; align-items: center; gap: 8px; border: 1px solid #e2e0da; background: #fff; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 13px; color: #1a1816; cursor: pointer; text-align: left; min-width: 0; }
 .gdv-folder:hover { border-color: #e8500a; background: #fff8f4; }
@@ -371,6 +372,24 @@
       }
       if (items.length) {
         body.append(el('div', 'gdv-sec', FM ? `이 폴더에 있는 사진 ${items.length}장` : `사진 ${items.length}장`));
+        // '썸네일' 폴더: JPG 사진만 한 번에 고르는 버튼 (2026-12-08 사용자 요청 — 썸네일 GIF를 만들 사진만 골라 오기)
+        const jpgs = items.filter(it => /\.jpe?g$/i.test(it.im.name || ''));
+        if (!FM && jpgs.length && String(cur.name || '').normalize('NFC').trim() === '썸네일') {
+          const jb = btn('gdv-btn gdv-jpg', `JPG 전체 선택 (${jpgs.length}장)`);
+          jb.title = '이 폴더의 JPG 사진만 모두 골라요 (다른 형식은 빼요). 다시 누르면 풀려요.';
+          jb.onclick = () => {
+            if (busy) return;
+            lastIdx = -1;
+            const others = items.filter(it => !jpgs.includes(it));
+            const allOn = jpgs.every(it => picked.has(it.im.id)) && !others.some(it => picked.has(it.im.id));
+            let full = false;
+            others.forEach(it => setPick(it, false));
+            jpgs.forEach(it => { if (allOn) setPick(it, false); else if (!setPick(it, true)) full = true; });
+            paintPicked();
+            syncFoot(full ? `한 번에 ${MAX_PICK}장까지라, 앞에서부터 들어가는 만큼만 골랐어요` : null);
+          };
+          body.lastChild.append(jb);
+        }
         const grid = el('div', 'gdv-grid');
         items.forEach((it, i) => grid.append(itemEl(i)));
         body.append(grid);
@@ -580,7 +599,7 @@
         : c === 'too_big' ? 'GIF가 너무 커요. 40MB까지 저장할 수 있어요.'
         : c === 'not_gif' ? 'GIF 파일만 저장할 수 있어요.'
         : c === 'gdrive_not_configured' ? '서버에 구글 연결 설정이 아직 없어요.'
-        : (e && e.status === 403) ? '관리자만 할 수 있어요.'
+        : (e && e.status === 403) ? '권한이 없어요. 관리자에게 문의해 주세요.'
         : fallback + ' 잠시 뒤 다시 시도해주세요.';
     }
 

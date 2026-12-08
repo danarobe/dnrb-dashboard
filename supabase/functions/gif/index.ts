@@ -9,7 +9,7 @@
 //     GET·POST /api/templates · PATCH·DELETE /api/templates/{id} · POST /api/template-names
 //     GET  /api/detail?url= · /api/detail-img?u=     다나로브 상세 사진 대신 받기
 //     GET  /api/drive/list · /api/drive/thumb · /api/drive/file   구글 드라이브 지정 폴더
-//     GET  /api/gdrive/status · POST /api/gdrive/start|finish|disconnect|mkdir|upload   구글 드라이브에 저장(관리자만 — gdrive.ts)
+//     GET  /api/gdrive/status · POST /api/gdrive/start|finish|disconnect|mkdir|upload   구글 드라이브에 저장(저장·새 폴더 = 쓰는 사람 모두, 연결·끊기 = 관리자만 — gdrive.ts)
 //   내 프로젝트 / 공유 프로젝트 (2026-11-26 사용자 요청, migrations/0093 gif_projects.shared):
 //     내 프로젝트(shared=false) = 만든 사람만 보기·고치기·지우기(권한과 상관없음 — 관리자도 남의 것은 안 보임). 새로 만들면 여기.
 //     [공유하기](POST /api/projects/{id}/share) = 만든 사람이 공유 프로젝트로 옮김 — 공유 프로젝트 쓰기 권한(관리자 포함)이 있을 때만.
@@ -438,7 +438,11 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array | null>
 }
 async function gdrive(sub: string, m: string, me: Me, req: Request, body: any, q: URLSearchParams) {
   try {
-    if (sub === "status" && m === "GET") return json(await gdriveStatus());
+    if (sub === "status" && m === "GET") {
+      const st = await gdriveStatus();
+      // 관리자가 아니면 연결됐는지만 알려 준다 (구글 계정 주소·설정 값은 안 보냄)
+      return json(me.admin ? st : { configured: st.configured, connected: st.connected });
+    }
     if (m !== "POST") return err("not_found", 404);
     if (sub === "start") return json({ url: await startUrl(me.id) });
     if (sub === "finish") return json(await finish(me, body?.code, body?.state));
@@ -522,7 +526,8 @@ Deno.serve(async (req) => {
     if (path === "/api/detail-img" && m === "GET") return await detailImg(url.searchParams);
     if ((mt = path.match(/^\/api\/drive\/(list|thumb|file)$/)) && m === "GET") return await drive(mt[1], url.searchParams);
     if ((mt = path.match(/^\/api\/gdrive\/(status|start|finish|disconnect|mkdir|upload)$/))) {
-      if (!me.admin) return err("forbidden", 403);   // 연결·저장 모두 관리자만 (사용자 지정)
+      // 저장(upload)·새 폴더(mkdir)·상태 보기는 GIF 메이커를 쓰는 사람 모두(2026-12-08 사용자 요청), 구글 계정 연결·끊기는 관리자만
+      if (!me.admin && mt[1] !== "status" && mt[1] !== "mkdir" && mt[1] !== "upload") return err("forbidden", 403);
       return await gdrive(mt[1], m, me, req, body, url.searchParams);
     }
 

@@ -180,7 +180,7 @@ body.ro #fName, body.ro #fTitle, body.ro #fCaption, body.ro #fReels { background
 /* ── Editor modal ── */
 .ed-backdrop { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(20,18,16,.55); align-items: center; justify-content: center; padding: 16px; }
 .ed-backdrop.show { display: flex; }
-.ed-dialog { background: var(--surface); border-radius: 12px; width: 100%; max-width: 900px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.ed-dialog { background: var(--surface); border-radius: 12px; width: 100%; max-width: 1500px; height: calc(100vh - 32px); max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
 .ed-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .ed-title { font-size: 14px; font-weight: 700; }
 .ed-count { font-size: 12px; color: var(--t3); font-weight: 600; flex: 1; }
@@ -190,7 +190,7 @@ body.ro #fName, body.ro #fTitle, body.ro #fCaption, body.ro #fReels { background
 .ed-stage { flex: 1; min-width: 0; background: #2a2725; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px; gap: 8px; }
 .ed-stage canvas { display: block; touch-action: none; max-width: 100%; }
 .ed-tip { font-size: 11px; color: rgba(255,255,255,.6); text-align: center; }
-.ed-side { width: 290px; flex-shrink: 0; overflow-y: auto; border-left: 1px solid var(--border); }
+.ed-side { width: 300px; flex-shrink: 0; overflow-y: auto; border-left: 1px solid var(--border); }
 .ed-sec { padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .ed-sec:last-child { border-bottom: none; }
 .ed-sec-title { font-size: 11px; font-weight: 700; color: var(--t3); letter-spacing: .6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
@@ -384,7 +384,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <div class="ed-body">
       <div class="ed-stage">
         <canvas id="edCanvas"></canvas>
-        <p class="ed-tip">상품명과 멘트를 드래그해서 위치를 옮길 수 있어요. Shift를 누른 채 누르거나, Shift를 누른 채 빈 곳을 끌면 둘을 함께 골라 같이 옮겨요 (방향키도 돼요).</p>
+        <p class="ed-tip">상품명·멘트를 누르면 선택돼요 — 끌어서 옮기고, 모서리의 네모를 끌면 크기가 바뀌어요. Shift를 누른 채 누르거나 빈 곳을 끌면 둘을 함께 골라요 (방향키로도 옮겨요).</p>
       </div>
       <div class="ed-side" id="edSide">
         <div class="ed-sec" id="secT"></div>
@@ -1315,7 +1315,7 @@ async function downloadAll() {
 }
 
 // ── 편집 창 ──
-const _ed = { i: -1, drag: null, hits: null, rect: null, sel: [], mq: null };   // sel = 여러 개 선택(Shift), mq = 끄는 중인 선택 상자
+const _ed = { i: -1, drag: null, hits: null, rect: null, sel: [], mq: null, hover: null };   // sel = 여러 개 선택(Shift), mq = 끄는 중인 선택 상자
 const edCanvas = document.getElementById('edCanvas');
 const edCtx = edCanvas.getContext('2d');
 
@@ -1438,7 +1438,7 @@ function edLayout() {
   const stage = edCanvas.parentElement;
   const maxW = Math.max(160, stage.clientWidth - 28);
   // 모바일에서는 미리보기 높이를 줄여 아래 스타일 조절 칸이 함께 보이게 한다
-  const maxH = window.innerWidth <= 760 ? Math.max(200, window.innerHeight * 0.42) : Math.max(220, Math.min(window.innerHeight - 220, 640));
+  const maxH = window.innerWidth <= 760 ? Math.max(200, window.innerHeight * 0.42) : Math.max(220, stage.clientHeight - 28 - 44);   // 창 높이를 끝까지 쓴다 (아래 안내 글 자리만 남김)
   const f = Math.min(maxW / CW, maxH / CH);
   const cssW = Math.round(CW * f), cssH = Math.round(CH * f);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1469,20 +1469,28 @@ function drawEd() {
     const ph = P.photos[_ed.i];
     const out = drawComposite(edCtx, edCanvas.width, edCanvas.height, bmps.get(ph.id), P, ph);
     _ed.hits = out.hits; _ed.rect = out.rect;
-    // 옮길 수 있는 요소 표시 (화면에만 보이고 다운로드에는 들어가지 않음)
+    // 고른 요소 표시 (화면에만 보이고 다운로드에는 들어가지 않음): 점선 테두리 + 모서리 손잡이(끌면 크기 조절).
+    // 고르지 않은 요소에는 아무것도 그리지 않는다 — 마우스를 올린 동안에만 옅은 점선.
     edCtx.save();
-    edCtx.setLineDash([6, 5]); edCtx.lineWidth = 1.5;
-    for (const k of ['t', 'c']) {
-      const h = out.hits[k]; if (!h) continue;
+    const picked = _ed.mq ? edMarquee() : _ed.sel;
+    const dash = (h, strong) => {
+      edCtx.setLineDash([6, 5]); edCtx.lineWidth = strong ? 2 : 1.5;
       edCtx.strokeStyle = 'rgba(0,0,0,.45)'; edCtx.strokeRect(h.x - 7, h.y - 7, h.w + 14, h.h + 14);
       edCtx.lineDashOffset = 5.5;
-      edCtx.strokeStyle = 'rgba(255,255,255,.9)'; edCtx.strokeRect(h.x - 7, h.y - 7, h.w + 14, h.h + 14);
-      edCtx.lineDashOffset = 0;
+      edCtx.strokeStyle = strong ? 'rgba(255,150,70,1)' : 'rgba(255,255,255,.9)'; edCtx.strokeRect(h.x - 7, h.y - 7, h.w + 14, h.h + 14);
+      edCtx.lineDashOffset = 0; edCtx.setLineDash([]);
+    };
+    for (const k of ['t', 'c']) {
+      const h = out.hits[k]; if (!h) continue;
+      if (picked.includes(k)) dash(h, true);
+      else if (_ed.hover === k && !_ed.drag && !_ed.mq) dash(h, false);
     }
-    // 여러 개 선택한 것(Shift)은 주황 테두리, 끄는 중인 선택 상자
-    const picked = _ed.mq ? edMarquee() : _ed.sel;
-    edCtx.setLineDash([]); edCtx.lineWidth = 2.5; edCtx.strokeStyle = 'rgba(255,140,60,.95)';
-    for (const k of picked) { const h = out.hits[k]; if (h) edCtx.strokeRect(h.x - 7, h.y - 7, h.w + 14, h.h + 14); }
+    if (!_ed.mq) for (const k of picked) {
+      const hs = edHandles(k), q = edHandleSize();
+      edCtx.lineWidth = Math.max(1, q / 6); edCtx.fillStyle = '#fff'; edCtx.strokeStyle = 'rgba(232,80,10,1)';
+      hs.forEach(p => { edCtx.fillRect(p.x - q / 2, p.y - q / 2, q, q); edCtx.strokeRect(p.x - q / 2, p.y - q / 2, q, q); });
+    }
+    edCtx.setLineDash([]); edCtx.strokeStyle = 'rgba(255,140,60,.95)';
     if (_ed.mq) {
       const a = _ed.mq.start, b = _ed.mq.cur, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), hh = Math.abs(a.y - b.y);
       edCtx.fillStyle = 'rgba(255,140,60,.14)'; edCtx.fillRect(x, y, w, hh);
@@ -1574,9 +1582,33 @@ function edMarquee() {
   return out;
 }
 const edSelLive = () => _ed.sel.filter(k => _ed.hits && _ed.hits[k]);
+// 모서리 손잡이: 고른 요소의 테두리 네 모서리. 끌면 글자 크기가 바뀐다(가운데를 기준으로 커지고 작아진다).
+const ED_SIZE = { t: [20, 220], c: [10, 120] };   // 오른쪽 '크기' 칸과 같은 범위
+const edHandleSize = () => 9 * (edCanvas.width / (edCanvas.getBoundingClientRect().width || edCanvas.width));
+function edHandles(k) {
+  const h = _ed.hits && _ed.hits[k]; if (!h) return [];
+  const x0 = h.x - 7, y0 = h.y - 7, x1 = h.x + h.w + 7, y1 = h.y + h.h + 7;
+  return [{ x: x0, y: y0, c: 'nwse' }, { x: x1, y: y0, c: 'nesw' }, { x: x1, y: y1, c: 'nwse' }, { x: x0, y: y1, c: 'nesw' }];
+}
+function edHandleAt(pt) {
+  const q = edHandleSize() * 1.3;
+  for (const k of edSelLive()) for (const p of edHandles(k)) if (Math.abs(pt.x - p.x) <= q && Math.abs(pt.y - p.y) <= q) return { k, c: p.c };
+  return null;
+}
 edCanvas.addEventListener('pointerdown', ev => {
   if (ev.button !== 0 || _ed.i < 0) return;
-  const pt = edPoint(ev), k = edHit(pt);
+  const pt = edPoint(ev);
+  // 손잡이를 잡았으면 크기 조절 (여러 개를 골랐으면 같은 비율로 함께)
+  const hd = ev.shiftKey ? null : edHandleAt(pt);
+  if (hd) {
+    const h = _ed.hits[hd.k], cx = h.x + h.w / 2, cy = h.y + h.h / 2, lay = P.photos[_ed.i].lay;
+    const keys = edSelLive(), from = {};
+    keys.forEach(x => { from[x] = eff(lay[x], 'size', x); });
+    _ed.drag = { resize: true, keys, from, cx, cy, d0: Math.max(4, Math.hypot(pt.x - cx, pt.y - cy)), id: ev.pointerId, moved: false, cur: hd.c };
+    edCanvas.setPointerCapture(ev.pointerId);
+    return;
+  }
+  const k = edHit(pt);
   if (ev.shiftKey) {
     // Shift: 누른 것을 선택에 넣거나 빼고, 빈 곳이면 선택 상자를 끈다
     if (!k) { _ed.mq = { id: ev.pointerId, start: pt, cur: pt, base: edSelLive(), x: ev.clientX, y: ev.clientY }; edCanvas.setPointerCapture(ev.pointerId); drawEd(); return; }
@@ -1584,7 +1616,7 @@ edCanvas.addEventListener('pointerdown', ev => {
     drawEd();
     if (!_ed.sel.includes(k)) return;
   } else if (!k) { if (_ed.sel.length) { _ed.sel = []; drawEd(); } return; }
-  else if (!(_ed.sel.includes(k) && edSelLive().length > 1)) { if (_ed.sel.length) { _ed.sel = []; drawEd(); } }
+  else if (!(_ed.sel.includes(k) && edSelLive().length > 1)) { _ed.sel = [k]; drawEd(); }   // 누른 것 하나를 고른다
   // 여러 개를 골랐으면 고른 것 전부를, 아니면 누른 것 하나를 옮긴다
   const keys = _ed.sel.includes(k) && edSelLive().length > 1 ? edSelLive() : [k];
   const off = {};
@@ -1596,9 +1628,21 @@ edCanvas.addEventListener('pointerdown', ev => {
 edCanvas.addEventListener('pointermove', ev => {
   const pt = edPoint(ev), g = _ed.drag;
   if (_ed.mq) { if (ev.pointerId === _ed.mq.id) { _ed.mq.cur = pt; drawEd(); } return; }
-  if (!g) { edCanvas.style.cursor = edHit(pt) ? 'grab' : 'default'; return; }
+  if (!g) {
+    const hd = edHandleAt(pt), k = hd ? null : edHit(pt);
+    edCanvas.style.cursor = hd ? hd.c + '-resize' : k ? 'grab' : 'default';
+    if ((k || null) !== (_ed.hover || null)) { _ed.hover = k || null; drawEd(); }
+    return;
+  }
   if (ev.pointerId !== g.id) return;
   const r = _ed.rect, lay = P.photos[_ed.i].lay;
+  if (g.resize) {
+    const f = Math.hypot(pt.x - g.cx, pt.y - g.cy) / g.d0;
+    g.keys.forEach(k => { const [lo, hi] = ED_SIZE[k]; lay[k].size = Math.max(lo, Math.min(hi, Math.round(g.from[k] * f * 2) / 2)); });
+    lay.manual = true; g.moved = true;
+    edSync(); drawEd();
+    return;
+  }
   g.keys.forEach(k => {
     const o = lay[k], f = g.off[k];
     o.x = Math.max(0, Math.min(1, (pt.x - f.dx - r.x) / r.w));
@@ -1607,6 +1651,7 @@ edCanvas.addEventListener('pointermove', ev => {
   lay.manual = true; g.moved = true;
   drawEd();
 });
+edCanvas.addEventListener('pointerleave', () => { if (_ed.hover && !_ed.drag) { _ed.hover = null; drawEd(); } });
 const edDragEnd = ev => {
   if (_ed.mq && ev.pointerId === _ed.mq.id) {
     const m = _ed.mq, dragged = Math.hypot(ev.clientX - m.x, ev.clientY - m.y) >= 5;
@@ -1615,9 +1660,10 @@ const edDragEnd = ev => {
     return;
   }
   if (!_ed.drag || ev.pointerId !== _ed.drag.id) return;
-  const moved = _ed.drag.moved;
+  const moved = _ed.drag.moved, resized = _ed.drag.resize;
   _ed.drag = null; edCanvas.style.cursor = 'default';
-  if (moved) save();
+  if (moved) { if (resized) edChanged(); else save(); }
+  drawEd();
 };
 // 방향키: Shift로 고른 것을 1px씩(Shift를 누르면 10px씩) 옮긴다
 document.addEventListener('keydown', ev => {
