@@ -99,6 +99,7 @@ type Plan = {
   next: { no: number; name: string; img: string; orders: number; qty: number; rank: number; in_current: boolean }[];
   same: boolean;
   g1: RecRow[]; g2: RecRow[];
+  counts: Map<number, { orders: number; qty: number }>; info: Map<number, Info>;   // 내부용(응답에 안 실음) — 전·후 비교에 사진·주문 수를 붙일 때 씀
 };
 
 async function makePlan(deps: AdDeps, req: Request, catNo: number): Promise<Plan | null> {
@@ -132,10 +133,10 @@ async function makePlan(deps: AdDeps, req: Request, catNo: number): Promise<Plan
     current: cur.map((n) => ({ no: n, name: info.get(n)?.name ?? "", img: info.get(n)?.img ?? "", orders: counts.get(n)?.orders ?? 0, in_general: general.has(n), on_sale: onSale(n) })),
     next,
     same: sameList(cur, next.map((r) => r.no)),
-    g1, g2,
+    g1, g2, counts, info,
   };
 }
-const planOut = (p: Plan) => { const { g1: _a, g2: _b, ...rest } = p; return rest; };
+const planOut = (p: Plan) => { const { g1: _a, g2: _b, counts: _c, info: _d, ...rest } = p; return rest; };
 
 // ── 실행 중 잠금(같은 분류를 두 사람이 동시에 누르는 일 막기) ──
 async function lockTake(deps: AdDeps, catNo: number, by: string, again = true): Promise<boolean> {
@@ -183,17 +184,20 @@ async function applyTarget(deps: AdDeps, catNo: number, user: AdUser, target: nu
   return { ...res, attempts, order };
 }
 
-async function namesOf(deps: AdDeps, list: number[], known: Map<number, string>): Promise<{ no: number; name: string }[]> {
-  const miss = list.filter((n) => !known.has(n));
-  if (miss.length) { try { for (const [n, i] of await productInfo(deps, miss)) known.set(n, i.name); } catch { /* 이름은 없어도 됨 */ } }
-  return list.map((n) => ({ no: n, name: known.get(n) ?? "" }));
+type Item = { no: number; name: string; img: string; orders: number | null };
+// 전·후 목록 = 번호·이름·사진·주문 수(그 실행의 집계 기간) — 화면의 '적용 전 / 후' 비교와 실행 기록에 쓴다(2026-12-09 대표 요청)
+async function itemsOf(deps: AdDeps, list: number[], plan: Plan): Promise<Item[]> {
+  const miss = list.filter((n) => !plan.info.has(n));
+  if (miss.length) { try { for (const [n, i] of await productInfo(deps, miss)) plan.info.set(n, i); } catch { /* 이름·사진은 없어도 됨 */ } }
+  return list.map((n) => ({ no: n, name: plan.info.get(n)?.name ?? "", img: plan.info.get(n)?.img ?? "", orders: plan.counts.get(n)?.orders ?? 0 }));
 }
 
 // 실행·되돌리기 공통: 앞뒤 목록 저장 → 바꾸기 → 다시 읽어 확인 → 기록
-async function execute(deps: AdDeps, user: AdUser, kind: "run" | "revert", cat: { no: number; name: string }, target: number[], planned: { no: number; name: string; orders?: number }[], period: { start: string; end: string } | null, note0: string): Promise<Record<string, unknown>> {
-  const known = new Map<number, string>(planned.map((p) => [p.no, p.name]));
+async function execute(deps: AdDeps, user: AdUser, kind: "run" | "revert", cat: { no: number; name: string }, target: number[], plan: Plan, note0: string): Promise<Record<string, unknown>> {
+  const period = plan.period;
+  const planned = await itemsOf(deps, target, plan);
   const [b1, b2, b3] = await Promise.all([deps.recList(cat.no, 1), deps.recList(cat.no, 2), deps.recList(cat.no, 3)]);
-  const before = await namesOf(deps, nos(b2), known);
+  const before = await itemsOf(deps, nos(b2), plan);
   let res: { after: RecRow[]; error: string | null; attempts: number; order: AddOrder };
   if (sameList(nos(b2), target)) res = { after: b2, error: null, attempts: 0, order: "reverse" };
   else res = await applyTarget(deps, cat.no, user, target);
@@ -212,7 +216,7 @@ async function execute(deps: AdDeps, user: AdUser, kind: "run" | "revert", cat: 
     auto_sorted: res.after.some((r) => r.auto_sort),
   };
   const ok = (checks.rec_match || (checks.rec_set_match && checks.auto_sorted)) && checks.general_same && checks.new_same;
-  const after = await namesOf(deps, afterNos, known);
+  const after = await itemsOf(deps, afterNos, plan);
   const note = [note0, res.attempts === 0 ? "이미 같은 목록이라 바꾼 것 없음" : "", res.error ? `중간 오류: ${res.error}` : ""].filter(Boolean).join(" · ") || null;
   const row = {
     category_no: cat.no, category_name: cat.name, kind, by_id: user.id, by_name: user.name,
@@ -273,7 +277,7 @@ export async function handleAutodisp(action: string, req: Request, url: URL, use
         const expect = Array.isArray(body.expect) ? body.expect.map((n) => Number(n)) : null;
         const target = plan.next.map((r) => r.no);
         if (!expect || !sameList(expect, target)) return json({ error: "미리보기 뒤에 순위가 바뀌었어요 — 새 목록을 확인하고 다시 눌러 주세요", changed: true, plan: planOut(plan) }, 409);
-        const out = await execute(deps, user, "run", cat, target, plan.next.map((r) => ({ no: r.no, name: r.name, orders: r.orders })), plan.period, "");
+        const out = await execute(deps, user, "run", cat, target, plan, "");
         return json(out);
       }
       // 되돌리기 = 이 분류의 가장 최근 기록의 '바뀌기 전 목록'으로
@@ -285,7 +289,7 @@ export async function handleAutodisp(action: string, req: Request, url: URL, use
       const general = new Set(nos(plan.g1));
       const keep = prev.filter((p) => general.has(Number(p.no)));
       const dropped = prev.filter((p) => !general.has(Number(p.no)));
-      const out = await execute(deps, user, "revert", cat, keep.map((p) => Number(p.no)), keep.map((p) => ({ no: Number(p.no), name: String(p.name ?? "") })), null,
+      const out = await execute(deps, user, "revert", cat, keep.map((p) => Number(p.no)), plan,
         `기록 #${lastRow.id}의 바뀌기 전 목록으로` + (dropped.length ? ` · 지금은 이 분류에 없는 상품 ${dropped.length}개는 뺌(${dropped.map((p) => p.no).join(",")})` : ""));
       return json({ ...out, dropped });
     } finally { await lockFree(deps, catNo); }

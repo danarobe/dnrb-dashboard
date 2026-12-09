@@ -14349,6 +14349,39 @@ function autodPreviewPaint() {
     <div style="font-size:.74rem;color:#6b7280;margin-top:8px;line-height:1.6;">${revertInfo}</div>`;
   autodBusy(autodState.busy);
 }
+/* 적용 전 / 후 비교 (2026-12-09 대표 요청 — "실행하면 전/후 비교를 한 눈에"): 왼쪽 = 바뀌기 전, 오른쪽 = 바뀐 뒤.
+   오른쪽은 순위 변화(그대로·▲·▼·NEW), 왼쪽은 빠진 상품을 빨갛게. 목록은 서버가 실행 앞뒤로 카페24에서 읽은 그대로(사진·주문 수 포함). */
+function autodCompareHtml(before, after, opt) {
+  before = before || []; after = after || []; opt = opt || {};
+  const bIdx = new Map(before.map((x, i) => [Number(x.no), i])), aIdx = new Map(after.map((x, i) => [Number(x.no), i]));
+  const row = (x, i, side) => {
+    const no = Number(x.no), gone = side === 'b' && !aIdx.has(no), isNew = side === 'a' && !bIdx.has(no);
+    let tag = '';
+    if (gone) tag = autodTag('빠짐', '#fee2e2', '#b91c1c');
+    else if (side === 'a') {
+      const was = bIdx.get(no);
+      tag = isNew ? autodTag('NEW 새로 들어옴', '#dcfce7', '#15803d') : was === i ? autodTag('그대로', '#f3f4f6', '#6b7280')
+        : was > i ? autodTag(`▲ ${was + 1}위 → ${i + 1}위`, '#e0e7ff', '#3730a3') : autodTag(`▼ ${was + 1}위 → ${i + 1}위`, '#fef3c7', '#92400e');
+    }
+    const img = x.img && /^https:\/\//.test(x.img) ? `<img src="${escHtml(x.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:44px;height:54px;object-fit:cover;border-radius:7px;background:#f3f4f6;flex:none;${gone ? 'opacity:.55;' : ''}">` : '<div style="width:44px;height:54px;border-radius:7px;background:#f3f4f6;flex:none;"></div>';
+    const ord = x.orders === null || x.orders === undefined ? '' : `<div style="font-size:.72rem;color:#6b7280;margin-top:2px;">최근 7일 주문 ${fmt(x.orders)}건</div>`;
+    return `<div style="display:flex;gap:10px;align-items:center;padding:6px 8px;border-bottom:1px solid #f3f4f6;${gone ? 'background:#fff5f5;border-radius:8px;' : isNew ? 'background:#f0fdf4;border-radius:8px;' : ''}">
+      <div style="width:20px;text-align:center;font-weight:800;color:#4f46e5;flex:none;font-variant-numeric:tabular-nums;">${i + 1}</div>${img}
+      <div style="flex:1;min-width:0;${gone ? 'opacity:.6;' : ''}"><div style="font-size:.8rem;color:#111827;line-height:1.4;word-break:keep-all;">${escHtml(x.name || ('상품 ' + no))}</div>${ord}</div>${tag}</div>`;
+  };
+  const empty = (t) => `<div style="color:#6b7280;font-size:.8rem;padding:12px 8px;">${t}</div>`;
+  const col = (title, pill, body) => `<div style="flex:1;min-width:280px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;"><div style="font-weight:800;color:#111827;font-size:.9rem;margin:2px 4px 6px;">${title} ${pill}</div>${body}</div>`;
+  const moved = after.filter((x, i) => bIdx.has(Number(x.no)) && bIdx.get(Number(x.no)) !== i).length;
+  const added = after.filter(x => !bIdx.has(Number(x.no))).length, removed = before.filter(x => !aIdx.has(Number(x.no))).length;
+  const sum = !moved && !added && !removed ? '바뀐 상품·순위 없음'
+    : [added ? `새로 들어옴 <b>${added}</b>` : '', removed ? `빠짐 <b>${removed}</b>` : '', moved ? `순위 바뀜 <b>${moved}</b>` : '', `그대로 <b>${after.length - added - moved}</b>`].filter(Boolean).join(' · ');
+  return `<div style="background:#f8f9fb;border:1px solid #eceef2;border-radius:12px;padding:12px;margin-top:10px;">
+    <div style="font-size:.82rem;color:#374151;margin:0 4px 10px;"><b>${opt.title || '적용 전 / 후'}</b> — ${sum}</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;">
+      ${col('적용 전', autodTag(`${before.length}개`, '#f3f4f6', '#6b7280'), before.length ? before.map((x, i) => row(x, i, 'b')).join('') : empty('비어 있었어요'))}
+      ${col('적용 후', autodTag(`${after.length}개`, '#eef2ff', '#4338ca'), after.length ? after.map((x, i) => row(x, i, 'a')).join('') : empty('비웠어요'))}
+    </div></div>`;
+}
 function autodResultHtml(r) {
   const c = r.checks || {}, line = (ok, t) => `<div>${ok ? '✅' : '❌'} ${t}</div>`;
   const what = r.kind === 'revert' ? '직전 목록' : '새 목록';
@@ -14370,7 +14403,8 @@ function autodResultHtml(r) {
   const tail = r.ok
     ? '<div style="margin-top:6px;color:#047857;">쇼핑몰 분류 화면의 Best Sellers에는 몇 분 뒤에 보일 수 있어요(카페24가 화면을 잠깐 저장해 둬요).</div>'
     : '<div style="margin-top:6px;">예정대로 되지 않았어요. 아래 <b>미리보기</b>에 지금 실제 목록이 나와요 — 다시 <b>진열 실행</b>을 누르거나 <b>직전 목록으로 되돌리기</b>를 눌러 주세요.</div>';
-  return autodBox(r.ok ? 'ok' : 'bad', `<b>${escHtml(r.category.name)} — ${autodKind(r.kind)} ${r.ok ? '완료' : '확인 필요'}</b>` + lines.join('') + tail);
+  return autodBox(r.ok ? 'ok' : 'bad', `<b>${escHtml(r.category.name)} — ${autodKind(r.kind)} ${r.ok ? '완료' : '확인 필요'}</b>` + lines.join('') + tail)
+    + autodCompareHtml(r.before, r.after, { title: `${escHtml(r.category.name)} 추천상품(Best Sellers) 적용 전 / 후` });
 }
 async function autodAfter(html) {
   $('autod-result').innerHTML = html;
@@ -14423,14 +14457,10 @@ async function autodLogLoad() {
   el.innerHTML = '<div style="color:#6b7280;font-size:.8rem;">불러오는 중…</div>';
   try {
     const d = await autodCall('autod_log');
-    const list = (xs) => xs && xs.length ? '<ol style="margin:4px 0 0 18px;padding:0;">' + xs.map(x => `<li>${escHtml(x.name || '')} <span style="color:#9ca3af;">(${x.no})</span></li>`).join('') + '</ol>' : '<div style="color:#9ca3af;">비어 있음</div>';
     el.innerHTML = d.rows.length ? d.rows.map(r => `
       <details style="border-bottom:1px solid #f3f4f6;padding:8px 0;font-size:.8rem;">
         <summary style="cursor:pointer;color:#374151;">${escHtml(autodWhen(r.at))} · <b>${escHtml(r.category_name || '')}</b> (분류 번호 ${r.category_no}) · ${escHtml(r.by_name || '')} · ${autodKind(r.kind)} · ${r.ok ? '정상' : '<b style="color:#b91c1c;">확인 필요</b>'}</summary>
-        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;color:#4b5563;line-height:1.6;">
-          <div style="flex:1;min-width:240px;"><b>바뀌기 전</b> (${(r.before_list || []).length}개)${list(r.before_list)}</div>
-          <div style="flex:1;min-width:240px;"><b>바뀐 뒤</b> (${(r.after_list || []).length}개)${list(r.after_list)}</div>
-        </div>
+        ${autodCompareHtml(r.before_list, r.after_list, { title: `${autodKind(r.kind)} 적용 전 / 후` })}
         ${r.period_start ? `<div style="color:#6b7280;margin-top:6px;">집계 기간 ${escHtml(r.period_start)} ~ ${escHtml(r.period_end)}</div>` : ''}
         ${r.note ? `<div style="color:#6b7280;margin-top:4px;">${escHtml(r.note)}</div>` : ''}
       </details>`).join('') + '<div style="color:#9ca3af;font-size:.72rem;margin-top:8px;">최근 30건까지 보여요.</div>'
