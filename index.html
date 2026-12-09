@@ -416,6 +416,16 @@
     .cxl-tbl tbody td { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; padding:8px 10px; }
     .cxl-tbl thead th { padding:9px 10px; }
     .cxl-tbl td.nw { white-space:nowrap; }
+    /* 안정재고 › 셀메이트에 반영 창 (2026-12-09 사용자 요청 — 표가 잘려 보임 → 창 하나에 다 보이게): 창 = 화면 높이까지, 표 칸만 남은 높이를 채우고 그 안에서 스크롤 */
+    #stable-apply-body.stb-full { display:flex; flex-direction:column; max-height:calc(100dvh - 24px); overflow:hidden; }
+    #stable-apply-body.stb-full > * { flex-shrink:0; }
+    #stable-apply-body.stb-full > .stb-ap-tw { flex:1 1 auto; min-height:160px; overflow:auto; }
+    #stable-apply-body.stb-full > #stable-apply-result:not(:empty) { max-height:26vh; overflow:auto; }
+    .stb-ap-tbl thead th { position:sticky; top:0; z-index:1; background:#fff; padding:7px 8px; }
+    .stb-ap-tbl tbody td { padding:5px 8px; }
+    .stb-ap-tbl td.nm { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; text-align:left; min-width:120px; }
+    .stb-ap-view .qp button.active .stb-tri { color:inherit !important; }
+    .stb-ap-view { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:2px 0 8px; }
     /* 중국 상품 재고·입고 점검 표(2026-10-23 사용자 요청 "표가 잘린다 — 가시성 좋게"): 이름 칸·머리글·입고 예정 내역은 줄바꿈, 칸 여백 줄임 */
     .made-cn-tbl thead th { white-space:normal; line-height:1.25; vertical-align:middle; padding:9px 8px; }
     /* 머리글 줄 고정(같은 날 사용자 요청 "스크롤을 내려도 맨 위 항목 줄은 고정"): 창 스크롤 기준으로 상단 헤더(--hdr-h) 바로 아래에 붙음.
@@ -2478,8 +2488,8 @@
         <button onclick="stableApplyLogOpen()" class="toggle-btn"><i class="fa-solid fa-clock-rotate-left"></i> 반영 기록 · 되돌리기</button>
         <span id="stable-bridge-state" style="font-size:.75rem;color:#6b7280;"></span>
       </div>
-      <div id="stable-apply-modal" style="display:none;position:fixed;inset:0;z-index:210;background:rgba(15,23,42,.45);align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto;" onclick="if(event.target===this)stableApplyClose()">
-        <div style="background:#fff;border-radius:16px;max-width:980px;width:100%;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.25);" id="stable-apply-body"></div>
+      <div id="stable-apply-modal" style="display:none;position:fixed;inset:0;z-index:210;background:rgba(15,23,42,.45);align-items:flex-start;justify-content:center;padding:12px;overflow:auto;" onclick="if(event.target===this)stableApplyClose()">
+        <div style="background:#fff;border-radius:16px;max-width:1400px;width:100%;box-sizing:border-box;padding:16px 20px;box-shadow:0 20px 60px rgba(0,0,0,.25);" id="stable-apply-body"></div>
       </div>
     </div>
   </div>
@@ -16459,7 +16469,7 @@ function stableApplyOpen() {
     ...cand.map(r => ({ ref: r, name: r.name, option: r.option, from: r.stable, rec: r.rec, to: r.rec, avg: r.avg, isNew: false })),
     ...fresh.map(it => ({ ref: it, name: it.product_name, option: it.option_value || '', from: null, rec: it.rec, to: it.rec, avg: it.avg, isNew: true })),
   ].map((r, i) => ({ ...r, i }));
-  stableApply.sel = new Set(); stableApply.note = ''; stableApply.restored = 0;
+  stableApply.sel = new Set(); stableApply.note = ''; stableApply.restored = 0; stableApply.view = 'all';
   const d = stableDraftRead();
   if (d) {   // 임시 저장된 값·체크 되살리기
     const selKeys = new Set(d.sel);
@@ -16498,12 +16508,30 @@ function stableApplyEdit(i, el) {
   stableApplyCount(); stableDraftSave();
 }
 function stableApplyToggle(i, on) { on ? stableApply.sel.add(i) : stableApply.sel.delete(i); stableApplyCount(); stableDraftSave(); }
-function stableApplyPick(isNew) { stableApply.sel = new Set(stableApply.rows.filter(r => !!r.isNew === isNew).map(r => r.i)); document.querySelectorAll('#stable-apply-body input[data-i]').forEach(c => { c.checked = stableApply.sel.has(Number(c.dataset.i)); }); stableApplyCount(); stableDraftSave(); }
-function stableApplyAll(on) { stableApply.sel = new Set(on ? stableApply.rows.map(r => r.i) : []); document.querySelectorAll('#stable-apply-body input[data-i]').forEach(c => { c.checked = on; }); stableApplyCount(); stableDraftSave(); }
+/* 늘릴 상품 / 줄일 상품 나눠 보기 (2026-12-09 사용자 요청): 추천 값이 셀메이트 지금 값보다 크면(신규 편성 포함) '늘릴', 작으면 '줄일'.
+   직접 바꾼 값과 상관없이 추천 기준으로 나눠서, 값을 고쳐도 줄이 다른 목록으로 옮겨 가지 않는다.
+   보기는 화면만 거른다 — 체크는 목록마다 그대로 남고, 반영은 체크한 줄 전부(다른 목록에서 고른 줄이 있으면 개수 옆에 알림). */
+const stableApplyDir = r => (r.from == null || r.rec > r.from) ? 'up' : 'down';
+const stableApplyVis = () => stableApply.rows.filter(r => !stableApply.view || stableApply.view === 'all' || stableApplyDir(r) === stableApply.view);
+function stableApplyKeepRender() { const box = $('stable-apply-result'); stableApplyRender(box ? box.innerHTML : ''); }
+function stableApplyView(v) { stableApply.view = v; stableApplyKeepRender(); }
+// [추천 수량으로] (2026-12-09 사용자 요청): 지금 보이는 목록의 반영할 값을 모두 추천 수량으로 되돌리고 체크한다(값을 바꾼 줄을 체크하는 것과 같은 규칙)
+function stableApplyRecAll() {
+  if (stableApply.busy) { showToast('반영 중이에요 — 잠시만 기다려 주세요'); return; }
+  const vis = stableApplyVis(); if (!vis.length) { showToast('이 목록에 옵션이 없어요'); return; }
+  const edited = vis.filter(r => r.to !== r.rec);
+  if (edited.length && !confirm(`직접 바꾼 값 ${edited.length}건이 추천 수량으로 돌아가요.\n이 목록의 ${vis.length}건을 모두 추천 수량으로 바꾸고 체크할까요?`)) return;
+  vis.forEach(r => { r.to = r.rec; stableApply.sel.add(r.i); });
+  stableApplyKeepRender(); stableDraftSave();
+  showToast(`${vis.length}건을 추천 수량으로 바꾸고 체크했어요${edited.length ? ` (직접 바꾼 값 ${edited.length}건 되돌림)` : ''}`);
+}
+function stableApplyPick(isNew) { stableApplyVis().forEach(r => { !!r.isNew === isNew ? stableApply.sel.add(r.i) : stableApply.sel.delete(r.i); }); document.querySelectorAll('#stable-apply-body input[data-i]').forEach(c => { c.checked = stableApply.sel.has(Number(c.dataset.i)); }); stableApplyCount(); stableDraftSave(); }
+function stableApplyAll(on) { stableApplyVis().forEach(r => { on ? stableApply.sel.add(r.i) : stableApply.sel.delete(r.i); }); document.querySelectorAll('#stable-apply-body input[data-i]').forEach(c => { c.checked = on; }); stableApplyCount(); stableDraftSave(); }
 function stableApplyCount() {
   const picked = stableApply.rows.filter(r => stableApply.sel.has(r.i));
   const prods = new Set(picked.map(r => r.name)).size;
-  const el = $('stable-apply-count'); if (el) el.innerHTML = `선택 <b>${picked.length}</b>건 · 상품 <b>${prods}</b>개${prods > 30 ? ` <span style="color:#6b7280;">· 예상 약 ${Math.max(1, Math.round(prods * 9 / 60))}분 (끝날 때까지 이 탭을 닫지 마세요)</span>` : ''}`;
+  const visI = new Set(stableApplyVis().map(r => r.i)), hidden = picked.filter(r => !visI.has(r.i)).length;
+  const el = $('stable-apply-count'); if (el) el.innerHTML = `선택 <b>${picked.length}</b>건 · 상품 <b>${prods}</b>개${hidden ? ` <span style="color:#b45309;font-weight:700;">· 다른 목록에서 고른 ${hidden}건 포함</span>` : ''}${prods > 30 ? ` <span style="color:#6b7280;">· 예상 약 ${Math.max(1, Math.round(prods * 9 / 60))}분 (끝날 때까지 이 탭을 닫지 마세요)</span>` : ''}`;
   // 버튼은 막지 않는다 — 비활성 버튼은 겉모습이 같아 '눌러도 반응 없음'으로 보였음(2026-09-28 사용자 신고). 누르면 이유를 알려 준다.
   const why = stableApplyBlocked(picked, prods);
   const b = $('stable-apply-go'); if (b) { b.disabled = false; b.style.opacity = why ? '.55' : '1'; }
@@ -16517,33 +16545,43 @@ function stableApplyBlocked(picked, prods) {
 }
 function stableApplyRender(resultHtml) {
   const S = stableBridge();
-  const rows = stableApply.rows.map(r => `<tr>
-    <td><input type="checkbox" data-i="${r.i}" ${stableApply.sel.has(r.i) ? 'checked' : ''} onchange="stableApplyToggle(${r.i}, this.checked)" style="width:17px;height:17px;" /></td>
-    <td style="text-align:left;">${r.isNew ? '<span style="background:#fef3c7;color:#92400e;border-radius:99px;padding:1px 7px;font-size:.66rem;font-weight:800;margin-right:4px;">신규</span>' : ''}${escHtml(r.name)}</td><td style="text-align:left;">${escHtml(r.option || '—')}</td>
+  const view = stableApply.view || 'all', vis = stableApplyVis();
+  const rows = vis.map(r => `<tr>
+    <td><input type="checkbox" data-i="${r.i}" ${stableApply.sel.has(r.i) ? 'checked' : ''} onchange="stableApplyToggle(${r.i}, this.checked)" aria-label="${escHtml(r.name)} ${escHtml(r.option || '')} 반영할지 선택" style="width:17px;height:17px;" /></td>
+    <td class="nm">${r.isNew ? '<span style="background:#fef3c7;color:#92400e;border-radius:99px;padding:1px 7px;font-size:.66rem;font-weight:800;margin-right:4px;white-space:nowrap;">신규</span>' : ''}${escHtml(r.name)}</td><td class="nm">${escHtml(r.option || '—')}</td>
     <td>${r.from == null ? '<span style="color:#6b7280;" title="셀메이트 안정재고 CSV에 없던 품목 — 반영할 때 셀메이트의 현재 값을 읽어 기록해요">—</span>' : r.from}</td><td style="color:#6b7280;">→</td><td>${stableApplyToHtml(r)}</td><td style="color:#6b7280;" id="stb-ap-d${r.i}">${stableApplyDiff(r)}</td><td class="m-hide">${r.avg.toFixed(1)}</td></tr>`).join('');
-  const nNew = stableApply.rows.filter(r => r.isNew).length;
-  $('stable-apply-body').innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+  const nNew = vis.filter(r => r.isNew).length;
+  const nUp = stableApply.rows.filter(r => stableApplyDir(r) === 'up').length, nDown = stableApply.rows.length - nUp;
+  const vchip = (v, label) => `<button class="${view === v ? 'active' : ''}" aria-pressed="${view === v}" onclick="stableApplyView('${v}')">${label}</button>`;
+  const body = $('stable-apply-body'); body.classList.add('stb-full');
+  body.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
       <h3 style="margin:0;font-size:1rem;"><i class="fa-solid fa-arrow-right-arrow-left" style="color:#4f46e5;"></i> 셀메이트에 안정재고 반영</h3>
-      <button class="toggle-btn" onclick="stableApplyClose()">닫기 ✕</button></div>
-    <div style="font-size:.8rem;color:#4b5563;line-height:1.7;margin-bottom:10px;">
-      · 체크한 옵션의 <b>안정재고만</b> 셀메이트에서 바꿉니다. 현재재고는 바꾸지 않아요.<br>
-      · <b>반영할 값</b> 칸에는 추천 값이 들어가 있어요. 칸을 눌러 <b>다른 값으로 바꾸면 그 값으로 반영</b>되고(그 줄이 자동으로 체크돼요), '추천으로'를 누르면 추천 값으로 돌아가요.<br>
-      · 셀메이트의 상품명·옵션명이 <b>정확히 같은 것만</b> 반영하고, 애매한 건 건너뜁니다. 바꾸기 전 값은 기록해 두어 되돌릴 수 있어요.<br>
-      · 반영을 누르면 셀메이트에서 상품을 찾은 뒤 <b>확인 창</b>이 떠요. 그때 <b>이 탭을 보고 있어야</b> 해요 — 다른 탭을 보고 있으면 브라우저가 확인 창을 막아요(돌아오면 그때 떠요).<br>
-      · 처음에는 <b>한두 건만</b> 골라 반영한 뒤 셀메이트에서 값을 확인해 보세요. 확인이 끝나면 전체 선택으로 한 번에 반영할 수 있어요(상품 1개당 약 9초).
-      ${nNew ? `<br>· <span style="background:#fef3c7;color:#92400e;border-radius:99px;padding:1px 7px;font-size:.7rem;font-weight:800;">신규</span> = <b>신규 안정재고 편성 필요</b> 품목 ${nNew}건이에요(셀메이트 안정재고 CSV에 없던 품목). 셀메이트에서 카페24 상품명·옵션명과 같은 것을 찾아 반영하고, 못 찾으면 건너뜁니다.` : ''}</div>
-    ${S ? `<div style="background:#ecfdf5;border:1.5px solid #a7f3d0;border-radius:10px;padding:7px 12px;font-size:.78rem;color:#065f46;font-weight:700;margin-bottom:10px;"><i class="fa-solid fa-plug-circle-check"></i> 셀메이트 연결 스크립트 v${escHtml(String(S.version || ''))} 연결됨</div>` : stableBridgeHelp()}
-    ${stableApply.note ? `<div style="font-size:.76rem;color:#b45309;margin:8px 0;">${escHtml(stableApply.note)}</div>` : ''}
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        ${S ? `<span style="font-size:.74rem;color:#065f46;font-weight:700;"><i class="fa-solid fa-plug-circle-check"></i> 연결 스크립트 v${escHtml(String(S.version || ''))} 연결됨</span>` : ''}
+        <button class="toggle-btn" onclick="stableApplyClose()">닫기 ✕</button></div></div>
+    <details style="font-size:.78rem;color:#4b5563;line-height:1.7;margin-bottom:8px;"><summary style="cursor:pointer;font-weight:700;color:#4338ca;">사용법 <span style="font-weight:500;color:#6b7280;">— 체크한 옵션의 안정재고만 바뀌어요 · 반영할 값은 직접 바꿀 수 있어요</span></summary>
+      <ul style="margin:4px 0 0;padding-left:18px;">
+        <li>현재재고는 바꾸지 않아요. 셀메이트의 상품명·옵션명이 <b>정확히 같은 것만</b> 반영하고, 애매한 건 건너뜁니다. 바꾸기 전 값은 기록해 두어 되돌릴 수 있어요.</li>
+        <li><b>반영할 값</b> 칸을 눌러 다른 값으로 바꾸면 그 값으로 반영되고 그 줄이 체크돼요. <b>[추천 수량으로]</b>는 지금 목록의 값을 모두 추천 수량으로 되돌리고 체크해요.</li>
+        <li><b>늘릴 상품</b> = 추천이 셀메이트 지금 값보다 큰 옵션(신규 포함), <b>줄일 상품</b> = 작은 옵션. 다른 목록에서 체크한 줄도 함께 반영돼요.</li>
+        <li>반영을 누르면 셀메이트에서 상품을 찾은 뒤 <b>확인 창</b>이 떠요. 그때 <b>이 탭을 보고 있어야</b> 해요(다른 탭을 보고 있으면 브라우저가 확인 창을 막아요). 상품 1개당 약 9초.</li>
+        ${stableApply.rows.some(r => r.isNew) ? '<li><span style="background:#fef3c7;color:#92400e;border-radius:99px;padding:1px 7px;font-size:.7rem;font-weight:800;">신규</span> = 셀메이트 안정재고 CSV에 없던 품목. 셀메이트에서 같은 상품명·옵션명을 찾아 반영하고, 못 찾으면 건너뜁니다.</li>' : ''}
+      </ul></details>
+    ${S ? '' : stableBridgeHelp()}
+    ${stableApply.note ? `<div style="font-size:.76rem;color:#b45309;margin:4px 0;">${escHtml(stableApply.note)}</div>` : ''}
     <div id="stable-apply-result">${resultHtml || ''}</div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;">
-      <button class="toggle-btn" onclick="stableApplyAll(true)">전체 선택</button><button class="toggle-btn" onclick="stableApplyAll(false)">전체 해제</button>
-      ${nNew && nNew < stableApply.rows.length ? `<button class="toggle-btn" onclick="stableApplyPick(true)">신규만 선택</button><button class="toggle-btn" onclick="stableApplyPick(false)">기존만 선택</button>` : ''}
+    <div class="stb-ap-view">
+      <span class="qp">${vchip('all', `전체 ${fmt(stableApply.rows.length)}`)}${vchip('up', `<span class="stb-tri" style="color:#b91c1c;">▲</span> 늘릴 상품 ${fmt(nUp)}`)}${vchip('down', `<span class="stb-tri" style="color:#1d4ed8;">▼</span> 줄일 상품 ${fmt(nDown)}`)}</span>
+      <button class="toggle-btn" onclick="stableApplyRecAll()" title="이 목록의 반영할 값을 모두 추천 수량으로 바꾸고 체크해요" style="border-color:#a5b4fc;color:#4338ca;font-weight:700;"><i class="fa-solid fa-wand-magic-sparkles"></i> 추천 수량으로</button>
+      <span style="width:1px;height:20px;background:#e5e7eb;"></span>
+      <button class="toggle-btn" onclick="stableApplyAll(true)">${view === 'all' ? '전체 선택' : '이 목록 모두 선택'}</button><button class="toggle-btn" onclick="stableApplyAll(false)">${view === 'all' ? '전체 해제' : '이 목록 모두 해제'}</button>
+      ${nNew && nNew < vis.length ? `<button class="toggle-btn" onclick="stableApplyPick(true)">신규만 선택</button><button class="toggle-btn" onclick="stableApplyPick(false)">기존만 선택</button>` : ''}
       <span id="stable-apply-count" style="font-size:.8rem;color:#374151;"></span>
       <button id="stable-apply-go" class="btn-analyze" style="margin-left:auto;" onclick="stableApplyRun()"><i class="fa-solid fa-paper-plane"></i> 선택 항목 셀메이트에 반영</button></div>
-    <div id="stable-apply-why" style="font-size:.8rem;color:#b91c1c;font-weight:700;text-align:right;margin:-4px 0 8px;"></div>
-    <div id="stable-draft-note" style="font-size:.76rem;margin:-2px 0 8px;"></div>
-    <div class="table-wrap" style="max-height:46vh;overflow:auto;"><table style="width:100%;font-size:.8rem;"><thead><tr><th></th><th style="text-align:left;">상품명</th><th style="text-align:left;">옵션</th><th>기존</th><th></th><th title="추천 값이 미리 들어가 있어요 — 칸을 눌러 다른 값으로 바꾸면 그 값으로 반영돼요">반영할 값<div style="font-size:.64rem;font-weight:500;color:#6b7280;">추천 · 직접 바꿀 수 있어요</div></th><th>차이</th><th class="m-hide">1일 평균</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div id="stable-apply-why" style="font-size:.8rem;color:#b91c1c;font-weight:700;text-align:right;margin:-4px 0 6px;"></div>
+    <div id="stable-draft-note" style="font-size:.76rem;margin:-2px 0 6px;"></div>
+    <div class="table-wrap stb-ap-tw"><table class="stb-ap-tbl" style="width:100%;font-size:.8rem;"><thead><tr><th></th><th style="text-align:left;">상품명</th><th style="text-align:left;">옵션</th><th>기존</th><th></th><th title="추천 값이 미리 들어가 있어요 — 칸을 눌러 다른 값으로 바꾸면 그 값으로 반영돼요">반영할 값<div style="font-size:.64rem;font-weight:500;color:#6b7280;">추천 · 직접 바꿀 수 있어요</div></th><th>차이</th><th class="m-hide">1일 평균</th></tr></thead><tbody>${rows || `<tr><td colspan="8" style="color:#6b7280;padding:18px;">이 목록에는 옵션이 없어요.</td></tr>`}</tbody></table></div>`;
   stableApplyCount(); stableDraftNote();
 }
 function stableSameName(a, b) { return stkNorm(a) === stkNorm(b) && stkNorm(a) !== ''; }
@@ -16835,7 +16873,7 @@ async function stableHistXlsx() {
 async function stableApplyLogOpen() {
   if (!isAdmin()) { showToast('접근 권한이 없습니다'); return; }
   $('stable-apply-modal').style.display = 'flex';
-  const body = $('stable-apply-body');
+  const body = $('stable-apply-body'); body.classList.remove('stb-full');
   body.innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 반영 기록을 불러오는 중…</p></div>';
   try {
     const rows = await dbProxy('stable_apply_log?select=*&order=created_at.desc&limit=1000');
