@@ -5,6 +5,9 @@
 #      ②③은 공용 전송 함수 cafe24Write(주소 두 가지만 허용)를 쓴다. 금액·계좌·철회 필드는 보내지 않는다. 환불 수단은 신용카드(F)·계좌이체(G)·선불금(O) 중 하나만.
 #   (2026-10-05 네이버페이 취소 접수 cafe24AcceptNaverCancel을 넣었다가 공개 API가 거절해 제거 — 접수는 브라우저 연결 스크립트가 한다)
 #   (2026-09-29 품목 설정 쓰기 cafe24FixVariant를 만들었다가 사용자 결정으로 제거 — '상품 쓰기' 권한은 열지 않는다)
+#   ④ (2026-12-08 대표 요청서 '자동 진열'로 승인) 분류의 추천상품 영역(display_group 2·한국몰)에 상품 넣기·빼기 — 워크스페이스 앱이 아니라
+#      상품 등록 전용 앱(cafe24-product)의 c24pRecWrite 하나. 카페24 문서상 '상품 쓰기' 권한이라 워크스페이스 앱에는 여전히 넣지 않는다.
+#      모양 검사는 check_cafe24_product_writes.sh ⑦ (이 스크립트 끝에서 같이 부른다)
 # 사용: bash tools/check_cafe24_writes.sh   → 통과하면 OK, 위반이 있으면 목록과 함께 실패(1)
 cd "$(dirname "$0")/.." || exit 1
 bad=0
@@ -14,7 +17,7 @@ while IFS= read -r hit; do
   grep -q "cafe24api\|API_BASE" "$file" || continue
   case "$file" in
     supabase/functions/cafe24-oauth/index.ts) continue ;;   # OAuth 토큰 교환(주문 데이터 아님)
-    supabase/functions/cafe24-product/index.ts) continue ;; # 상품 등록 전용 앱(2026-11-25) — 아래 check_cafe24_product_writes.sh 가 따로 검사
+    supabase/functions/cafe24-product/index.ts) continue ;; # 상품 등록 전용 앱(2026-11-25) + 자동 진열 쓰기 통로(2026-12-08) — 아래 check_cafe24_product_writes.sh 가 따로 검사
     supabase/functions/cafe24-analytics/index.ts)
       ok=0
       for fn in cafe24MarkCollected cafe24Write cafe24CancelToRefunding cafe24CompleteRefund; do
@@ -46,4 +49,4 @@ grep -q 'cancellation|orders\\/\\d{8}-\\d{7}\\/refunds' $F || { echo "위반: ca
 n=$(grep -c "^async function cafe24[A-Z][A-Za-z]*(" supabase/functions/cafe24-analytics/index.ts); [ "$n" -le 4 ] || { echo "위반: cafe24 쓰기 함수가 $n개입니다(허용 4개: 수거 완료·공용 전송·취소처리중·환불완료)"; bad=1; }
 grep -q "mall.write_product" supabase/functions/cafe24-oauth/index.ts && { grep -n "mall.write_product" supabase/functions/cafe24-oauth/index.ts | grep -v "^[0-9]*:\s*//" | grep -q . && { echo "위반: 상품 쓰기(mall.write_product) 권한을 요청합니다"; bad=1; }; }
 bash tools/check_cafe24_product_writes.sh || bad=1
-[ "$bad" = 0 ] && echo "OK — 카페24 쓰기는 수거 완료 + 자사몰 취소 환불(취소처리중·환불완료) · 워크스페이스 앱엔 상품 쓰기 권한 없음" || exit 1
+[ "$bad" = 0 ] && echo "OK — 카페24 쓰기는 수거 완료 + 자사몰 취소 환불(취소처리중·환불완료) + 자동 진열(전용 앱으로 분류 추천상품 영역만) · 워크스페이스 앱엔 상품 쓰기 권한 없음" || exit 1

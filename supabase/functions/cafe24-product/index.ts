@@ -21,10 +21,11 @@
 //   GET  ?action=compare&product_no=&ref=  (관리자·상품관리) 우리가 만든 상품과 엑셀로 만든 상품의 설정 칸 비교
 //   POST ?action=upload_image  (상품관리) {npm_id, data(base64), mime} → 상세 본문용 사진을 카페24에 올리고 주소 — 이 시스템이 만든 상품만
 //   POST ?action=set_photos    (상품관리) {npm_id, urls[], thumb(data URI gif)} → 상세설명(사진 순서대로) + 대표이미지(gif, 대표이미지등록) — 3단계(2026-11-25)
+//   GET/POST ?action=autod_*   (관리자 로그인만) 자동 진열 — 분류 추천상품 영역을 최근 7일 주문 수 상위로(2026-12-08). 내용은 autodisp.ts, 쓰기는 아래 c24pRecWrite
 //   상품관리 서버는 x-sync-secret = **전용 비밀키 CAFE24P_SYNC_SECRET**으로 부른다(다른 연동의 NPM_SYNC_SECRET과 따로 — 보안 검토 2026-11-25) — 이 세 액션과 lookups만
 //
-// 안전장치 (카페24로 값을 보내는 곳은 c24pWrite 하나뿐)
-//   ① DELETE는 보내지 않는다 — 허용 목록 WRITE_RULES 에 없음
+// 안전장치 (카페24로 값을 보내는 곳은 c24pWrite + 자동 진열의 c24pRecWrite 둘뿐 — 뒤쪽은 분류 추천상품 영역(display_group 2·한국몰) 넣기·빼기만)
+//   ① c24pWrite 는 DELETE를 보내지 않는다 — 허용 목록 WRITE_RULES 에 없음 (DELETE 는 c24pRecWrite 의 '추천 영역에서 빼기' 하나뿐 — 상품도 분류 소속도 지우지 않는다)
 //   ② 허용 목록 밖의 주소·메서드는 거부
 //   ③ 상품을 만들 때는 진열·판매를 항상 'F'(숨김·판매 안 함)로 덮어쓴다
 //   ④ 상품번호가 들어가는 쓰기는 **이 시스템이 만든 상품(c24p_registry)** 일 때만 — 기존 상품은 못 건드린다
@@ -33,6 +34,7 @@
 // 필요 secrets: CAFE24_MALL_ID(공용), CAFE24P_CLIENT_ID, CAFE24P_CLIENT_SECRET, CAFE24P_SYNC_SECRET, AUTH_SECRET, CRON_SECRET, DASHBOARD_URL
 // ═══════════════════════════════════════════════
 import { handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
+import { handleAutodisp, type AdDeps, type AdExcluded, type AdUser, type RecGuard, type RecRow } from "./autodisp.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID") ?? "";
 const CLIENT_ID = Deno.env.get("CAFE24P_CLIENT_ID") ?? "";
@@ -253,6 +255,85 @@ async function c24pWrite(method: "POST" | "PUT", path: string, body: Record<stri
   if (!res.ok) throw new Error(`카페24 ${res.status}: ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
   return out;
 }
+
+// ═══ 자동 진열 — 두 번째 쓰기 통로: 분류의 '추천상품 영역'에 넣기·빼기 (2026-12-08 대표 요청서로 승인) ═══
+//   카페24 공식 문서상 분류 상품 넣기·빼기는 '상품 쓰기' 권한이라, 워크스페이스 앱(상품 쓰기 없음)이 아니라 이 전용 앱 토큰으로 한다(같은 날 대표 결정).
+//   c24pWrite 와 따로 둔 까닭: 저쪽은 '이 시스템이 만든 상품만'·DELETE 없음이 규칙이고, 이쪽은 모든 상품이 대상이되 **영역·몰·주소가 고정**이다.
+//   ① 주소는 /admin/categories/{분류}/products 두 가지 꼴뿐 — 넣기 POST(상품 1개), 빼기 DELETE(상품 1개)
+//   ② display_group = 2(추천상품), shop_no = 1(한국몰) 고정 — 일반상품 목록(1)·신상품 영역(3)·다른 몰에는 값을 보낼 수 없다
+//   ③ recGuard 가 만든 확인 정보가 있어야만 보낸다: 관리자 · 제외 분류 아님(설정값 + 카페24 자동 진열 목록을 그때 다시 읽음) ·
+//      넣는 상품은 그 분류의 일반상품 목록에 이미 있는 것 · 빼는 상품은 지금 추천 영역에 있는 것 · 3분 안
+//   ④ 보낼 때마다 c24p_log 에 기록. tools/check_cafe24_product_writes.sh 가 이 모양을 배포 전에 검사한다.
+const REC_GROUP = 2;
+const REC_SHOP = 1;
+const REC_GUARDS = new WeakSet<RecGuard>();
+const recNonce = () => `_=${Date.now()}${Math.floor(Math.random() * 1000)}`;   // 카페24 읽기 저장본 피하기(같은 주소는 몇 분 전 결과가 나옴 — 2026-12-08 실측)
+async function recList(catNo: number, group: 1 | 2 | 3): Promise<RecRow[]> {
+  if (!Number.isInteger(catNo) || catNo <= 0 || ![1, 2, 3].includes(group)) throw new Error("분류 번호 오류");
+  const b = await c24Get(`/admin/categories/${catNo}/products?shop_no=${REC_SHOP}&display_group=${group}&limit=1000&${recNonce()}`);
+  const rows = (b.products ?? []) as Record<string, unknown>[];
+  if (rows.length >= 1000) throw new Error("상품이 1000개 이상인 분류는 다루지 않아요");
+  return rows.map((p) => ({ product_no: Number(p.product_no), sequence_no: Number(p.sequence_no) || 0, auto_sort: p.auto_sort === true, fixed_sort: p.fixed_sort === true, sold_out: p.sold_out === true, not_for_sale: p.not_for_sale === true }));
+}
+// 제외 분류 = 설정값(autodisp_config 'rule') + 카페24 자동 진열 목록(분류의 추천상품 영역에 걸린 것)을 지금 읽은 것
+async function adExcluded(): Promise<AdExcluded> {
+  const r = await sb(`autodisp_config?k=eq.rule&select=v`);
+  if (!r.ok) throw new Error("자동 진열 설정을 읽지 못했어요");
+  const v = ((await r.json())[0]?.v ?? {}) as Record<string, unknown>;
+  const config = (Array.isArray(v.excluded) ? v.excluded : []).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0);
+  const count = Math.min(20, Math.max(1, Math.round(Number(v.count)) || 10));
+  const days = Math.min(30, Math.max(1, Math.round(Number(v.days)) || 7));
+  let live: number[] = [], liveError: string | null = null;
+  try {
+    const b = await c24Get(`/admin/autodisplay?shop_no=${REC_SHOP}&limit=100&${recNonce()}`);
+    live = ((b.autodisplay ?? []) as Record<string, unknown>[])
+      .filter((x) => Number(x.display_group) === REC_GROUP && x.use_main !== "T")
+      .map((x) => Number(x.category_no)).filter((n) => Number.isInteger(n) && n > 0);
+  } catch (e) { liveError = userMsg(e).slice(0, 200); }
+  return { config, live, liveError, count, days };
+}
+async function recGuard(catNo: number, user: AdUser): Promise<RecGuard> {
+  if (user.role !== "admin" || user.id === "npm") throw new Error("관리자만 실행할 수 있습니다");
+  if (!Number.isInteger(catNo) || catNo <= 0) throw new Error("분류 번호 오류");
+  const ex = await adExcluded();
+  if (ex.liveError) throw new Error("카페24 자동 진열 목록을 읽지 못해 실행하지 않았어요");
+  if (ex.live.includes(catNo) || ex.config.includes(catNo)) throw new Error("카페24 자동 진열 중인 분류라 바꾸지 않습니다");
+  const [g1, g2] = await Promise.all([recList(catNo, 1), recList(catNo, REC_GROUP)]);
+  const g: RecGuard = { catNo, role: user.role, members: new Set(g1.map((p) => p.product_no)), current: new Set(g2.map((p) => p.product_no)), at: Date.now() };
+  REC_GUARDS.add(g);
+  return g;
+}
+async function c24pRecWrite(op: "add" | "remove", catNo: number, productNo: number, guard: RecGuard, who: { name: string }): Promise<void> {
+  if (!REC_GUARDS.has(guard) || guard.catNo !== catNo || guard.role !== "admin" || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 추천상품 쓰기(확인 정보 없음)");
+  if (!Number.isInteger(catNo) || catNo <= 0 || !Number.isInteger(productNo) || productNo <= 0) throw new Error("허용되지 않은 추천상품 쓰기(번호)");
+  let path: string, method: "POST" | "DELETE", payload: string | undefined;
+  if (op === "add") {
+    if (!guard.members.has(productNo)) throw new Error(`이 분류의 일반상품 목록에 없는 상품은 추천 영역에 넣지 않습니다 (상품번호 ${productNo})`);
+    path = `/admin/categories/${catNo}/products`; method = "POST";
+    payload = JSON.stringify({ shop_no: REC_SHOP, request: { display_group: REC_GROUP, product_no: [productNo] } });
+  } else if (op === "remove") {
+    if (!guard.current.has(productNo)) throw new Error(`지금 추천 영역에 없는 상품은 빼지 않습니다 (상품번호 ${productNo})`);
+    path = `/admin/categories/${catNo}/products/${productNo}?display_group=${REC_GROUP}&shop_no=${REC_SHOP}`; method = "DELETE";
+  } else throw new Error("허용되지 않은 추천상품 쓰기(종류)");
+  let tok = await accessToken();
+  let last: Response | null = null;
+  for (let i = 0; i < 6; i++) {
+    try {
+      last = await fetch(`${API_BASE}${path}`, { method, headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json", "X-Cafe24-Api-Version": API_VERSION }, body: payload });
+    } catch {
+      await writeLog({ by_name: who.name, npm_id: null, method, path, status: 0, ok: false, note: "자동 진열 — 연결 끊김(응답 없음)" });
+      throw new Error(NET_MSG);
+    }
+    if (last.status === 401 && i === 0) { tok = await accessToken(true); continue; }
+    if (last.status === 429) { await sleep(Number(last.headers.get("Retry-After")) * 1000 || 1000 * 2 ** i); continue; }
+    break;
+  }
+  const res = last!;
+  const out = await res.json().catch(() => ({})) as Record<string, unknown>;
+  await writeLog({ by_name: who.name, npm_id: null, method, path, status: res.status, ok: res.ok, note: res.ok ? "자동 진열" : "자동 진열 — " + JSON.stringify(out.error ?? out).slice(0, 460) });
+  if (!res.ok) throw new Error(`카페24 ${res.status}: ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
+}
+const AD_DEPS: AdDeps = { get: c24Get, sb, recList, recGuard, recWrite: c24pRecWrite, excluded: adExcluded };
 
 // ═══ 3단계: 구글 드라이브 사진 → 상세설명·대표이미지 (2026-11-25) ═══
 // 드라이브 읽기는 상품관리 서버가 한다(구글 서비스 계정 키가 그쪽 Vercel에 있음) — 여기는 받은 사진을 카페24에 넣기만.
@@ -570,6 +651,12 @@ Deno.serve(async (req) => {
       if (!u) return json({ error: "로그인이 필요합니다" }, 401);
       if (u.role !== "admin") return json({ error: "관리자만 쓸 수 있습니다" }, 403);
       user = u;
+    }
+
+    // 자동 진열(2026-12-08) — 관리자 로그인만(상품관리 서버 비밀키로는 못 부른다). 내용은 autodisp.ts
+    if (action && action.startsWith("autod_")) {
+      if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
+      return await handleAutodisp(action, req, url, user, AD_DEPS);
     }
 
     if (action === "start_url") {

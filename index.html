@@ -91,8 +91,6 @@
       background: #4f46e5; color: #fff;
       border-color: transparent; box-shadow: 0 4px 14px rgba(79, 70, 229, .35);
     }
-    #disp-cfg label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
-    #disp-cfg input { border: 1.5px solid #d1d5db; border-radius: 7px; padding: 6px 9px; font-size:.82rem; outline: none; }
     .page-sec { display: none; }
     /* GIF 메이커(2026-11-26): 편집 화면이라 여백을 줄이고 창 폭·높이를 끝까지 쓴다 (showMenu가 body.gif-on을 켬) */
     body.gif-on .layout { max-width: none; }
@@ -486,9 +484,6 @@
       #sec-rwatch tbody td { padding:8px 8px; }
       #sec-rwatch thead th { padding:9px 8px; }
     }
-    /* 카테고리별 진열: 표 헤더 고정 + 지표 열(등록일~변동) 접기 */
-    #sec-disp .table-wrap thead th { position:sticky; top:0; background:#f8f9ff; z-index:2; }
-    #disp-result.cols-collapsed .dcol { display:none; }
     .filter-tabs { display:flex; gap:7px; margin-bottom:12px; flex-wrap:wrap; }
     .filter-tab {
       padding:6px 15px; border-radius:50px; border:1.5px solid #e5e7eb;
@@ -915,7 +910,7 @@
     <div class="menu-sec-body">
       <button class="menu-item" data-menu="perf" onclick="showMenu('perf')"><i class="fa-solid fa-chart-column" style="width:18px;text-align:center;color:#818cf8;"></i>종합 판매 데이터</button>
       <button class="menu-item" data-menu="an"   onclick="showMenu('an')"><i class="fa-solid fa-magnifying-glass-chart" style="width:18px;text-align:center;color:#818cf8;"></i>상품 분석</button>
-      <button class="menu-item" data-menu="disp" id="menu-disp" onclick="showMenu('disp')"><i class="fa-solid fa-table-cells-large" style="width:18px;text-align:center;color:#818cf8;"></i>카테고리별 진열</button>
+      <button class="menu-item" data-menu="autodisp" id="menu-autodisp" onclick="showMenu('autodisp')"><i class="fa-solid fa-ranking-star" style="width:18px;text-align:center;color:#818cf8;"></i>자동 진열</button>
       <button class="menu-item" data-menu="gmall" id="menu-gmall" onclick="showMenu('gmall')"><i class="fa-solid fa-earth-asia" style="width:18px;text-align:center;color:#818cf8;"></i>해외몰 관리</button>
       <button class="menu-item" id="menu-npm" title="상품 관리 시스템 — 같은 계정으로 자동 로그인, 새 탭으로 열립니다" onclick="npmOpen()"><i class="fa-solid fa-box-open" style="width:18px;text-align:center;color:#818cf8;"></i>상품 관리<i class="fa-solid fa-arrow-up-right-from-square" style="font-size:.66rem;color:#6b7280;margin-left:auto;"></i></button>
       <button class="menu-item" data-menu="upcal" id="menu-upcal" style="display:none;" onclick="showMenu('upcal')"><i class="fa-solid fa-calendar-days" style="width:18px;text-align:center;color:#818cf8;"></i>업로드 캘린더</button>
@@ -2281,9 +2276,6 @@
     </div>
   </div>
 
-  <!-- ════════════════════════════════════════
-       SECTION : 카테고리별 진열 (기능 설계 예정)
-  ════════════════════════════════════════ -->
   <!-- 해외몰 관리 (#gmall, 2026-12-03 사용자 요청): 일문몰·영문몰을 국문몰에 맞추는 버튼들. 카페24에 값을 보내는 일은 대표 맥(~/daily-ops 대기 프로그램)이 대신 한다 — 관리자만, 누르는 것은 대표 계정만 -->
   <div class="section-card page-sec" id="sec-gmall">
     <div class="section-header" style="cursor:default;">
@@ -2360,80 +2352,42 @@
     </div>
   </div>
 
-  <div class="section-card page-sec" id="sec-disp">
+  <!-- 자동 진열 (#autodisp, 2026-12-08 대표 요청서 — 관리자만): 카페24 '상품 자동 진열'(계정 전체 30개 한도)에 못 넣은 분류의
+       추천상품(Best Sellers)을 버튼으로 '최근 7일 주문 수 상위 10개'로 바꾼다. 서버 = cafe24-product 의 autod_* (쓰기는 c24pRecWrite 하나).
+       예전 '카테고리별 진열'(#disp — 진열 순서 계산 + CSV) 화면은 같은 날 이 메뉴로 바꾸며 지웠다. -->
+  <div class="section-card page-sec" id="sec-autodisp">
     <div class="section-header" style="cursor:default;">
-      <h2><span><i class="fa-solid fa-table-cells-large" style="color:#4f46e5;font-size:.9em;"></i></span> 카테고리별 진열</h2>
+      <h2><span><i class="fa-solid fa-ranking-star" style="color:#4f46e5;font-size:.9em;"></i></span> 자동 진열</h2>
     </div>
     <div class="section-body">
-      <div style="font-size:.82rem;color:#6b7280;margin-bottom:14px;">주간 진열 순서를 계산해 카페24 업로드용 CSV로 내보냅니다 (자동 반영 없음 · 검토 후 수동 업로드).</div>
-
-      <!-- STEP 1: 데이터 조회 -->
+      <div style="font-size:.8rem;color:#6b7280;margin-bottom:14px;line-height:1.7;">
+        · 고른 분류의 <b>추천상품(Best Sellers)</b>을 <b>최근 7일 주문 수가 많은 순서로 10개</b>로 바꿔요. 카페24 자동 진열(계정 전체 30개까지)에 못 넣은 분류에 써요.<br>
+        · 대상은 그 분류에 등록된 상품 가운데 <b>진열함·판매함</b>이면서 그 기간에 주문이 있는 상품이에요. <b>한국몰만</b> 바꿔요.<br>
+        · 일반상품 목록, 신상품 영역, 분류의 진열방식, 상품의 진열·판매 상태는 건드리지 않아요. 바뀌기 전 목록은 저장해 두고, 실행이 끝나면 카페24에서 다시 읽어 맞게 바뀌었는지 바로 알려 드려요.
+      </div>
       <div class="control-bar">
-        <label><i class="fa-regular fa-calendar"></i> 기준일</label>
-        <input type="date" id="dispDate" />
-        <button class="btn-analyze" id="btn-disp-fetch" onclick="dispFetch()">
-          <i class="fa-solid fa-cloud-arrow-down"></i> 데이터 조회
-        </button>
-        <div class="divider"></div>
-        <label>카테고리</label>
-        <select id="dispCategory" onchange="dispRender()" style="border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.88rem;min-width:150px;">
-          <option value="">선택</option>
-        </select>
-        <span style="font-size:.75rem;color:#6b7280;">최근 7일 + 21일 데이터를 캐시하고(순반품률은 기준일 3일 전부터 거슬러 7일, 배송완료일 기준), 설정 변경 시 재조회 없이 로컬에서 재계산합니다</span>
+        <label for="autod-main">대분류</label>
+        <select id="autod-main" onchange="autodMainChange()" style="border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.88rem;min-width:170px;"><option value="">불러오는 중…</option></select>
+        <label for="autod-sub">중분류</label>
+        <select id="autod-sub" onchange="autodTargetChanged()" disabled style="border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.88rem;min-width:190px;"><option value="">대분류를 먼저 골라 주세요</option></select>
+        <button class="btn-analyze" id="autod-btn-preview" onclick="autodPreview()"><i class="fa-solid fa-eye"></i> 미리보기</button>
       </div>
+      <div id="autod-catinfo" style="margin:12px 0;font-size:.82rem;line-height:1.7;"></div>
+      <div id="autod-preview"></div>
+      <div id="autod-result" style="margin-top:12px;"></div>
 
-      <!-- STEP 2: 설정 패널 -->
-      <details style="background:#f8f9ff;border:1.5px solid #e0e7ff;border-radius:12px;padding:12px 18px;margin-bottom:16px;">
-        <summary style="font-size:.88rem;font-weight:700;color:#4338ca;cursor:pointer;">설정 패널 <span style="font-weight:400;color:#6b7280;font-size:.75rem;">— 모든 상수 조정 가능, 변경 즉시 재계산</span></summary>
-        <div id="disp-cfg" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-top:12px;font-size:.82rem;color:#374151;">
-          <label>BEST 진열 개수 <input type="number" id="dcfg-bestmax" value="10" oninput="dispRenderSoon()" /></label>
-          <label>BEST 자격 풀 (21일 순판매 상위) <input type="number" id="dcfg-bestpool" value="20" oninput="dispRenderSoon()" /></label>
-          <label>한 페이지 상품 수 <input type="number" id="dcfg-pagesize" value="12" oninput="dispRenderSoon()" /></label>
-          <label>페이지당 섞어 넣을 BEST 수 <input type="number" id="dcfg-bestperpage" value="3" oninput="dispRenderSoon()" /></label>
-          <label>신상 블록 최대 개수 <input type="number" id="dcfg-newmax" value="12" oninput="dispRenderSoon()" /></label>
-          <label>신상 신선도 (일) <input type="number" id="dcfg-freshdays" value="21" oninput="dispRenderSoon()" /></label>
-          <label>랭킹 구간 끝 순위 <input type="number" id="dcfg-rankend" value="48" oninput="dispRenderSoon()" /></label>
-          <label>7일 가중치 <input type="number" step="0.05" id="dcfg-w7" value="0.7" oninput="dispRenderSoon()" /></label>
-          <label>축소추정 계수 <input type="number" step="0.05" id="dcfg-shrink" value="0.3" oninput="dispRenderSoon()" /></label>
-          <label>순반품률 사전평균 (비우면 자동=전사 평균) <input type="number" step="0.01" id="dcfg-priorloss" value="" placeholder="자동" oninput="dispRenderSoon()" /></label>
-          <label>순반품률 사전표본수 <input type="number" id="dcfg-priorn" value="20" oninput="dispRenderSoon()" /></label>
-          <label>반품 건당 비용 (원) <input type="number" id="dcfg-returncost" value="2000" oninput="dispRenderSoon()" /></label>
-          <label>결제 수수료율 (%) <input type="number" step="0.1" id="dcfg-feerate" value="3" oninput="dispRenderSoon()" /></label>
-          <label>포장·물류비 (건당 원) <input type="number" id="dcfg-shipcost" value="900" oninput="dispRenderSoon()" /></label>
-          <label>조기 강등 조회수 하한 (21일) <input type="number" id="dcfg-demote" value="210" oninput="dispRenderSoon()" /></label>
-          <label>신상 보호 — 성과평가 없이 신상 블록 유지 (조기 강등 안 함) <input type="checkbox" id="dcfg-protectnew" onchange="dispRender()" /></label>
-          <label>주력 판정: 조회수 기준 (21일) <input type="number" id="dcfg-coreviews" value="70" oninput="dispRenderSoon()" /></label>
-          <label>주력 판정: 상품수 기준 <input type="number" id="dcfg-corecount" value="30" oninput="dispRenderSoon()" /></label>
-          <label>트래픽 이상치 배수 <input type="number" id="dcfg-outlier" value="10" oninput="dispRenderSoon()" /></label>
-          <label>데이터부족 기준 (조회 중앙값 ×) <input type="number" step="0.05" id="dcfg-evidence" value="0.5" oninput="dispRenderSoon()" /></label>
-          <label>데이터부족: 최소 판매량 (21일) <input type="number" id="dcfg-minsales" value="10" oninput="dispRenderSoon()" /></label>
-        </div>
+      <details id="autod-lastbox" open style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-top:18px;">
+        <summary style="font-size:.88rem;font-weight:700;color:#374151;cursor:pointer;">분류별 마지막 실행</summary>
+        <div id="autod-last" style="margin-top:10px;"></div>
       </details>
-
-      <!-- 시즌 제외 상품 모아보기 (전 카테고리 공통 — 카테고리를 고르지 않아도 열람·복원 가능) -->
-      <details id="disp-season-panel" ontoggle="if(this.open)dispLoadSeasonPanel()"
-               style="background:#fff7ed;border:1.5px solid #fed7aa;border-radius:12px;padding:12px 18px;margin-bottom:16px;">
-        <summary style="font-size:.88rem;font-weight:700;color:#c2410c;cursor:pointer;">시즌 제외 상품 모아보기 <span id="disp-season-count" style="font-weight:400;color:#6b7280;font-size:.75rem;">— 펼치면 불러옵니다</span></summary>
-        <div id="disp-season-list" style="margin-top:12px;"></div>
+      <details id="autod-logbox" ontoggle="if(this.open)autodLogLoad()" style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-top:10px;">
+        <summary style="font-size:.88rem;font-weight:700;color:#374151;cursor:pointer;">실행 기록 <span style="font-weight:400;color:#6b7280;font-size:.75rem;">— 분류 번호 · 시각 · 실행한 사람 · 바뀌기 전 / 바뀐 뒤 목록</span></summary>
+        <div id="autod-log" style="margin-top:10px;"></div>
       </details>
-
-      <!-- STEP 3: 요약 + 결과 -->
-      <div id="disp-summary" style="display:none;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px;"></div>
-      <div id="disp-notes" style="display:none;background:#fffbeb;border:1.5px solid #fde68a;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.82rem;color:#78350f;line-height:1.6;"></div>
-      <div id="disp-result">
-        <div class="empty-state">
-          <div class="es-icon"><i class="fa-regular fa-folder-open"></i></div>
-          <p>기준일을 선택하고 <strong>데이터 조회</strong> 후 카테고리를 선택하세요.</p>
-        </div>
-      </div>
-
-      <!-- STEP 4: 내보내기 -->
-      <div id="disp-export" style="display:none;margin-top:16px;gap:10px;align-items:center;flex-wrap:wrap;">
-        <button class="btn-analyze" onclick="dispExportCSV('best')" style="background:#f59e0b;"><i class="fa-solid fa-download"></i> BEST 진열 CSV</button>
-        <button class="btn-analyze" onclick="dispExportCSV('normal')"><i class="fa-solid fa-download"></i> 일반 진열 CSV</button>
-        <button onclick="dispSaveSnapshot()" style="background:#f3f4f6;border:1.5px solid #d1d5db;border-radius:8px;padding:9px 16px;font-size:.82rem;cursor:pointer;font-weight:600;">주간 스냅샷 저장 + JSON</button>
-        <span style="font-size:.75rem;color:#6b7280;">두 파일은 <strong>양식이 같고 따로 업로드</strong>합니다 · BEST는 선별된 상위 상품만, 일반은 카테고리 <strong>전체 상품</strong>(BEST 포함, 일부만 올리면 순서가 깨짐) · 스냅샷은 다음 주 순위 변동 비교용</span>
-      </div>
+      <details id="autod-cfgbox" style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-top:10px;">
+        <summary style="font-size:.88rem;font-weight:700;color:#374151;cursor:pointer;">설정 <span style="font-weight:400;color:#6b7280;font-size:.75rem;">— 제외 분류(카페24 자동 진열 중인 분류)</span></summary>
+        <div id="autod-cfg" style="margin-top:10px;"></div>
+      </details>
     </div>
   </div>
 
@@ -4219,7 +4173,7 @@ function applyRole() {
   $('menu-board').style.display = isAdmin() ? '' : 'none';   // 대표 회의보드 = 관리자 전용 (사용자 결정 2026-08-19)
   $('menu-proj').style.display = isAdmin() ? '' : 'none';    // 프로젝트 관리 = 관리자 전용 (사용자 결정 2026-08-19)
   $('menu-cr').style.display = isAdmin() && !isCS() ? '' : 'none';
-  $('menu-disp').style.display = isAdmin() && !isCS() ? '' : 'none';
+  $('menu-autodisp').style.display = isAdmin() && !isCS() ? '' : 'none';   // 자동 진열(2026-12-08, 예전 '카테고리별 진열' 자리) = 관리자만
   $('menu-gmall').style.display = isAdmin() ? '' : 'none';   // 해외몰 관리(2026-12-03) = 관리자만
   $('menu-stable').style.display = isAdmin() && !isCS() ? '' : 'none';
   $('menu-adv').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none';   // MD도 광고 효율 접근
@@ -11744,8 +11698,6 @@ async function loadAnCategories() {
       opt.value = c.category_no;
       opt.textContent = '  '.repeat((c.category_depth || 1) - 1) + c.category_name;
       sel.appendChild(opt);
-      const dispSel = $('dispCategory');
-      if (dispSel) dispSel.appendChild(opt.cloneNode(true));
     });
   } catch (e) { console.error('카테고리 로드 실패:', e); }
 }
@@ -14241,625 +14193,280 @@ async function projDelete() {
 }
 
 /* ──────────────────────────────
-   카테고리별 진열 — 주간 진열 순서 자동 계산 (관리자 전용)
-   설계 원칙 (설계문서 9항 — 임의 변경 금지):
-   · 신상 블록은 억지로 채우지 않음 · 하드필터에 반품률 미포함(이중 차감 방지)
-   · K는 카테고리 평균 조회수에 비례 · 마진 미보유 상품은 추정하지 않고 제외+경고
-   · 트래픽 이상치는 배지만(점수 개입 없음) · 품절은 명시 설정값만(재고 수량 금지)
-   · BEST는 판매량 자격 → 마진 선별의 2단 (표시광고법)
-   · BEST는 상단 BEST 영역과 일반 진열 양쪽에 들어가며, 일반 진열에서는 페이지별로 섞인다
+   검색·숫자 칸 공용 지연 렌더 (2026-10-01 성능 점검): 상품 분석(653행 30ms)·종합 판매 데이터(719행 51ms)·안정재고·재고 입고 점검 표를
+   글자마다 통째로 다시 그려 타이핑이 끊기던 것 → 입력이 200ms 멈추면 한 번. 결과 화면은 같다(전역 함수 이름으로 호출).
+   (예전 '카테고리별 진열' 코드 구역에 있던 것 — 그 화면은 2026-12-08에 지웠고 이 함수는 여러 화면이 써서 남김)
 ────────────────────────────── */
-const DISP_SNAP_KEY = 'dnrb_disp_snapshots';
-const dispState = {
-  metrics: null, period: null, members: {}, info: {}, order: null, best: null, catNo: null,
-  sel: new Set(),            // 표에서 체크한 상품 (시즌 제외 일괄 처리용)
-  lastSelIdx: null,          // Shift+클릭 범위 선택 기준
-  colsCollapsed: false,      // 지표 열(등록일~변동) 접힘 여부
-  seasonRows: null,          // 시즌 제외 전체 목록 (모아보기 패널용)
-};
-
-/* 설정 패널 입력용 디바운스 — 키 입력마다 384행 표를 재계산하면 타이핑이 버벅여서,
-   입력이 멈춘 뒤 250ms에 한 번만 재렌더 (결과는 dispRender와 동일) */
-let __dispRenderT = null;
-function dispRenderSoon() { clearTimeout(__dispRenderT); __dispRenderT = setTimeout(dispRender, 250); }
-// 검색·숫자 칸 공용 지연 렌더 (2026-10-01 성능 점검): 상품 분석(653행 30ms)·종합 판매 데이터(719행 51ms)·안정재고·재고 입고 점검 표를
-// 글자마다 통째로 다시 그려 타이핑이 끊기던 것 → 입력이 200ms 멈추면 한 번. 결과 화면은 같다(전역 함수 이름으로 호출).
 const __renderSoonT = {};
 function renderSoon(name, ms) { clearTimeout(__renderSoonT[name]); __renderSoonT[name] = setTimeout(() => { if (typeof window[name] === 'function') window[name](); }, ms || 200); }
 
-function dispCfg() {
-  const n = id => parseFloat($(id).value) || 0;
-  return {
-    bestMax: n('dcfg-bestmax'), bestPool: n('dcfg-bestpool'),
-    pageSize: n('dcfg-pagesize'), bestPerPage: n('dcfg-bestperpage'),
-    newMax: n('dcfg-newmax'), freshDays: n('dcfg-freshdays'), rankEnd: n('dcfg-rankend'),
-    w7: n('dcfg-w7'), shrink: n('dcfg-shrink'),
-    priorLoss: n('dcfg-priorloss'), priorN: n('dcfg-priorn'),
-    returnCost: n('dcfg-returncost'), feeRate: n('dcfg-feerate') / 100, shipCost: n('dcfg-shipcost'),
-    demoteViews: n('dcfg-demote'), protectNew: $('dcfg-protectnew').checked,
-    coreViews: n('dcfg-coreviews'), coreCount: n('dcfg-corecount'),
-    outlierMult: n('dcfg-outlier'), evidenceRatio: n('dcfg-evidence'), minSales: n('dcfg-minsales'),
-  };
+/* ──────────────────────────────
+   자동 진열 (#autodisp, 2026-12-08 대표 요청서 — 관리자만)
+   분류의 추천상품(Best Sellers, display_group 2·한국몰)을 '최근 7일 주문 수 상위 10개'로 바꾸는 버튼.
+   · 서버 = cafe24-product 함수의 autod_state / autod_preview / autod_run / autod_revert / autod_log / autod_config
+     (상품 등록 전용 카페24 앱의 권한으로 — 분류 상품 넣기·빼기는 카페24 문서상 '상품 쓰기'라 워크스페이스 앱으로는 못 한다)
+   · 화면은 계산하지 않는다: 순위·대상·제외 분류 판단은 모두 서버. 화면은 미리보기에서 본 목록(expect)을 그대로 보내고,
+     서버가 다시 계산한 목록과 다르면 실행하지 않고 새 목록을 돌려준다.
+   · 실행 결과의 ✓/✗ 는 서버가 실행 뒤 카페24에서 다시 읽어 비교한 값(checks)이다.
+────────────────────────────── */
+const autodState = { loaded: false, loading: false, st: null, plan: null, busy: false };
+async function autodCall(action, body) {
+  const res = await fetch(fnUrl('cafe24-product', { action }), body ? { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) } : { headers: sbHeaders() });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(d.error || ('오류 ' + res.status)); e.data = d; e.status = res.status; throw e; }
+  return d;
 }
+const autodWhen = (at) => at ? new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const autodKind = (k) => k === 'revert' ? '되돌리기' : '진열 실행';
+const autodBox = (kind, html) => {
+  const c = { ok: ['#ecfdf5', '#a7f3d0', '#065f46'], warn: ['#fffbeb', '#fde68a', '#78350f'], bad: ['#fef2f2', '#fecaca', '#991b1b'], info: ['#f9fafb', '#e5e7eb', '#374151'] }[kind] || ['#f9fafb', '#e5e7eb', '#374151'];
+  return `<div style="background:${c[0]};border:1.5px solid ${c[1]};color:${c[2]};border-radius:10px;padding:10px 14px;font-size:.82rem;line-height:1.7;">${html}</div>`;
+};
+function autodCats() { return (autodState.st && autodState.st.categories) || []; }
+function autodCat(no) { return autodCats().find(c => c.no === Number(no)) || null; }
+function autodIsAuto(no) { const s = autodState.st; return !!s && (s.auto_live.includes(Number(no)) || s.excluded.includes(Number(no))); }
+function autodName(no) { const c = autodCat(no); if (!c) return '분류 ' + no; const p = c.depth > 1 ? autodCat(c.parent) : null; return (p ? p.name + ' › ' : '') + c.name; }
+function autodOpt(c) { return `<option value="${c.no}">${escHtml(c.name + (autodIsAuto(c.no) ? ' · 자동 진열 중' : ''))}</option>`; }
 
-/* STEP 1 — 원본 데이터 조회 (캐시: 설정 변경 시 재조회하지 않고 로컬 재계산) */
-async function dispFetch() {
-  if (!isAdmin()) { showToast('접근 권한이 없습니다'); return; }
-  const end = $('dispDate').value;
-  if (!end) { showToast('기준일을 선택해주세요'); return; }
-  const btn = $('btn-disp-fetch');
-  btnBusy(btn, '조회 중');
-  try {
-    const d = await anGet({ action: 'displaymetrics', end_date: end });
-    dispState.metrics = d.metrics;
-    dispState.period = d.period;
-    dispState.members = {}; dispState.info = {};   // 기준일 변경 → 캐시 무효화
-    showToast(`지표 조회 완료 (7일 ${d.period.start7}~ · 21일 ${d.period.start21}~ · 순반품률 ${d.period.loss_start}~${d.period.loss_end}) — 카테고리를 선택하세요`);
-    if ($('dispCategory').value) await dispRender();
-  } catch (e) { showToast('조회 실패: ' + e.message); console.error(e); }
-  finally { btnIdle(btn, '<i class="fa-solid fa-cloud-arrow-down"></i> 데이터 조회'); }
-}
-
-async function dispEnsureCategory(catNo) {
-  if (!dispState.members[catNo]) {
-    const d = await anGet({ action: 'category_products', category_no: catNo });
-    dispState.members[catNo] = d.product_nos || [];
-    if (d.truncated) showToast('상품 1,000개 초과 카테고리 — 일부만 조회됐습니다');
-  }
-  const need = dispState.members[catNo].filter(no => !dispState.info[no]);
-  for (let i = 0; i < need.length; i += 150) {
-    const d = await anGet({ action: 'productinfo', product_nos: need.slice(i, i + 150).join(',') });
-    for (const p of (d.products || [])) dispState.info[p.product_no] = p;
-  }
-}
-
-/* 계산 본체 — 설계문서 4장 그대로 구현 */
-function dispCompute(catNo) {
-  const cfg = dispCfg();
-  const endMs = new Date($('dispDate').value + 'T23:59:59').getTime();
-  const day = 24 * 3600 * 1000;
-  const members = dispState.members[catNo] || [];
-
-  // 사전평균 자동 계산: 조회 시점의 전사 순반품률(Σ반품 ÷ Σ배송완료) — 설정에 값을 넣으면 그 값이 우선
-  let sumDel = 0, sumRet = 0;
-  for (const m of Object.values(dispState.metrics)) { sumDel += m.del7 || 0; sumRet += m.ret7 || 0; }
-  const priorLoss = cfg.priorLoss > 0 ? cfg.priorLoss : (sumDel > 0 ? sumRet / sumDel : 0.12);
-
-  const rows = members.map(no => {
-    const inf = dispState.info[no];
-    const m = dispState.metrics[no] || { v7: 0, v21: 0, q7: 0, q21: 0, amt7: 0, amt21: 0, del7: 0, ret7: 0 };
-    const v7 = m.v7, v14 = Math.max(0, m.v21 - m.v7);          // 직전 14일 = 21일 − 7일 (중복 방지)
-    const q7 = m.q7, q14 = Math.max(0, m.q21 - m.q7);
-    const price = inf ? toNum(inf.price) : 0, supply = inf ? toNum(inf.supply_price) : 0;
-    const unitMargin = price * (1 - cfg.feeRate) - supply - cfg.shipCost;
-    const marginMissing = !(price > 0 && supply > 0);
-    // 4-2 보정순반품률 (사전평균으로 평활, 1.0 클리핑) — '판매 성과'와 동일 기준(delivered_date, R40/R30/R34), 창 = 기준일 −9일 ~ −3일
-    const loss = Math.min(1, (m.ret7 + cfg.priorN * priorLoss) / (m.del7 + cfg.priorN));
-    const net7 = q7 * (1 - loss), net14 = q14 * (1 - loss), net21 = m.q21 * (1 - loss);
-    const rm7 = marginMissing ? 0 : net7 * unitMargin - q7 * loss * cfg.returnCost;
-    const rm14 = marginMissing ? 0 : net14 * unitMargin - q14 * loss * cfg.returnCost;
-    const rm21 = marginMissing ? 0 : net21 * unitMargin - m.q21 * loss * cfg.returnCost;
-    const ageDays = inf && inf.created_date ? (endMs - new Date(inf.created_date).getTime()) / day : 9999;
-    // 4-1 하드 필터: "팔 수 없는 상태"만 — 반품률·재고수량은 절대 사용하지 않음
-    const reasons = [];
-    if (!inf) reasons.push('상품정보 없음');
-    else if (String(inf.sold_out) === 'T') reasons.push('품절 설정');
-    if (inf && marginMissing) reasons.push('마진 데이터 없음');
-    return {
-      no, code: inf ? inf.product_code : '', name: inf ? inf.product_name : '(정보 없음 #' + no + ')',
-      created: inf ? String(inf.created_date).slice(0, 10) : '', ageDays,
-      v7, v14, v21: m.v21, q7, q14, q21: m.q21, del7: m.del7, ret7: m.ret7,
-      price, supply, unitMargin, marginMissing, loss, net7, net14, net21, rm7, rm14, rm21,
-      excluded: reasons.length > 0, reasons,
-      adj7: 0, adj14: 0, score: 0, outlier: false, zone: '', rank: 0, demoted: false, seasonOut: false, bestRank: 0,
-    };
-  });
-
-  // 시즌 제외 (MD 수동 지정, 상품 단위 — 전 카테고리 공통): 통계·BEST·신상·랭킹에서 빼고 하단 배치
-  const seasonSet = dispState.seasonOut || new Set();
-  for (const r of rows) r.seasonOut = !r.excluded && seasonSet.has(r.no);
-
-  const passed = rows.filter(r => !r.excluded && !r.seasonOut);
-
-  // 4-3 축소추정 — 평균은 하드필터 통과 상품만으로, K는 카테고리 평균 조회수에 비례
-  const avg = t => {
-    const sumRM = passed.reduce((s, r) => s + r['rm' + t], 0);
-    const sumV = passed.reduce((s, r) => s + r['v' + t], 0);
-    return {
-      mpv: sumV > 0 ? sumRM / sumV : 0,
-      K: (passed.length > 0 ? sumV / passed.length : 0) * cfg.shrink,
-    };
-  };
-  const a7 = avg(7), a14 = avg(14);
-  for (const r of rows) {
-    r.adj7 = (r.v7 + a7.K) > 0 ? (r.rm7 + a7.K * a7.mpv) / (r.v7 + a7.K) : 0;
-    r.adj14 = (r.v14 + a14.K) > 0 ? (r.rm14 + a14.K * a14.mpv) / (r.v14 + a14.K) : 0;
-    r.score = cfg.w7 * r.adj7 + (1 - cfg.w7) * r.adj14;   // 4-4 최종 점수
-  }
-
-  // 4-6 트래픽 이상치 (배지만 — 점수 개입·필터링 없음)
-  const v21s = passed.map(r => r.v21).sort((a, b) => a - b);
-  const median = v21s.length ? v21s[Math.floor(v21s.length / 2)] : 0;
-  const outlierBar = median * cfg.outlierMult;
-  if (outlierBar > 0) for (const r of passed) r.outlier = r.v21 >= outlierBar;
-
-  // 4-7 카테고리 등급 자동 판정 (매번 재판정 — 고정 금지)
-  const coreN = passed.filter(r => r.v21 >= cfg.coreViews).length;
-  const major = coreN >= cfg.coreCount;
-
-  // 4-5 ① BEST: 21일 순판매량 상위 N 자격 → 그중 실현마진 상위 N 선별 (주력만)
-  let best = [];
-  if (major) {
-    best = [...passed].sort((a, b) => b.net21 - a.net21).slice(0, cfg.bestPool)
-      .sort((a, b) => b.rm21 - a.rm21).slice(0, cfg.bestMax);
-  }
-  best.forEach((r, i) => { r.bestRank = i + 1; });
-  const bestSet = new Set(best.map(r => r.no));
-
-  // ② 신상 블록: freshDays 이내·최신순·최대 N개 — 미만이어도 채우지 않음
-  let fresh = passed.filter(r => !bestSet.has(r.no) && r.ageDays <= cfg.freshDays)
-    .sort((a, b) => (b.created > a.created ? 1 : -1))
-    .slice(0, cfg.newMax);
-  // 조기 강등: 7일 경과 & 21일 조회수 충분 & 블록 내 점수 하위 25%
-  // (신상 보호 켜면 건너뜀 — 신선도 이내 신상은 성과와 무관하게 신상 블록 유지, 상품팀 요청 2026-08-11)
-  if (!cfg.protectNew && fresh.length >= 4) {
-    const sorted = [...fresh].sort((a, b) => a.score - b.score);
-    const bottom = new Set(sorted.slice(0, Math.ceil(fresh.length * 0.25)).map(r => r.no));
-    fresh = fresh.filter(r => {
-      const demote = bottom.has(r.no) && r.ageDays >= 7 && r.v21 >= cfg.demoteViews;
-      if (demote) r.demoted = true;
-      return !demote;
-    });
-  }
-  const freshSet = new Set(fresh.map(r => r.no));
-
-  // ③④ 나머지: 주력은 점수순 / 비주력은 현재 진열 순서 유지(MD 수동 구간)
-  // 데이터부족 가드(주력만): 21일 조회수 < max(50, 카테고리 중앙값 × 비율) 또는 21일 판매량 < 최소치면
-  // 점수를 신뢰하지 않고 '데이터부족' 구간으로 하강 — 소표본 요행(조회 수십 회 + 우연한 1~2건 구매)이
-  // 검증 상품 위로 오는 것 방지. 판매량 조건이 핵심(요행 상품은 판매 자체가 극소)
-  const evidenceBar = major ? Math.max(50, median * cfg.evidenceRatio) : 0;
-  let rest = passed.filter(r => !bestSet.has(r.no) && !freshSet.has(r.no));
-  let lowEv = [];
-  if (major) {
-    const weak = r => r.v21 < evidenceBar || r.q21 < cfg.minSales;
-    lowEv = rest.filter(weak).sort((a, b) => b.score - a.score);
-    rest = rest.filter(r => !weak(r));
-    rest.sort((a, b) => b.score - a.score);
-  }
-  const lowEvSet = new Set(lowEv.map(r => r.no));
-  const seasonOut = rows.filter(r => r.seasonOut).sort((a, b) => b.score - a.score);
-  const excluded = rows.filter(r => r.excluded).sort((a, b) => b.score - a.score);
-
-  // 일반 진열의 기본 줄기 (BEST는 여기서 빠졌다가 아래에서 페이지별로 섞여 들어감)
-  const base = [...fresh, ...rest, ...lowEv, ...seasonOut, ...excluded];
-
-  // 최종 순서 = 카페24 '일반 진열' 업로드 파일 순서 (전체 상품 포함 + BEST 섞임)
-  const order = dispMixBest(base, best, cfg.pageSize, cfg.bestPerPage, fresh.length,
-                            dispSeed(catNo, $('dispDate').value));
-  let pos = 0;
-  for (const r of order) {
-    r.rank = ++pos;
-    if (bestSet.has(r.no)) r.zone = 'BEST';
-    else if (freshSet.has(r.no)) r.zone = '신상';
-    else if (r.seasonOut) r.zone = '시즌제외';
-    else if (r.excluded) r.zone = '제외';
-    else if (lowEvSet.has(r.no)) r.zone = '데이터부족';
-    else if (!major) r.zone = '수동검토';
-    else r.zone = r.rank <= cfg.rankEnd ? '랭킹' : '하위';
-  }
-
-  return {
-    order, best, fresh, excluded, passed, major, coreN, a7, a14, median, outlierBar,
-    evidenceBar, lowEvN: lowEv.length, seasonOutN: seasonOut.length,
-    priorLoss, priorAuto: !(cfg.priorLoss > 0),
-    marginMissingN: rows.filter(r => r.reasons.includes('마진 데이터 없음')).length,
-  };
-}
-
-/* BEST 상품을 일반 진열에 페이지 단위로 섞어 넣는다.
-   BEST 상단 블록에서 이미 노출되는 상위 상품일수록 일반 진열에서는 뒤 페이지로 보내,
-   페이지를 넘길수록 새로운 강자를 만나게 하는 배치 (사용자 요청).
-     예) BEST 10개·페이지 12칸·페이지당 3개
-         1페이지 ← 8·9·10위, 2페이지 ← 5·6·7위, 3페이지 ← 2·3·4위, 4페이지 ← 1위
-   페이지 안 위치는:
-     · 1페이지 — 신상이 맨 위, BEST는 신상 다음 자리들 중 **무작위** (기준일·카테고리별 고정 씨앗)
-     · 2페이지부터 — 12칸을 3등분(4칸)해 각 묶음 맨 앞(1·5·9번째 자리) */
-/* 요약 타일용 배분 설명 — 예: "1p←8·9·10위, 2p←5·6·7위, 3p←2·3·4위, 4p←1위" */
-function dispMixSummary(n, perPage) {
-  if (n < 1 || perPage < 1) return '';
-  const ranks = Array.from({ length: n }, (_, i) => i + 1);
-  const parts = [];
-  for (let p = 1; ranks.length; p++) parts.push(`${p}p←${ranks.splice(-perPage).join('·')}위`);
-  return parts.join(', ');
-}
-
-/* 씨앗값 기반 난수 (mulberry32) — 같은 기준일·카테고리면 항상 같은 배치가 나오게 한다.
-   매번 다르게 섞으면 화면에서 검토한 순서와 내려받은 CSV가 달라져 업로드 사고가 난다. */
-function dispRng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function dispSeed(catNo, dateStr) {
-  const s = String(catNo) + '|' + String(dateStr);
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-
-function dispMixBest(base, best, pageSize, perPage, freshCount, seed) {
-  const rest = [...base];
-  if (!best.length || pageSize < 1 || perPage < 1) return rest;
-
-  // 약한 쪽(뒤)부터 잘라내므로 groups[0]이 1페이지에 들어갈 가장 약한 묶음이 된다
-  const remain = [...best];
-  const groups = [];
-  while (remain.length) groups.push(remain.splice(-perPage));
-
-  const step = Math.max(1, Math.floor(pageSize / perPage));
-  const rand = dispRng(seed);
-  const out = [];
-  let carry = [];                                          // 1페이지에 자리가 모자라 밀린 BEST
-
-  for (let g = 0; rest.length || g < groups.length || carry.length; g++) {
-    const grp = carry.concat(groups[g] || []);
-    carry = [];
-    const page = new Array(pageSize).fill(null);
-
-    if (g === 0) {
-      // 1페이지: 신상이 맨 위 → BEST는 신상 다음 자리들 중에서 무작위로 (사용자 요청)
-      const freshOnPage = Math.min(freshCount, pageSize);
-      for (let i = 0; i < freshOnPage && rest.length; i++) page[i] = rest.shift();
-      const free = [];
-      for (let i = freshOnPage; i < pageSize; i++) free.push(i);
-      const put = Math.min(grp.length, free.length);
-      for (let k = 0; k < put; k++) {
-        page[free.splice(Math.floor(rand() * free.length), 1)[0]] = grp[k];
-      }
-      carry = grp.slice(put);                              // 신상이 페이지를 다 채운 경우 다음 장으로
-    } else {
-      // 2페이지부터는 그대로 — 12칸을 3등분(4칸)해 각 묶음 맨 앞(1·5·9번째)에 하나씩
-      let slots = 0;
-      for (let i = 0; i < pageSize; i++) {
-        const bi = i % step === 0 ? i / step : -1;
-        if (bi < 0) continue;
-        slots++;
-        if (bi < grp.length) page[i] = grp[bi];
-      }
-      carry = grp.slice(slots);        // 자리보다 많으면 다음 장으로 (BEST가 사라지지 않게)
-    }
-    for (let i = 0; i < pageSize; i++) if (page[i] === null && rest.length) page[i] = rest.shift();
-
-    const filled = page.filter(Boolean);
-    if (!filled.length) break;                             // 더 넣을 게 없으면 종료
-    out.push(...filled);
-  }
-  return out;
-}
-
-async function dispRender() {
-  const catNo = Number($('dispCategory').value);
-  if (!dispState.metrics || !catNo) return;
-  try { await dispEnsureCategory(catNo); }
-  catch (e) { showToast('카테고리 데이터 조회 실패: ' + e.message); return; }
-  if (!dispState.seasonOut) await dispLoadSeasonOut();
-  const cfg = dispCfg();
-  const R = dispCompute(catNo);
-  dispState.order = R.order;
-  dispState.best = R.best;
-  dispState.catNo = catNo;
-
-  // 요약 카드 (STEP 3)
-  const tile = (label, val, sub, warn) => `
-    <div style="background:${warn ? '#fef2f2' : '#f8f9ff'};border:1.5px solid ${warn ? '#fecaca' : '#e0e7ff'};border-radius:12px;padding:12px 14px;">
-      <div style="font-size:.75rem;color:#6b7280;font-weight:600;margin-bottom:4px;">${label}</div>
-      <div style="font-size:1rem;font-weight:800;color:${warn ? '#b91c1c' : '#1e1b4b'};">${val}</div>
-      ${sub ? `<div style="font-size:.7rem;color:#6b7280;margin-top:3px;">${sub}</div>` : ''}
-    </div>`;
-  const reasonCnt = {};
-  R.excluded.forEach(r => r.reasons.forEach(x => reasonCnt[x] = (reasonCnt[x] || 0) + 1));
-  $('disp-summary').innerHTML =
-    tile('카테고리 등급', R.major ? '주력' : '비주력', `21일 조회 ${cfg.coreViews}+ 상품 ${R.coreN}개 (기준 ${cfg.coreCount}개)`, !R.major) +
-    tile('BEST 진열', `${R.best.length}개`, R.best.length
-      ? `일반 진열에는 페이지당 ${cfg.bestPerPage}개씩 뒤 순위부터 섞여 들어감 (${dispMixSummary(R.best.length, cfg.bestPerPage)}) · 1페이지는 신상 다음 자리에 무작위 배치`
-      : '비주력 카테고리는 BEST를 선별하지 않습니다', !R.best.length) +
-    tile('신상 블록', `${R.fresh.length}개`, (cfg.protectNew ? '보호 켜짐 — 조기 강등 안 함 · ' : '') + `${cfg.freshDays}일 이내` + (R.fresh.length < cfg.newMax ? ` · 최대 ${cfg.newMax}개 미만 — 억지로 채우지 않음` : ''), R.fresh.length < cfg.newMax) +
-    tile('하드 필터 제외', `${R.excluded.length}개`, Object.entries(reasonCnt).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음', R.excluded.length > 0) +
-    tile('마진 데이터 누락', `${R.marginMissingN}개`, '계산 제외 — 카페24에 공급가 입력 필요', R.marginMissingN > 0) +
-    tile('평균 조회당마진 (7d)', R.a7.mpv.toFixed(1) + '원', `K(7d)=${R.a7.K.toFixed(1)} · K(14d)=${R.a14.K.toFixed(1)} · 반품 사전평균 ${(R.priorLoss * 100).toFixed(1)}%${R.priorAuto ? '(전사 자동)' : '(수동)'}`) +
-    tile('트래픽 이상치 기준', fmt(Math.round(R.outlierBar)) + '회 이상', `21일 조회 중앙값 ${fmt(R.median)} × ${cfg.outlierMult}`) +
-    tile('데이터부족 하강', `${R.lowEvN}개`, R.major ? `21일 조회 ${Math.round(R.evidenceBar)}회 미만 또는 판매 ${cfg.minSales}개 미만` : '비주력 카테고리는 미적용', R.lowEvN > 0) +
-    tile('시즌 제외', `${R.seasonOutN}개`, '표에서 상품별 지정 — 전 카테고리 공통 · 시즌 바뀌면 해제', R.seasonOutN > 0);
-  $('disp-summary').style.display = 'grid';
-
-  const notes = ['사이즈 결품 판정 미지원 — 옵션별 품절 설정의 일괄 조회 API가 없어 제외 (재고 수량으로 대체하지 않음)'];
-  if (R.best.length) notes.push(`BEST ${R.best.length}개는 <strong>두 파일 모두에</strong> 들어갑니다 — BEST 진열 영역용 파일 + 일반 진열 파일(페이지별로 섞임). 아래 표는 <strong>일반 진열 순서</strong>이며 ${cfg.pageSize}칸마다 페이지 구분선이 표시됩니다`);
-  if (cfg.returnCost === 0 && cfg.shipCost === 0) notes.push('부대비용 미반영 — 반품 건당 비용·포장물류비가 0 (실측치 확보 후 설정 패널에 입력)');
-  if (!R.major) notes.push('비주력 카테고리 — 신상 블록 이후는 점수 정렬 없이 현재 진열 순서를 유지합니다 (MD 수동 진열 구간)');
-  $('disp-notes').innerHTML = '' + notes.join('<br />');
-  $('disp-notes').style.display = 'block';
-
-  // 전주 스냅샷 비교
-  const snaps = JSON.parse(localStorage.getItem(DISP_SNAP_KEY) || '{}');
-  const prev = snaps[catNo] ? snaps[catNo].ranks : null;
-
-  const zoneBg = { 'BEST': '#fefce8', '신상': '#eff6ff', '제외': '#fef2f2', '하위': '#fafafa', '수동검토': '#fdf4ff', '데이터부족': '#f1f5f9', '시즌제외': '#ffedd5' };
-  const sel = dispState.sel;
-  const selectable = R.order.filter(r => !r.excluded);            // 제외 상품은 시즌 지정 대상이 아님
-  const allChecked = selectable.length > 0 && selectable.every(r => sel.has(r.no));
-  const pageSize = Math.max(1, cfg.pageSize);
-
-  let html = `
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-      <button id="disp-cols-btn" onclick="dispToggleCols()" style="border:1.5px solid #d1d5db;background:#fff;border-radius:8px;padding:6px 12px;font-size:.82rem;font-weight:600;cursor:pointer;">${dispState.colsCollapsed ? '▶ 지표 열 펼치기' : '◀ 지표 열 접기'} <span style="font-weight:400;color:#6b7280;">(등록일~변동)</span></button>
-      <div style="width:1px;height:20px;background:#e5e7eb;"></div>
-      <span style="font-size:.82rem;color:#6b7280;">선택 <b id="disp-sel-count" style="color:#4338ca;">${sel.size}</b>개</span>
-      <button onclick="dispBulkSeason(true)" style="border:1.5px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:8px;padding:6px 12px;font-size:.82rem;font-weight:700;cursor:pointer;">선택 시즌 제외</button>
-      <button onclick="dispBulkSeason(false)" style="border:1.5px solid #d1d5db;background:#fff;color:#6b7280;border-radius:8px;padding:6px 12px;font-size:.82rem;font-weight:600;cursor:pointer;">선택 복원</button>
-      <button onclick="dispClearSel()" style="border:none;background:none;color:#6b7280;font-size:.75rem;cursor:pointer;text-decoration:underline;">선택 해제</button>
-      <span style="font-size:.75rem;color:#6b7280;">체크박스는 Shift+클릭으로 범위 선택</span>
-    </div>
-    <div class="table-wrap" style="max-height:640px;overflow:auto;"><table>
-    <thead><tr>
-      <th><input type="checkbox" ${allChecked ? 'checked' : ''} onclick="dispSelectAll(this.checked)" style="cursor:pointer;" /></th>
-      <th>순위</th><th>구간</th><th style="text-align:left;">상품명</th>
-      <th class="dcol">등록일</th>
-      <th class="dcol">조회<br><span style="font-size:.7rem;font-weight:400;color:#6b7280;">7d</span></th>
-      <th class="dcol">조회<br><span style="font-size:.7rem;font-weight:400;color:#6b7280;">14d</span></th>
-      <th class="dcol">순판매<br><span style="font-size:.7rem;font-weight:400;color:#6b7280;">7d</span></th>
-      <th class="dcol">순반품률</th>
-      <th class="dcol">조정<br><span style="font-size:.7rem;font-weight:400;color:#6b7280;">7d</span></th>
-      <th class="dcol">조정<br><span style="font-size:.7rem;font-weight:400;color:#6b7280;">14d</span></th>
-      <th class="dcol">점수</th><th class="dcol">배지</th><th class="dcol">변동</th>
-      <th>시즌</th><th>코드</th>
-    </tr></thead><tbody>`;
-  for (const r of R.order) {
-    const badges = [];
-    if (r.outlier) badges.push('<span style="background:#fee2e2;color:#b91c1c;border-radius:5px;padding:1px 6px;font-size:.7rem;font-weight:700;">트래픽이상치</span>');
-    if (r.demoted) badges.push('<span style="background:#e0e7ff;color:#4338ca;border-radius:5px;padding:1px 6px;font-size:.7rem;">조기강등</span>');
-    if (r.excluded) badges.push(`<span style="background:#fecaca;color:#7f1d1d;border-radius:5px;padding:1px 6px;font-size:.7rem;">${r.reasons.join('·')}</span>`);
-    let delta = '';
-    if (prev && prev[r.no] !== undefined) {
-      const d = prev[r.no] - r.rank;
-      delta = d === 0 ? '—' : d > 0 ? `<span style="color:#dc2626;font-weight:700;">▲${d}</span>` : `<span style="color:#2563eb;font-weight:700;">▼${-d}</span>`;
-    }
-    // 페이지가 바뀌는 자리에 구분선 — 어떤 상품이 몇 페이지에 걸리는지 눈으로 확인
-    if ((r.rank - 1) % pageSize === 0) {
-      html += `<tr><td colspan="17" style="background:#eef2ff;color:#4338ca;font-size:.75rem;font-weight:700;padding:4px 10px;text-align:left;">
-        ${Math.floor((r.rank - 1) / pageSize) + 1} 페이지</td></tr>`;
-    }
-    html += `<tr style="background:${zoneBg[r.zone] || '#fff'};">
-      <td>${r.excluded ? '' : `<input type="checkbox" data-no="${r.no}" ${sel.has(r.no) ? 'checked' : ''} onclick="dispToggleSel(event, ${r.no})" style="cursor:pointer;" />`}</td>
-      <td>${r.rank}</td>
-      <td style="font-size:.75rem;font-weight:700;">${r.zone}${r.bestRank ? `<br /><span style="color:#b45309;">${r.bestRank}위</span>` : ''}</td>
-      <td style="text-align:left;min-width:200px;">${escHtml(r.name)}</td>
-      <td class="dcol" style="font-size:.75rem;">${r.created}</td>
-      <td class="dcol">${fmt(r.v7)}</td><td class="dcol">${fmt(r.v14)}</td><td class="dcol">${r.net7.toFixed(1)}</td>
-      <td class="dcol">${(r.loss * 100).toFixed(1)}%</td>
-      <td class="dcol">${r.adj7.toFixed(1)}</td><td class="dcol">${r.adj14.toFixed(1)}</td>
-      <td class="dcol" style="font-weight:800;color:#1e1b4b;">${r.score.toFixed(1)}</td>
-      <td class="dcol" style="text-align:left;">${badges.join(' ')}</td><td class="dcol">${delta}</td>
-      <td>${r.excluded ? '' : r.seasonOut
-        ? `<button onclick="dispToggleSeason(${r.no})" style="border:1px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:6px;padding:2px 8px;font-size:.7rem;font-weight:700;cursor:pointer;">복원</button>`
-        : `<button onclick="dispToggleSeason(${r.no})" style="border:1px solid #e5e7eb;background:#fff;color:#6b7280;border-radius:6px;padding:2px 8px;font-size:.7rem;cursor:pointer;">제외</button>`}</td>
-      <td style="font-size:.75rem;color:#6b7280;">${escHtml(r.code)}</td>
-    </tr>`;
-  }
-  html += '</tbody></table></div>';
-  $('disp-result').innerHTML = html;
-  $('disp-result').className = dispState.colsCollapsed ? 'cols-collapsed' : '';
-  $('disp-export').style.display = 'flex';
-}
-
-/* 지표 열(등록일~변동) 접기·펼치기 — 시즌/코드 열을 가로 스크롤 없이 보기 위함
-   표가 200행이 넘어 다시 그리면 느리므로, CSS 클래스만 바꾸고 버튼 글자만 갈아끼운다 */
-function dispToggleCols() {
-  dispState.colsCollapsed = !dispState.colsCollapsed;
-  const box = $('disp-result');
-  box.className = dispState.colsCollapsed ? 'cols-collapsed' : '';
-  const btn = $('disp-cols-btn');
-  if (btn) btn.innerHTML = (dispState.colsCollapsed ? '▶ 지표 열 펼치기' : '◀ 지표 열 접기') +
-    ' <span style="font-weight:400;color:#6b7280;">(등록일~변동)</span>';
-}
-
-/* ── 표 다중 선택 ───────────────────────────── */
-function dispSyncSelCount() {
-  const el = $('disp-sel-count');
-  if (el) el.textContent = dispState.sel.size;
-}
-function dispToggleSel(ev, no) {
-  const boxes = [...document.querySelectorAll('#disp-result tbody input[type=checkbox]')];
-  const idx = boxes.findIndex(b => Number(b.dataset.no) === no);
-  const on = boxes[idx] ? boxes[idx].checked : !dispState.sel.has(no);
-  // Shift+클릭 = 직전 클릭 지점부터 여기까지 한꺼번에
-  if (ev && ev.shiftKey && dispState.lastSelIdx !== null && idx >= 0) {
-    const [a, b] = [dispState.lastSelIdx, idx].sort((x, y) => x - y);
-    for (let i = a; i <= b; i++) {
-      const n = Number(boxes[i].dataset.no);
-      boxes[i].checked = on;
-      on ? dispState.sel.add(n) : dispState.sel.delete(n);
-    }
-  } else {
-    on ? dispState.sel.add(no) : dispState.sel.delete(no);
-  }
-  if (idx >= 0) dispState.lastSelIdx = idx;
-  dispSyncSelCount();
-}
-function dispSelectAll(on) {
-  document.querySelectorAll('#disp-result tbody input[type=checkbox]').forEach(b => {
-    b.checked = on;
-    const n = Number(b.dataset.no);
-    on ? dispState.sel.add(n) : dispState.sel.delete(n);
-  });
-  dispState.lastSelIdx = null;
-  dispSyncSelCount();
-}
-function dispClearSel() {
-  dispState.sel.clear();
-  dispState.lastSelIdx = null;
-  document.querySelectorAll('#disp-result input[type=checkbox]').forEach(b => { b.checked = false; });
-  dispSyncSelCount();
-}
-
-/* 선택한 상품을 한꺼번에 시즌 제외 / 복원 */
-async function dispBulkSeason(add) {
-  const nos = [...dispState.sel];
-  if (!nos.length) { showToast('먼저 상품을 체크해주세요'); return; }
-  // 이미 그 상태인 것은 건너뛴다 (제외 중복 삽입·없는 것 삭제 방지)
-  const targets = nos.filter(no => dispState.seasonOut.has(no) !== add);
-  if (!targets.length) { showToast(add ? '이미 전부 시즌 제외 상태입니다' : '시즌 제외된 상품이 없습니다'); return; }
-  try {
-    if (add) {
-      await dbProxy('disp_season_out', {
-        method: 'POST',
-        headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' },
-        body: JSON.stringify(targets.map(no => ({
-          product_no: no,
-          product_name: dispState.info[no] ? dispState.info[no].product_name : '',
-        }))),
-      });
-      targets.forEach(no => dispState.seasonOut.add(no));
-      showToast(`${targets.length}개 시즌 제외 — 모든 카테고리에서 하단으로 내려갑니다`);
-    } else {
-      await dbProxy(`disp_season_out?product_no=in.(${targets.join(',')})`, {
-        method: 'DELETE', headers: { Prefer: 'return=minimal' },
-      });
-      targets.forEach(no => dispState.seasonOut.delete(no));
-      showToast(`${targets.length}개 복원 — 다음 계산부터 정상 경쟁합니다`);
-    }
-    dispState.sel.clear();
-    dispState.seasonRows = null;                       // 모아보기 목록 캐시 무효화
-    if ($('disp-season-panel').open) dispLoadSeasonPanel();
-    dispRender();
-  } catch (e) { showToast('' + e.message); }
-}
-
-/* ── 시즌 제외 모아보기 (전 카테고리 공통 목록) ───────────────────────────── */
-async function dispLoadSeasonOut() {
-  try {
-    const rows = await dbProxy('disp_season_out?select=*&order=created_at.desc');
-    dispState.seasonRows = rows || [];
-    dispState.seasonOut = new Set(dispState.seasonRows.map(r => Number(r.product_no)));
-  } catch (e) {
-    dispState.seasonRows = [];
-    if (!dispState.seasonOut) dispState.seasonOut = new Set();
-  }
-}
-
-async function dispLoadSeasonPanel() {
+async function autodInit(force) {
   if (!isAdmin()) return;
-  const box = $('disp-season-list');
-  if (!dispState.seasonRows) {
-    box.innerHTML = '<div style="color:#6b7280;font-size:.82rem;"><i class="fa-solid fa-spinner fa-spin"></i> 불러오는 중...</div>';
-    await dispLoadSeasonOut();
-  }
-  const rows = dispState.seasonRows || [];
-  $('disp-season-count').textContent = `— ${rows.length}개 (상품 단위 · 전 카테고리 공통)`;
-  if (!rows.length) {
-    box.innerHTML = '<div style="color:#6b7280;font-size:.82rem;">시즌 제외된 상품이 없습니다. 아래 표의 <b>제외</b> 버튼으로 지정하세요.</div>';
-    return;
-  }
-  box.innerHTML = `
-    <div style="margin-bottom:8px;">
-      <button onclick="dispRestoreAllSeason()" style="border:1.5px solid #fdba74;background:#fff;color:#c2410c;border-radius:8px;padding:6px 12px;font-size:.82rem;font-weight:700;cursor:pointer;">전체 복원 (${rows.length}개)</button>
-      <span style="font-size:.75rem;color:#6b7280;margin-left:8px;">가을·겨울로 시즌이 바뀌면 여기서 한 번에 되돌리세요</span>
+  if (autodState.loading || (autodState.loaded && !force)) return;
+  autodState.loading = true;
+  try {
+    autodState.st = await autodCall('autod_state');
+    autodState.loaded = true;
+    autodFillMain(); autodLastPaint(); autodCfgPaint();
+  } catch (e) {
+    $('autod-catinfo').innerHTML = autodBox('bad', `분류 목록을 불러오지 못했어요 — ${escHtml(e.message)} <button class="toggle-btn" style="display:inline-flex;border:1px solid #fecaca;margin-left:8px;" onclick="autodInit(true)">다시 불러오기</button>`);
+  } finally { autodState.loading = false; }
+}
+function autodFillMain() {
+  const sel = $('autod-main'), keepMain = sel.value, keepSub = $('autod-sub').value;
+  const mains = autodCats().filter(c => c.depth === 1);
+  const on = mains.filter(c => c.use_display), off = mains.filter(c => !c.use_display);
+  sel.innerHTML = '<option value="">선택</option>' + on.map(autodOpt).join('')
+    + (off.length ? `<optgroup label="진열 안 함 분류">${off.map(autodOpt).join('')}</optgroup>` : '');
+  if (keepMain && autodCat(keepMain)) sel.value = keepMain;
+  autodMainChange(keepSub);
+}
+function autodMainChange(keepSub) {
+  const main = Number($('autod-main').value) || 0, sub = $('autod-sub');
+  const subs = main ? autodCats().filter(c => c.depth === 2 && c.parent === main) : [];
+  sub.innerHTML = `<option value="">${!main ? '대분류를 먼저 골라 주세요' : subs.length ? '고르지 않음 (대분류 전체)' : '중분류 없음'}</option>` + subs.map(autodOpt).join('');
+  sub.disabled = !subs.length;
+  if (keepSub && subs.some(c => String(c.no) === String(keepSub))) sub.value = keepSub;
+  autodTargetChanged();
+}
+function autodTarget() { return Number($('autod-sub').value) || Number($('autod-main').value) || 0; }
+function autodTargetChanged() {
+  autodState.plan = null;
+  $('autod-preview').innerHTML = ''; $('autod-result').innerHTML = '';
+  autodCatInfoPaint();
+}
+function autodCatInfoPaint() {
+  const el = $('autod-catinfo'), no = autodTarget(), s = autodState.st;
+  if (!s || !no) { el.innerHTML = s ? '<span style="color:#6b7280;">분류를 고르고 <b>미리보기</b>를 눌러 주세요.</span>' : ''; return; }
+  const last = s.last[String(no)];
+  const lastTxt = last
+    ? `마지막 실행 <b>${escHtml(autodWhen(last.at))}</b> · ${escHtml(last.by_name || '')} · ${autodKind(last.kind)}${last.ok ? '' : ' <span style="color:#b91c1c;font-weight:700;">(확인 필요)</span>'}`
+    : '아직 실행한 적 없음';
+  let html = `<b style="color:#111827;">${escHtml(autodName(no))}</b> <span style="color:#6b7280;">(분류 번호 ${no})</span> — ${lastTxt}`;
+  if (autodIsAuto(no)) html += '<div style="margin-top:8px;">' + autodBox('warn', '<b>카페24 자동 진열 중</b>인 분류예요. 카페24가 2시간마다 알아서 바꾸고 있어서 여기서는 실행하지 않아요. (미리보기로 지금 목록은 볼 수 있어요)') + '</div>';
+  el.innerHTML = html;
+}
+function autodBusy(on) {
+  autodState.busy = on;
+  ['autod-btn-preview', 'autod-btn-run', 'autod-btn-revert'].forEach(id => { const b = $(id); if (b) { b.disabled = on || b.dataset.off === '1'; b.style.opacity = b.disabled ? '.5' : ''; b.style.cursor = b.disabled ? 'not-allowed' : ''; } });
+}
+
+async function autodPreview(quiet) {
+  const no = autodTarget();
+  if (!no) { showToast('분류를 먼저 골라 주세요'); return; }
+  if (autodState.busy) return;
+  autodBusy(true);
+  if (!quiet) $('autod-result').innerHTML = '';
+  $('autod-preview').innerHTML = autodBox('info', '<i class="fa-solid fa-spinner fa-spin"></i> 카페24에서 지금 목록과 최근 7일 주문 수를 읽는 중이에요…');
+  try {
+    const p = await autodCall('autod_preview', { category_no: no });
+    if (autodTarget() !== no) return;
+    autodState.plan = p;
+    autodPreviewPaint();
+  } catch (e) {
+    $('autod-preview').innerHTML = autodBox('bad', '미리보기를 만들지 못했어요 — ' + escHtml(e.message));
+  } finally { autodBusy(false); }
+}
+function autodItem(r, i, tag) {
+  const img = r.img && /^https:\/\//.test(r.img) ? `<img src="${escHtml(r.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:40px;height:50px;object-fit:cover;border-radius:6px;background:#f3f4f6;flex:none;">` : '<div style="width:40px;height:50px;border-radius:6px;background:#f3f4f6;flex:none;"></div>';
+  return `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #f3f4f6;">
+    <div style="width:22px;text-align:center;font-weight:800;color:#4f46e5;flex:none;font-variant-numeric:tabular-nums;">${i + 1}</div>${img}
+    <div style="flex:1;min-width:0;"><div style="font-size:.8rem;color:#111827;line-height:1.4;word-break:keep-all;">${escHtml(r.name || ('상품 ' + r.no))}</div>
+      <div style="font-size:.72rem;color:#6b7280;margin-top:2px;">주문 ${fmt(r.orders || 0)}건 · 상품번호 ${r.no}</div></div>
+    ${tag || ''}</div>`;
+}
+const autodTag = (txt, bg, fg) => `<span style="flex:none;font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;">${txt}</span>`;
+function autodPreviewPaint() {
+  const p = autodState.plan, el = $('autod-preview');
+  if (!p) { el.innerHTML = ''; return; }
+  const nextSet = new Set(p.next.map(r => r.no));
+  const curIdx = new Map(p.current.map((r, i) => [r.no, i]));
+  const curHtml = p.current.length
+    ? p.current.map((r, i) => autodItem(r, i, nextSet.has(r.no) ? '' : autodTag(!r.in_general ? '분류에 없음' : !r.on_sale ? '진열·판매 꺼짐' : '빠짐', '#fee2e2', '#991b1b'))).join('')
+    : '<div style="color:#6b7280;font-size:.8rem;padding:14px 0;">지금 추천상품이 비어 있어요.</div>';
+  const nextHtml = p.next.length
+    ? p.next.map((r, i) => {
+        const was = curIdx.get(r.no);
+        const tag = was === undefined ? autodTag('새로 들어옴', '#dcfce7', '#166534') : was === i ? autodTag('그대로', '#f3f4f6', '#6b7280') : autodTag(`${was + 1}위 → ${i + 1}위`, '#e0e7ff', '#3730a3');
+        return autodItem(r, i, tag);
+      }).join('')
+    : '<div style="color:#6b7280;font-size:.8rem;padding:14px 0;">조건에 맞는 상품이 없어요.</div>';
+  const col = (title, sub, body) => `<div style="flex:1;min-width:280px;border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;"><div style="font-weight:700;color:#111827;font-size:.9rem;">${title} <span style="font-weight:400;color:#6b7280;font-size:.75rem;">${sub}</span></div><div style="margin-top:6px;">${body}</div></div>`;
+  let note = '';
+  if (p.blocked) note = autodBox('warn', '<b>실행할 수 없어요</b> — ' + escHtml(p.blocked.message));
+  else if (!p.next.length) note = autodBox('warn', '조건에 맞는 상품이 없어서 실행하지 않아요. (진열함·판매함이면서 이 기간에 주문이 있는 상품 0개)');
+  else if (p.same) note = autodBox('ok', '지금 추천상품과 새 목록이 <b>순서까지 같아요</b>. 실행해도 바뀌는 것은 없고, 실행한 시각만 기록돼요.');
+  else if (p.next.length < p.rule.count) note = autodBox('info', `조건에 맞는 상품이 ${p.next.length}개라서 ${p.next.length}개만 진열해요.`);
+  const canRun = !p.blocked && p.next.length > 0;
+  const last = p.last, canRevert = !p.blocked && !!last;
+  const prev = last ? (last.before_list || []) : [];
+  const revertInfo = last
+    ? `직전 목록 = <b>${escHtml(autodWhen(last.at))}</b> ${escHtml(last.by_name || '')}님이 ${autodKind(last.kind)} 하기 전의 목록 (${prev.length}개${prev.length ? ': ' + prev.map(x => escHtml(x.name || String(x.no))).join(' · ') : ' — 비어 있었음'})`
+    : '이 분류는 아직 실행한 적이 없어 되돌릴 목록이 없어요.';
+  el.innerHTML = `
+    <div style="font-size:.8rem;color:#4b5563;margin-bottom:10px;line-height:1.7;">
+      <b style="color:#111827;">${escHtml(p.category.full_name)}</b> (분류 번호 ${p.category.no}${p.category.use_display ? '' : ' · 진열 안 함 분류'}) ·
+      집계 기간 <b>${escHtml(p.period.start)} ~ ${escHtml(p.period.end)}</b> ·
+      일반상품 ${fmt(p.general_count)}개 중 진열·판매 ${fmt(p.eligible_count)}개, 그중 주문 있는 상품 ${fmt(p.with_orders_count)}개
     </div>
-    <div class="table-wrap" style="max-height:280px;overflow:auto;"><table>
-      <thead><tr><th style="text-align:left;">상품명</th><th>상품번호</th><th>지정일</th><th>복원</th></tr></thead>
-      <tbody>${rows.map(r => `<tr>
-        <td style="text-align:left;">${escHtml(r.product_name || '(이름 없음)')}</td>
-        <td style="font-size:.75rem;color:#6b7280;">${r.product_no}</td>
-        <td style="font-size:.75rem;color:#6b7280;">${String(r.created_at || '').slice(0, 10)}</td>
-        <td><button onclick="dispToggleSeason(${r.product_no})" style="border:1px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:6px;padding:2px 8px;font-size:.7rem;font-weight:700;cursor:pointer;">복원</button></td>
-      </tr>`).join('')}</tbody>
-    </table></div>`;
+    ${note ? `<div style="margin-bottom:10px;">${note}</div>` : ''}
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;">
+      ${col('지금 추천상품', `${p.current.length}개`, curHtml)}
+      ${col('새로 진열될 상품', `${p.next.length}개 · 주문 수 많은 순`, nextHtml)}
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px;">
+      <button class="btn-analyze" id="autod-btn-run" data-off="${canRun ? '0' : '1'}" onclick="autodRun()" style="background:#059669;"><i class="fa-solid fa-check"></i> 진열 실행</button>
+      <button id="autod-btn-revert" data-off="${canRevert ? '0' : '1'}" onclick="autodRevert()" style="background:#f3f4f6;border:1.5px solid #d1d5db;border-radius:9px;padding:9px 16px;font-size:.85rem;cursor:pointer;font-weight:700;color:#374151;"><i class="fa-solid fa-rotate-left"></i> 직전 목록으로 되돌리기</button>
+    </div>
+    <div style="font-size:.74rem;color:#6b7280;margin-top:8px;line-height:1.6;">${revertInfo}</div>`;
+  autodBusy(autodState.busy);
 }
-
-async function dispRestoreAllSeason() {
-  const rows = dispState.seasonRows || [];
-  if (!rows.length) return;
-  if (!confirm(`시즌 제외 ${rows.length}개를 모두 복원할까요?\n다음 계산부터 전부 정상 경쟁합니다.`)) return;
+function autodResultHtml(r) {
+  const c = r.checks || {}, line = (ok, t) => `<div>${ok ? '✅' : '❌'} ${t}</div>`;
+  const what = r.kind === 'revert' ? '직전 목록' : '새 목록';
+  const lines = [
+    line(c.rec_match || (c.rec_set_match && c.auto_sorted), c.rec_match
+      ? (!c.changed ? `추천상품이 이미 ${what}과 같아서 바꾼 것이 없어요`
+        : r.after.length ? `추천상품이 ${what} <b>${r.after.length}개 · 순서 그대로</b> 바뀌었어요 (카페24에서 다시 읽어 확인)` : '추천상품을 직전처럼 <b>비웠어요</b> (카페24에서 다시 읽어 확인)')
+      : c.rec_set_match
+        ? (c.auto_sorted ? `추천상품 <b>${r.after.length}개가 맞게</b> 들어갔어요. 이 분류는 카페24 진열방식이 '자동정렬'이라 순서는 카페24 설정대로 보여요` : '추천상품의 상품은 맞지만 <b>순서가 예정과 달라요</b>')
+        : `추천상품이 예정한 목록과 <b>달라요</b> (지금 ${r.after.length}개 / 예정 ${r.planned.length}개)`),
+    line(c.general_same, c.general_same
+      ? `일반상품 목록 그대로 (${fmt(c.general_before)}개 → ${fmt(c.general_after)}개, 상품·순서 같음)`
+      : `일반상품 목록이 실행 전과 달라요 (${fmt(c.general_before)}개 → ${fmt(c.general_after)}개${(c.general_added || []).length ? ', 늘어난 상품 ' + c.general_added.join(',') : ''}${(c.general_removed || []).length ? ', 빠진 상품 ' + c.general_removed.join(',') : ''}) — 같은 시각에 카페24에서 누가 바꿨을 수 있어요`),
+    line(c.new_same, c.new_same ? `신상품 영역 그대로 (${fmt(c.new_before)}개)` : `신상품 영역이 실행 전과 달라요 (${fmt(c.new_before)}개 → ${fmt(c.new_after)}개)`),
+  ];
+  if (r.error) lines.push(`<div>⚠️ 중간에 오류가 있었어요: ${escHtml(r.error)}</div>`);
+  if (r.dropped && r.dropped.length) lines.push(`<div>ℹ️ 지금은 이 분류에 없는 상품 ${r.dropped.length}개는 되돌리지 못했어요: ${r.dropped.map(x => escHtml(x.name || String(x.no))).join(' · ')}</div>`);
+  if (r.logged === false) lines.push('<div>⚠️ 실행 기록을 저장하지 못했어요(진열 자체는 위 결과대로예요).</div>');
+  const tail = r.ok
+    ? '<div style="margin-top:6px;color:#047857;">쇼핑몰 분류 화면의 Best Sellers에는 몇 분 뒤에 보일 수 있어요(카페24가 화면을 잠깐 저장해 둬요).</div>'
+    : '<div style="margin-top:6px;">예정대로 되지 않았어요. 아래 <b>미리보기</b>에 지금 실제 목록이 나와요 — 다시 <b>진열 실행</b>을 누르거나 <b>직전 목록으로 되돌리기</b>를 눌러 주세요.</div>';
+  return autodBox(r.ok ? 'ok' : 'bad', `<b>${escHtml(r.category.name)} — ${autodKind(r.kind)} ${r.ok ? '완료' : '확인 필요'}</b>` + lines.join('') + tail);
+}
+async function autodAfter(html) {
+  $('autod-result').innerHTML = html;
+  autodState.loaded = false;
+  try { await autodInit(true); } catch (_) {}
+  $('autod-result').innerHTML = html;   // autodInit → autodTargetChanged 가 결과 칸을 비우므로 다시 그림
+  await autodPreview(true);
+  if ($('autod-logbox').open) autodLogLoad();
+}
+async function autodRun() {
+  const p = autodState.plan;
+  if (!p || p.blocked || !p.next.length || autodState.busy) return;
+  if (!confirm(`[${p.category.full_name}] 추천상품을 아래 ${p.next.length}개로 바꿀까요?\n\n${p.next.map(r => `${r.rank}. ${r.name} (주문 ${r.orders}건)`).join('\n')}\n\n바뀌기 전 목록은 저장해 두고, [직전 목록으로 되돌리기]로 되돌릴 수 있어요.`)) return;
+  autodBusy(true);
+  $('autod-result').innerHTML = autodBox('info', '<i class="fa-solid fa-spinner fa-spin"></i> 진열을 바꾸는 중이에요… 끝나면 카페24에서 다시 읽어 확인해요 (10~30초). 이 화면을 닫지 말아 주세요.');
+  let html;
   try {
-    await dbProxy(`disp_season_out?product_no=in.(${rows.map(r => r.product_no).join(',')})`, {
-      method: 'DELETE', headers: { Prefer: 'return=minimal' },
-    });
-    dispState.seasonOut = new Set();
-    dispState.seasonRows = [];
-    showToast(`${rows.length}개 전부 복원했습니다`);
-    dispLoadSeasonPanel();
-    dispRender();
-  } catch (e) { showToast('' + e.message); }
+    html = autodResultHtml(await autodCall('autod_run', { category_no: p.category.no, expect: p.next.map(r => r.no) }));
+  } catch (e) {
+    html = autodBox(e.data && e.data.changed ? 'warn' : 'bad', (e.data && e.data.changed ? '' : '실행하지 못했어요 — ') + escHtml(e.message));
+  } finally { autodBusy(false); }
+  await autodAfter(html);
 }
-
-/* 시즌 제외 토글 — 상품 단위(전 카테고리 공통), disp_season_out 테이블에 저장 */
-async function dispToggleSeason(no) {
-  if (!dispState.seasonOut) return;
+async function autodRevert() {
+  const p = autodState.plan;
+  if (!p || p.blocked || !p.last || autodState.busy) return;
+  const prev = p.last.before_list || [];
+  if (!confirm(`[${p.category.full_name}] 추천상품을 직전 목록(${autodWhen(p.last.at)} 실행 전)으로 되돌릴까요?\n\n${prev.length ? prev.map((x, i) => `${i + 1}. ${x.name || x.no}`).join('\n') : '(직전에는 추천상품이 비어 있었어요 — 되돌리면 추천상품이 비워져요)'}`)) return;
+  autodBusy(true);
+  $('autod-result').innerHTML = autodBox('info', '<i class="fa-solid fa-spinner fa-spin"></i> 직전 목록으로 되돌리는 중이에요… (10~30초)');
+  let html;
   try {
-    if (dispState.seasonOut.has(no)) {
-      await dbProxy(`disp_season_out?product_no=eq.${no}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
-      dispState.seasonOut.delete(no);
-      showToast('시즌 제외를 해제했습니다 — 다음 계산부터 정상 경쟁합니다');
-    } else {
-      const inf = dispState.info[no];
-      await dbProxy('disp_season_out', {
-        method: 'POST', headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({ product_no: no, product_name: inf ? inf.product_name : '' }),
-      });
-      dispState.seasonOut.add(no);
-      showToast('시즌 제외 — 모든 카테고리에서 하단 구간으로 내려갑니다');
-    }
-    dispState.seasonRows = null;                       // 모아보기 목록 캐시 무효화
-    if ($('disp-season-panel').open) dispLoadSeasonPanel();
-    dispRender();
-  } catch (e) { showToast('' + e.message); }
+    html = autodResultHtml(await autodCall('autod_revert', { category_no: p.category.no, run_id: p.last.id }));
+  } catch (e) {
+    html = autodBox(e.data && e.data.changed ? 'warn' : 'bad', (e.data && e.data.changed ? '' : '되돌리지 못했어요 — ') + escHtml(e.message));
+  } finally { autodBusy(false); }
+  await autodAfter(html);
 }
 
-/* STEP 4 — 카페24 업로드용 CSV (진열순위,상품코드,상품명,진열고정)
-   양식은 같고 파일만 둘로 나뉜다:
-     best   = BEST 진열 영역용 (선별된 상위 상품만, BEST 1위부터)
-     normal = 일반 진열용 (카테고리 전체 상품 — BEST가 페이지별로 섞여 들어간 순서) */
-function dispExportCSV(mode) {
-  if (!dispState.order) return;
-  const catName = $('dispCategory').selectedOptions[0].textContent.trim();
-  const best = mode === 'best';
-  const rows = best ? (dispState.best || []) : dispState.order;
-  if (best && !rows.length) {
-    showToast('BEST 상품이 없습니다 — 비주력 카테고리는 BEST를 선별하지 않습니다');
-    return;
-  }
-  const lines = ['진열순위,상품코드,상품명,진열고정'];
-  rows.forEach((r, i) => {
-    lines.push(`${best ? i + 1 : r.rank},${r.code},"${r.name.replace(/"/g, '""')}",`);
-  });
-  dlCSV(lines.join('\r\n'), `${best ? 'BEST진열' : '일반진열'}_${catName}_${$('dispDate').value}.csv`);
-  showToast(best
-    ? `BEST ${rows.length}개 다운로드 — BEST 진열 영역에 업로드하세요`
-    : `일반 진열 ${rows.length}개 다운로드 — 전체 상품이라 그대로 업로드하세요`);
+function autodLastPaint() {
+  const s = autodState.st, el = $('autod-last');
+  if (!s) { el.innerHTML = ''; return; }
+  const rows = Object.values(s.last).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!rows.length) { el.innerHTML = '<div style="color:#6b7280;font-size:.8rem;">아직 실행한 분류가 없어요.</div>'; return; }
+  el.innerHTML = `<div class="table-wrap"><table><thead><tr><th style="text-align:left;">분류</th><th>분류 번호</th><th>마지막 실행</th><th>실행한 사람</th><th>종류</th><th>결과</th></tr></thead><tbody>${rows.map(r =>
+    `<tr><td style="text-align:left;">${escHtml(r.category_name || autodName(r.category_no))}</td><td>${r.category_no}</td><td>${escHtml(autodWhen(r.at))}</td><td>${escHtml(r.by_name || '')}</td><td>${autodKind(r.kind)}</td><td>${r.ok ? '정상' : '<b style="color:#b91c1c;">확인 필요</b>'}</td></tr>`).join('')}</tbody></table></div>`;
 }
-
-/* 주간 스냅샷 (localStorage + JSON) — 다음 주 순위 변동 비교용 */
-function dispSaveSnapshot() {
-  if (!dispState.order) return;
-  const catNo = dispState.catNo;
-  const ranks = {};
-  dispState.order.forEach(r => { ranks[r.no] = r.rank; });
-  const snaps = JSON.parse(localStorage.getItem(DISP_SNAP_KEY) || '{}');
-  snaps[catNo] = { date: $('dispDate').value, ranks };
-  localStorage.setItem(DISP_SNAP_KEY, JSON.stringify(snaps));
-  const payload = {
-    category_no: catNo, date: $('dispDate').value,
-    order: dispState.order.map(r => ({ rank: r.rank, product_no: r.no, product_code: r.code, zone: r.zone, score: +r.score.toFixed(2) })),
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `진열스냅샷_${catNo}_${$('dispDate').value}.json`;
-  a.click(); URL.revokeObjectURL(a.href);
-  showToast('스냅샷 저장 — 다음 계산부터 순위 변동(▲▼)이 표시됩니다');
+async function autodLogLoad() {
+  const el = $('autod-log');
+  el.innerHTML = '<div style="color:#6b7280;font-size:.8rem;">불러오는 중…</div>';
+  try {
+    const d = await autodCall('autod_log');
+    const list = (xs) => xs && xs.length ? '<ol style="margin:4px 0 0 18px;padding:0;">' + xs.map(x => `<li>${escHtml(x.name || '')} <span style="color:#9ca3af;">(${x.no})</span></li>`).join('') + '</ol>' : '<div style="color:#9ca3af;">비어 있음</div>';
+    el.innerHTML = d.rows.length ? d.rows.map(r => `
+      <details style="border-bottom:1px solid #f3f4f6;padding:8px 0;font-size:.8rem;">
+        <summary style="cursor:pointer;color:#374151;">${escHtml(autodWhen(r.at))} · <b>${escHtml(r.category_name || '')}</b> (분류 번호 ${r.category_no}) · ${escHtml(r.by_name || '')} · ${autodKind(r.kind)} · ${r.ok ? '정상' : '<b style="color:#b91c1c;">확인 필요</b>'}</summary>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;color:#4b5563;line-height:1.6;">
+          <div style="flex:1;min-width:240px;"><b>바뀌기 전</b> (${(r.before_list || []).length}개)${list(r.before_list)}</div>
+          <div style="flex:1;min-width:240px;"><b>바뀐 뒤</b> (${(r.after_list || []).length}개)${list(r.after_list)}</div>
+        </div>
+        ${r.period_start ? `<div style="color:#6b7280;margin-top:6px;">집계 기간 ${escHtml(r.period_start)} ~ ${escHtml(r.period_end)}</div>` : ''}
+        ${r.note ? `<div style="color:#6b7280;margin-top:4px;">${escHtml(r.note)}</div>` : ''}
+      </details>`).join('') + '<div style="color:#9ca3af;font-size:.72rem;margin-top:8px;">최근 30건까지 보여요.</div>'
+      : '<div style="color:#6b7280;font-size:.8rem;">아직 실행 기록이 없어요.</div>';
+  } catch (e) { el.innerHTML = autodBox('bad', '실행 기록을 불러오지 못했어요 — ' + escHtml(e.message)); }
+}
+function autodCfgPaint() {
+  const s = autodState.st, el = $('autod-cfg');
+  if (!s) { el.innerHTML = ''; return; }
+  const names = (xs) => xs.length ? xs.slice().sort((a, b) => a - b).map(n => `${escHtml(autodName(n))} <span style="color:#9ca3af;">(${n})</span>`).join(' · ') : '없음';
+  const onlyCfg = s.excluded.filter(n => !s.auto_live.includes(n)), onlyLive = s.auto_live.filter(n => !s.excluded.includes(n));
+  el.innerHTML = `
+    <div style="font-size:.8rem;color:#4b5563;line-height:1.8;">
+      <div><b>카페24에서 지금 읽은 자동 진열 분류</b> (${s.auto_live.length}곳)${s.auto_live_error ? ' — <span style="color:#b91c1c;">읽지 못했어요: ' + escHtml(s.auto_live_error) + '</span>' : ''}<br>${names(s.auto_live)}</div>
+      <div style="margin-top:8px;color:#6b7280;">· 실행할 때마다 서버가 이 목록을 카페24에서 다시 읽어, 자동 진열 중인 분류는 설정과 상관없이 막아요.<br>· 아래 설정값은 그 밖에 따로 막아 둘 분류 번호를 적는 곳이에요(쉼표로 구분). 카페24에서 자동 진열을 끈 분류는 여기서도 지워야 실행할 수 있어요.</div>
+      ${onlyCfg.length ? `<div style="margin-top:8px;">` + autodBox('info', `설정값에만 있는 분류(카페24 자동 진열은 꺼져 있음): ${names(onlyCfg)}`) + `</div>` : ''}
+      ${onlyLive.length ? `<div style="margin-top:8px;">` + autodBox('info', `카페24 자동 진열은 켜져 있는데 설정값에 없는 분류: ${names(onlyLive)} — 실행은 어차피 막혀요.`) + `</div>` : ''}
+      <label for="autod-cfg-ex" style="display:block;font-weight:700;margin-top:10px;">제외 분류 번호 (설정값)</label>
+      <textarea id="autod-cfg-ex" rows="2" style="width:100%;border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.82rem;margin-top:4px;font-family:inherit;">${s.excluded.slice().sort((a, b) => a - b).join(', ')}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn-analyze" onclick="autodCfgSave()" style="padding:7px 16px;font-size:.82rem;">저장</button>
+        <button onclick="$('autod-cfg-ex').value = autodState.st.auto_live.slice().sort((a, b) => a - b).join(', ')" style="background:#f3f4f6;border:1.5px solid #d1d5db;border-radius:9px;padding:7px 14px;font-size:.8rem;cursor:pointer;font-weight:600;color:#374151;">카페24 자동 진열 목록과 같게 채우기</button>
+      </div>
+      <div style="margin-top:8px;color:#6b7280;">규칙: 추천상품 영역 · 한국몰 · ${s.rule.count}개 · 주문 수 많은 순 · 최근 ${s.rule.days}일(오늘 포함 ${s.rule.days}일 전부터 — 카페24 자동 진열과 같은 구간)</div>
+    </div>`;
+}
+async function autodCfgSave() {
+  const raw = $('autod-cfg-ex').value.split(/[\s,]+/).filter(Boolean);
+  if (raw.some(x => !/^\d{1,7}$/.test(x))) { showToast('분류 번호는 숫자만 쉼표로 구분해 적어 주세요'); return; }
+  try {
+    await autodCall('autod_config', { excluded: raw.map(Number) });
+    showToast('제외 분류를 저장했어요');
+    const open = $('autod-cfgbox').open;
+    await autodInit(true);
+    $('autod-cfgbox').open = open;
+  } catch (e) { showToast('저장 실패: ' + e.message); }
 }
 
 /* ──────────────────────────────
@@ -22225,7 +21832,7 @@ async function myChangePw() {
   } catch (e) { showToast('변경 실패 — ' + e.message); }
 }
 
-const MENU_KEYS = ['home', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
+const MENU_KEYS = ['home', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'autodisp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
 
 /* 모바일 메뉴 서랍 (2026-08-27) — 열기/닫기. 데스크톱에선 ☰ 버튼이 숨겨져 호출되지 않는다. */
 /* ── 홈 접기 (2026-08-27 UI 정리) ──
@@ -22294,12 +21901,13 @@ function uiTabs(containerId, defs, activeKey, onclick) {
 function showMenu(key) {
   if (window.innerWidth <= 900) menuDrawer(false);   // 메뉴를 고르면 서랍은 닫는다
 
+  if (key === 'disp') key = 'autodisp';   // 예전 '카테고리별 진열' 주소(#disp)로 들어오면 그 자리의 '자동 진열'로 (2026-12-08)
   if (!MENU_KEYS.includes(key)) key = 'home';
   if (key === 'hire' && !hireAllowed() && !hireAccessState.loaded) { hireAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 hireAccessLoad가 다시 연다
   if (key === 'cxl' && !isAdmin() && !cxlAccessState.loaded) { cxlAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 cxlAccessLoad가 다시 연다
   if (key === 'gif' && !isAdmin() && !isStaff() && !gifAccessState.loaded) { gifAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 gifAccessLoad가 다시 연다
   if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
-  // 권한 없는 메뉴는 홈으로 되돌린다 — 여기서 return하면 URL에 #disp 등을 달고 들어온
+  // 권한 없는 메뉴는 홈으로 되돌린다 — 여기서 return하면 URL에 #autodisp 등을 달고 들어온
   // 권한 없는 사용자에게 아무 섹션도 표시되지 않아 화면이 비어버림
   const denied = (key === 'cr' && isStaff())
     || (key === 'rwatch' && isCS())                      // 반품 관리 = 관리자 + MD
@@ -22307,7 +21915,7 @@ function showMenu(key) {
     || (key === 'cxl' && !cxlAllowed())                   // 취소·반품 접수 = 관리자 + 허용 목록 (2026-10-08)
     || (key === 'upcal' && !upcalAllowed())               // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23)
     || (key === 'gif' && !gifAllowed())                   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26) + 허용 목록 (2026-12-04)
-    || (['users', 'disp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall'].includes(key) && !isAdmin());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
+    || (['users', 'autodisp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall'].includes(key) && !isAdmin());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
   if (denied) { showToast('접근 권한이 없습니다'); key = 'home'; }
   document.querySelectorAll('.page-sec').forEach(el => { el.style.display = 'none'; });
   const target = $('sec-' + key);
@@ -22335,6 +21943,7 @@ function showMenu(key) {
   if (key === 'wm') wmInit();
   if (key === 'madechk') madeInit();
   if (key === 'gmall') gmallInit();
+  if (key === 'autodisp') autodInit();
   if (key === 'board') boardLoad();
   if (key === 'proj') projLoad();
   if (key === 'admgr' && !admgrLegacyAllowed()) { showMenu('home'); return; }
@@ -22379,7 +21988,7 @@ function renderHomeShortcuts() {
   const el = $('home-shortcuts'); if (!el) return;
   const tiles = [
     { key: 'rwatch', icon: 'fa-arrows-rotate', name: '순반품률 파악', desc: '반품률 높은 상품 점검', show: isAdmin() || isStaff() },
-    { key: 'disp',   icon: 'fa-table-cells-large', name: '카테고리별 진열', desc: '주간 진열 순서 계산', show: isAdmin() },
+    { key: 'autodisp', icon: 'fa-ranking-star', name: '자동 진열', desc: '분류 Best Sellers 갱신', show: isAdmin() },
     { key: 'adv',    icon: 'fa-bullhorn', name: '광고 효율', desc: 'Meta 광고 성과·소재', show: isAdmin() || isStaff() },
     { key: 'profit', icon: 'fa-coins', name: '순익 시나리오', desc: '기간 순이익 계산', show: isAdmin() },
     { key: 'meet',   icon: 'fa-clipboard-list', name: '광고/상품 회의록', desc: '팀 안건·회의 기록', show: !isCS() },
@@ -25220,7 +24829,6 @@ function bootApp() {
   $('anDateEnd').value   = fmtD(now);
   $('homeDateStart').value = fmtD(first);
   $('homeDateEnd').value   = fmtD(now);
-  $('dispDate').value = fmtD(now);
   // 기본 = 어제까지 최근 7일 (오늘은 진행 중이라 포함하면 1일 평균이 낮게 잡힘)
   $('stableDateStart').value = fmtD(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7));
   $('stableDateEnd').value   = fmtD(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
