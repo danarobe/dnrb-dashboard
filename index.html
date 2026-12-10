@@ -2671,6 +2671,7 @@
 
       <!-- ── 탭: 출퇴근 조회 ── -->
       <div id="wm-tab-att" class="wm-pane">
+        <div id="wm-att-view" class="qp" style="margin-bottom:10px;"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
           <label style="font-size:.78rem;color:#4b5563;font-weight:600;">연월
             <input type="month" id="wm-att-ym" onchange="wmLoadAtt()"
@@ -2679,8 +2680,8 @@
             <select id="wm-att-emp" onchange="wmRenderAtt()"
               style="display:block;margin-top:3px;border:1.5px solid #d1d5db;border-radius:8px;padding:6px 10px;font-size:.8rem;outline:none;min-width:120px;"></select></label>
           <span id="wm-att-type" class="qp" style="margin-bottom:3px;"></span>
-          <button class="toggle-btn" onclick="wmAttFormOpen(null)" style="margin-bottom:1px;"><i class="fa-solid fa-plus"></i> 수동 등록</button>
-          <button class="toggle-btn" onclick="wmExportAtt()" style="margin-bottom:1px;" title="이 달 출퇴근 기록을 엑셀로 (직원을 고르면 그 사람의 달력 전체, 전체면 기록 있는 날만)"><i class="fa-solid fa-file-excel"></i> 엑셀 다운로드</button>
+          <button class="toggle-btn wm-att-recbtn" onclick="wmAttFormOpen(null)" style="margin-bottom:1px;"><i class="fa-solid fa-plus"></i> 수동 등록</button>
+          <button class="toggle-btn wm-att-recbtn" onclick="wmExportAtt()" style="margin-bottom:1px;" title="이 달 출퇴근 기록을 엑셀로 (직원을 고르면 그 사람의 달력 전체, 전체면 기록 있는 날만)"><i class="fa-solid fa-file-excel"></i> 엑셀 다운로드</button>
           <span id="wm-att-summary" style="margin-left:auto;font-size:.78rem;color:#6b7280;"></span>
         </div>
         <div id="wm-att-pending" style="display:none;margin-bottom:12px;"></div>
@@ -18907,7 +18908,7 @@ function fillProfitFromStores(ds, de) {
    2026-08 근무관리 시스템 Supabase 이전. 2단계는 조회 전용(병행 운영).
    급여 로직은 서버(wm-admin/salary.ts) — work-manager salary.js의 축자 이식이다.
    ══════════════════════════════════════ */
-const wmState = { tab: 'att', emps: null, att: [], pending: [], sal: [], ym: null, attType: 'all', salType: 'all' };
+const wmState = { tab: 'att', emps: null, att: [], pending: [], sal: [], ym: null, attType: 'all', salType: 'all', attView: 'rec', ot: [] };
 // 직원·알바 나눠 보기(2026-11-10 사용자 요청) — 출퇴근 조회·급여 계산 공통 칩. type: 'employee'(직원) | 'parttime'(알바)
 const WM_TYPES = [['all', '전체'], ['employee', '직원'], ['parttime', '알바']];
 const wmTypeOk = (want, type) => want === 'all' || (want === 'employee' ? type === 'employee' : type !== 'employee');
@@ -18971,12 +18972,13 @@ async function wmLoadAtt() {
   $('wm-att-result').innerHTML = '<div class="empty-state"><p>불러오는 중...</p></div>';
   try {
     const [y, m] = ym.split('-').map(Number);
-    const [emps, att, pending] = await Promise.all([
+    const [emps, att, pending, ot] = await Promise.all([
       wmEnsureEmps(),
       wmApi({ action: 'attendance_list', year: y, month: m }),
       wmApi({ action: 'edits_pending' }),
+      wmApi({ action: 'overtime_list', ym }).catch(() => null),   // 야근 기록(2026-12-10) — 못 읽어도 출퇴근은 보이게
     ]);
-    wmState.att = att; wmState.pending = pending; wmState.attYm = ym;
+    wmState.att = att; wmState.pending = pending; wmState.attYm = ym; wmState.ot = ot; wmState.otYm = ym;
     wmAttEmpSelect();
     wmRenderAtt();
   } catch (err) {
@@ -19020,6 +19022,8 @@ const WM_DAY = ['일', '월', '화', '수', '목', '금', '토'];
 const wmHM = mins => `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
 
 function wmRenderAtt() {
+  wmAttViewPaint();
+  if (wmState.attView === 'ot') { wmRenderOt(); return; }
   const emps = wmState.emps || [];
   const nameOf = Object.fromEntries(emps.map(e => [e.id, e]));
   const typeOf = r => (nameOf[r.employee_id] || {}).type;
@@ -19087,6 +19091,105 @@ function wmRenderAtt() {
 
 function wmAttTypeSet() { wmAttEmpSelect(); wmRenderAtt(); }   // 구분을 바꾸면 '직원' 고르기 목록도 그 구분만
 
+/* ── 출퇴근 조회 › 야근(2026-12-10 사용자 요청 — "관리자만 쓰고 보는 '야근', 일자별 몇 분 야근했는지") ──
+   근무 관리 전체가 관리자 전용(wm-admin)이고, 표 wm_overtime도 서버 함수로만 읽고 쓴다 — 직원 화면(마이페이지·키오스크)에는 없다.
+   줄 = 그 달 출퇴근 기록(위 연월·직원·구분 고르기 그대로) + 출퇴근 기록 없이 적은 야근. 칸에 분을 적고 칸을 벗어나면 바로 저장(0·빈 칸 = 지움).
+   금액은 여기서 계산하지 않는다 — 급여 계산 › '초과 수당' 칸에 관리자가 금액을 적는다. */
+const WM_ATT_VIEWS = [['rec', '출퇴근 기록'], ['ot', '야근']];
+function wmAttViewPaint() {
+  const el = $('wm-att-view'); if (!el) return;
+  const n = (wmState.ot || []).length;
+  el.innerHTML = WM_ATT_VIEWS.map(([k, label]) => `<button class="${wmState.attView === k ? 'active' : ''}" aria-pressed="${wmState.attView === k}" onclick="wmAttViewSet('${k}')">${k === 'ot' ? '<i class="fa-solid fa-moon"></i> ' : ''}${label}${k === 'ot' && n ? ' ' + n : ''}</button>`).join('')
+    + (wmState.attView === 'ot' ? ' <span style="font-size:.7rem;color:#6b7280;margin-left:6px;"><i class="fa-solid fa-lock"></i> 관리자만 보여요 — 직원 화면에는 안 나와요</span>' : '');
+  document.querySelectorAll('.wm-att-recbtn').forEach(b => { b.style.display = wmState.attView === 'ot' ? 'none' : ''; });
+}
+function wmAttViewSet(k) { wmState.attView = k; wmRenderAtt(); }
+const wmMinTxt = m => { m = Number(m) || 0; const h = Math.floor(m / 60), r = m % 60; return h ? `${h}시간${r ? ' ' + r + '분' : ''}` : `${r}분`; };
+function wmRenderOt() {
+  $('wm-att-pending').style.display = 'none';
+  const ym = $('wm-att-ym').value;
+  if (!Array.isArray(wmState.ot) || wmState.otYm !== ym) {
+    $('wm-att-summary').textContent = '';
+    $('wm-att-result').innerHTML = `<div class="empty-state"><p>야근 기록을 불러오지 못했어요 <button class="toggle-btn" onclick="wmLoadAtt()">다시 불러오기</button></p></div>`;
+    return;
+  }
+  const emps = wmState.emps || [], nameOf = Object.fromEntries(emps.map(e => [e.id, e]));
+  const filt = $('wm-att-emp').value;
+  const ok = id => wmTypeOk(wmState.attType, (nameOf[id] || {}).type) && (!filt || String(id) === filt);
+  const otMap = {}; for (const o of wmState.ot) otMap[o.employee_id + '|' + o.work_date] = o;
+  const lines = new Map();
+  for (const r of wmState.att || []) if (ok(r.employee_id) && (r.date || '').startsWith(ym)) lines.set(r.employee_id + '|' + r.date, { emp: r.employee_id, date: r.date, att: r });
+  for (const o of wmState.ot) if (ok(o.employee_id)) { const k = o.employee_id + '|' + o.work_date; if (!lines.has(k)) lines.set(k, { emp: o.employee_id, date: o.work_date, att: null }); }
+  const rows = [...lines.entries()].map(([k, v]) => ({ ...v, k, ot: otMap[k] || null }))
+    .sort((a, b) => a.date.localeCompare(b.date) || (nameOf[a.emp]?.name || '').localeCompare(nameOf[b.emp]?.name || ''));
+  // 사람별 합계
+  const per = {};
+  for (const r of rows) if (r.ot) per[r.emp] = (per[r.emp] || 0) + r.ot.minutes;
+  const total = Object.values(per).reduce((a, b) => a + b, 0);
+  $('wm-att-summary').textContent = `야근 ${Object.keys(per).length}명 · 합계 ${wmMinTxt(total)}`;
+  const chips = Object.keys(per).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${Object.entries(per).sort((a, b) => b[1] - a[1]).map(([id, m]) => `<span style="background:#eef2ff;color:#3730a3;border-radius:8px;padding:3px 9px;font-size:.74rem;font-weight:600;">${escHtml(nameOf[id]?.name || '직원 ' + id)} ${wmMinTxt(m)}</span>`).join('')}</div>` : '';
+  // 출퇴근 기록 없는 날 추가
+  const pickEmps = emps.filter(e => wmTypeOk(wmState.attType, e.type) && (!filt || String(e.id) === filt) && (e.active !== false && !e.hidden || (wmState.att || []).some(r => r.employee_id === e.id)));
+  const add = `<details style="margin-bottom:10px;"><summary style="cursor:pointer;font-size:.76rem;color:#4338ca;font-weight:600;">+ 출퇴근 기록이 없는 날의 야근 적기</summary>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:.78rem;">
+      <select id="wm-ot-add-emp" aria-label="야근한 직원" style="border:1.5px solid #d1d5db;border-radius:8px;padding:5px 8px;font-size:.78rem;"><option value="">— 직원 —</option>${pickEmps.map(e => `<option value="${e.id}">${escHtml(e.name)} (${e.type === 'employee' ? '직원' : '알바'})</option>`).join('')}</select>
+      <input type="date" id="wm-ot-add-date" aria-label="야근한 날" min="${ym}-01" max="${ym}-${String(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0).getDate()).padStart(2, '0')}" style="border:1.5px solid #d1d5db;border-radius:8px;padding:4px 8px;font-size:.78rem;" />
+      <input type="number" id="wm-ot-add-min" aria-label="야근 분" min="1" max="1440" step="1" placeholder="분" style="width:80px;border:1.5px solid #d1d5db;border-radius:8px;padding:5px 8px;font-size:.78rem;" />
+      <button class="toggle-btn" onclick="wmOtAdd()">적기</button>
+    </div></details>`;
+  if (!rows.length) {
+    $('wm-att-result').innerHTML = chips + add + `<div class="empty-state"><p>이 달${filt ? ' 이 직원의' : ''} 출퇴근 기록이 없어요.</p></div>`;
+    return;
+  }
+  const body = rows.map(r => {
+    const e = nameOf[r.emp] || {}, d = new Date(r.date + 'T00:00:00'), a = r.att, o = r.ot;
+    const raw = a?.work_minutes || 0, meal = a ? wmMeal(a.clock_in, a.clock_out) : false, eff = meal ? Math.max(0, raw - 60) : raw;
+    const key = `${r.emp}_${r.date}`;
+    return `<tr${o ? ' style="background:#f5f3ff;"' : ''}>
+      <td style="white-space:nowrap;">${r.date} <span style="color:#6b7280;">(${WM_DAY[d.getDay()]})</span></td>
+      <td style="font-weight:600;">${escHtml(e.name || '?')}</td>
+      <td><span class="badge badge-${e.type === 'employee' ? 'admin' : 'staff'}" style="font-size:.68rem;">${e.type === 'employee' ? '직원' : '알바'}</span></td>
+      <td>${a ? (a.clock_in || '').substring(11, 16) : '<span style="color:#6b7280;font-size:.72rem;">기록 없음</span>'}</td>
+      <td>${a ? (a.clock_out ? a.clock_out.substring(11, 16) : '<span style="color:#f59e0b;font-weight:600;">미퇴근</span>') : ''}</td>
+      <td>${eff ? wmHM(eff) : '-'}</td>
+      <td style="white-space:nowrap;"><input type="number" id="wm-ot-m-${key}" min="0" max="1440" step="1" value="${o ? o.minutes : ''}" placeholder="0" aria-label="${escHtml(e.name || '')} ${r.date} 야근 분" onchange="wmOtSave(${r.emp},'${r.date}')" style="width:72px;border:1.5px solid ${o ? '#a5b4fc' : '#d1d5db'};border-radius:7px;padding:3px 6px;font-size:.78rem;text-align:right;" /> 분
+        <div style="font-size:.66rem;color:#4338ca;font-weight:600;min-height:1em;">${o ? wmMinTxt(o.minutes) : ''}</div></td>
+      <td><input type="text" id="wm-ot-n-${key}" maxlength="200" value="${escHtml(o?.note || '')}" placeholder="메모 (선택)" aria-label="${escHtml(e.name || '')} ${r.date} 야근 메모" onchange="wmOtSave(${r.emp},'${r.date}')" style="width:100%;min-width:120px;border:1.5px solid #d1d5db;border-radius:7px;padding:3px 6px;font-size:.76rem;" /></td>
+      <td style="font-size:.68rem;color:#6b7280;white-space:nowrap;">${o ? `${escHtml(o.by_name || '')}<br>${escHtml(kstDT ? kstDT(o.at) : String(o.at || '').slice(0, 16))}` : ''}</td>
+    </tr>`;
+  }).join('');
+  $('wm-att-result').innerHTML = chips + add + `<div style="overflow-x:auto;"><table style="width:100%;font-size:.8rem;">
+    <thead><tr><th>날짜</th><th>이름</th><th>구분</th><th>출근</th><th>퇴근</th><th>실 근무</th><th>야근</th><th>메모</th><th>적은 사람</th></tr></thead>
+    <tbody>${body}</tbody></table></div>
+    <div style="font-size:.7rem;color:#6b7280;margin-top:6px;">분을 적고 칸을 벗어나면 바로 저장돼요 · 0이나 빈 칸 = 지움 · 금액은 급여 계산 › '초과 수당' 칸에 적어요</div>`;
+}
+async function wmOtSave(empId, date) {
+  const key = `${empId}_${date}`, mEl = $('wm-ot-m-' + key), nEl = $('wm-ot-n-' + key);
+  const raw = (mEl?.value || '').trim(), minutes = raw === '' ? 0 : Number(raw);
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) { showToast('야근은 0~1440 사이 분(정수)으로 적어 주세요'); return; }
+  if (!minutes && (nEl?.value || '').trim() && !(wmState.ot || []).some(o => o.employee_id === empId && o.work_date === date)) return;   // 메모만 먼저 적은 경우 — 분을 적을 때 같이 저장
+  try {
+    const r = await wmApi({ action: 'overtime_set', employee_id: empId, work_date: date, minutes, note: nEl ? nEl.value : null });
+    wmState.ot = (wmState.ot || []).filter(o => !(o.employee_id === empId && o.work_date === date));
+    if (r.row) wmState.ot.push(r.row);
+    showToast(minutes ? `야근 ${wmMinTxt(minutes)} 저장` : '야근 기록을 지웠어요');
+    const y = window.scrollY; wmRenderAtt(); window.scrollTo(0, y);
+  } catch (err) { showToast('저장 실패 — ' + err.message); }
+}
+async function wmOtAdd() {
+  const empId = Number($('wm-ot-add-emp').value), date = $('wm-ot-add-date').value, minutes = Number($('wm-ot-add-min').value);
+  if (!empId) { showToast('직원을 골라 주세요'); return; }
+  if (!date || !date.startsWith($('wm-att-ym').value)) { showToast('이 달 안의 날짜를 골라 주세요'); return; }
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) { showToast('야근은 1~1440 사이 분으로 적어 주세요'); return; }
+  try {
+    const r = await wmApi({ action: 'overtime_set', employee_id: empId, work_date: date, minutes });
+    wmState.ot = (wmState.ot || []).filter(o => !(o.employee_id === empId && o.work_date === date));
+    if (r.row) wmState.ot.push(r.row);
+    showToast(`야근 ${wmMinTxt(minutes)} 저장`);
+    wmRenderAtt();
+  } catch (err) { showToast('저장 실패 — ' + err.message); }
+}
+
 /* ── 급여 계산 ── */
 async function wmLoadSal() {
   const ym = $('wm-sal-ym').value;
@@ -19147,11 +19250,13 @@ function wmWeeklyPayHtml(r) {
       <td style="font-weight:800;color:#0f766e;">${fmt(wmTax33(d.total).net)}원</td></tr>`;
   }).join('');
   const st = wp.paydays.reduce((a, d) => { const x = wmTax33(d.total); return { tax: a.tax + x.tax, local: a.local + x.local, net: a.net + x.net }; }, { tax: 0, local: 0, net: 0 });
-  const diff = wp.sum - (r.totalPay || 0);
+  const base = r.overtimePay ? (r.totalPayBase ?? (r.totalPay || 0) - r.overtimePay) : (r.totalPay || 0);   // 초과 수당은 주별 지급에 안 들어가서 빼고 비교
+  const diff = wp.sum - base;
   return `<div style="font-weight:800;color:#0f766e;margin-bottom:4px;"><i class="fa-solid fa-calendar-week"></i> ${escHtml(r.employee.name)} 주별 지급액 <span style="font-weight:500;color:#4b5563;font-size:.74rem;">— 월요일마다 바로 전 주(월~일) 근무분 · 기본급 + 주휴수당 + 식대 · 교통비(월 고정)는 마지막 월요일에 · 3.3% 공제(소득세 3%·지방소득세 0.3%, 10원 미만 버림) 후 실지급액을 보내요</span></div>
     <table style="width:auto;min-width:820px;font-size:.78rem;background:#fff;border-radius:8px;"><thead><tr><th style="text-align:left;">지급일</th><th style="text-align:left;">근무한 주</th><th>근무시간</th><th>기본급</th><th>주휴수당</th><th>식대</th><th>교통비</th><th>세전 지급액</th><th>소득세 3%</th><th>지방소득세 0.3%</th><th>실지급액</th></tr></thead>
     <tbody>${rows}<tr style="background:#f0fdfa;"><td colspan="7" style="text-align:right;font-weight:700;">이 달 월요일 지급 합계</td><td style="font-weight:700;">${fmt(wp.sum)}원</td><td style="color:#dc2626;font-weight:700;">−${fmt(st.tax)}원</td><td style="color:#dc2626;font-weight:700;">−${fmt(st.local)}원</td><td style="font-weight:800;color:#0f766e;">${fmt(st.net)}원</td></tr></tbody></table>
-    ${diff ? `<div style="font-size:.72rem;color:#b45309;margin-top:5px;">월 급여 계산(세전 총 지급액 ${fmt(r.totalPay)}원)과 세전 기준 ${fmt(Math.abs(diff))}원 ${diff > 0 ? '많아요' : '적어요'} — 월 계산은 달 안의 근무만 세고, 주별은 달을 넘는 주(예: 첫 월요일의 전 주)를 통째로 월요일에 줘서 생기는 차이예요. 달이 바뀌어도 사람에게 가는 돈의 합은 같아요(반올림 몇 원 차이 제외).</div>` : ''}`;
+    ${r.overtimePay ? `<div style="font-size:.72rem;color:#b45309;margin-top:5px;">초과 수당 ${fmt(r.overtimePay)}원은 위 주별 지급액에 안 들어가 있어요 — 따로 지급해 주세요</div>` : ''}
+    ${diff ? `<div style="font-size:.72rem;color:#b45309;margin-top:5px;">월 급여 계산(세전 총 지급액${r.overtimePay ? '(초과 수당 뺀 값)' : ''} ${fmt(base)}원)과 세전 기준 ${fmt(Math.abs(diff))}원 ${diff > 0 ? '많아요' : '적어요'} — 월 계산은 달 안의 근무만 세고, 주별은 달을 넘는 주(예: 첫 월요일의 전 주)를 통째로 월요일에 줘서 생기는 차이예요. 달이 바뀌어도 사람에게 가는 돈의 합은 같아요(반올림 몇 원 차이 제외).</div>` : ''}`;
 }
 function wmWpToggle(i) {
   const tr = $('wm-wp-' + i), btn = $('wm-wp-btn-' + i); if (!tr) return;
@@ -19179,16 +19284,33 @@ function wmRenderSal() {
       <td>${pt ? `<span style="color:#16a34a;">${fmt(r.holidayPay)}원</span>${defer ? `<div style="font-size:.68rem;color:#d97706;">${defer}주 다음 달 이월</div>` : ''}` : '-'}</td>
       <td>${pt && r.mealDays ? `<span style="color:#0ea5e9;">${fmt(r.mealAllowance)}원</span> <span style="font-size:.7rem;color:#6b7280;">(${r.mealDays}일)</span>` : '-'}</td>
       <td>${pt && r.transportAllowance ? `<span style="color:#7c3aed;">${fmt(r.transportAllowance)}원</span>` : '-'}</td>
-      <td style="font-weight:700;color:#4f46e5;">${fmt(r.totalPay)}원${pt && e.pay_cycle === 'weekly' ? wmPayWeekHtml(wmState.ym) + (r.weeklyPay ? `<button class="toggle-btn" style="font-size:.66rem;padding:2px 8px;margin-top:3px;" id="wm-wp-btn-${i}" onclick="wmWpToggle(${i})" aria-expanded="false">주별 지급액 ▾</button>` : '') : ''}</td>
+      <td style="white-space:nowrap;"><input type="number" min="0" step="10" value="${r.overtimePay || ''}" placeholder="0" aria-label="${escHtml(e.name)} 초과 수당(원)" onchange="wmSalOtSet(${i}, this)" style="width:70px;border:1.5px solid ${r.overtimePay ? '#f59e0b' : '#d1d5db'};border-radius:7px;padding:3px 5px;font-size:.78rem;text-align:right;" />
+        <div style="font-size:.66rem;color:#6b7280;" title="출퇴근 조회 › 야근에 적은 이 달 야근 합계">${r.overtimeMinutes ? '야근 ' + wmMinTxt(r.overtimeMinutes) : ''}</div></td>
+      <td style="font-weight:700;color:#4f46e5;">${fmt(r.totalPay)}원${r.overtimePay ? `<div style="font-size:.66rem;color:#b45309;font-weight:600;" title="초과 수당 ${fmt(r.overtimePay)}원이 들어 있어요">초과 수당 포함</div>` : ''}${pt && e.pay_cycle === 'weekly' ? wmPayWeekHtml(wmState.ym) + (r.weeklyPay ? `<button class="toggle-btn" style="font-size:.66rem;padding:2px 8px;margin-top:3px;" id="wm-wp-btn-${i}" onclick="wmWpToggle(${i})" aria-expanded="false">주별 지급액 ▾</button>` : '') : ''}</td>
       <td style="white-space:nowrap;"><button class="toggle-btn" style="font-size:.7rem;padding:3px 8px;" onclick="wmShowSlip(${i})">명세서</button> <button class="toggle-btn" style="font-size:.7rem;padding:3px 8px;" onclick="wmSlipPrint([${i}])" title="이 사람 명세서 바로 인쇄 / PDF 저장"><i class="fa-solid fa-file-pdf"></i> PDF</button></td>
-    </tr>${pt && e.pay_cycle === 'weekly' && r.weeklyPay ? `<tr id="wm-wp-${i}" style="display:none;"><td colspan="10" style="background:#f0fdfa;text-align:left;padding:10px 14px;white-space:normal;">${wmWeeklyPayHtml(r)}</td></tr>` : ''}`;
+    </tr>${pt && e.pay_cycle === 'weekly' && r.weeklyPay ? `<tr id="wm-wp-${i}" style="display:none;"><td colspan="11" style="background:#f0fdfa;text-align:left;padding:10px 14px;white-space:normal;">${wmWeeklyPayHtml(r)}</td></tr>` : ''}`;
   }).join('');
   $('wm-sal-result').innerHTML = `<div style="overflow-x:auto;"><table style="width:100%;font-size:.8rem;">
     <thead><tr>
       <th style="width:28px;"><input type="checkbox" id="wm-sal-all" onchange="wmSalCheckAll(this)" title="전체 선택" /></th>
-      <th>이름</th><th>구분</th><th>근무시간</th><th>기본급</th><th>주휴수당</th><th>식대</th><th>교통비</th><th>총 지급액</th><th></th>
+      <th>이름</th><th>구분</th><th>근무시간</th><th>기본급</th><th>주휴수당</th><th>식대</th><th>교통비</th><th title="관리자가 금액(원)을 적으면 총 지급액·명세서에 '초과 수당'으로 들어가요">초과 수당<br><span style="font-weight:500;font-size:.66rem;">(원)</span></th><th>총 지급액</th><th></th>
     </tr></thead><tbody>${body}</tbody></table></div>`;
   wmSalSelChanged();
+}
+/* 초과 수당(2026-12-10 사용자 요청) — 금액을 적으면 서버(wm-admin pay_extra_set)에 저장하고 급여를 다시 계산해 그린다(총 지급액·명세서에 들어감). 0·빈 칸 = 지움 */
+async function wmSalOtSet(i, el) {
+  const r = wmState.sal[i]; if (!r) return;
+  const raw = (el.value || '').trim(), v = raw === '' ? 0 : Number(raw);
+  if (!Number.isInteger(v) || v < 0 || v > 100000000) { showToast('초과 수당은 0원 이상 정수(원)로 적어 주세요'); el.value = r.overtimePay || ''; return; }
+  if (v === (r.overtimePay || 0)) return;
+  el.disabled = true;
+  try {
+    await wmApi({ action: 'pay_extra_set', employee_id: r.employee.id, ym: wmState.ym, overtime_pay: v });
+    showToast(v ? `${r.employee.name} 초과 수당 ${fmt(v)}원 저장` : `${r.employee.name} 초과 수당을 지웠어요`);
+    const y = window.scrollY, [yy, mm] = wmState.ym.split('-').map(Number);
+    wmState.sal = await wmApi({ action: 'salary_all', year: yy, month: mm });
+    wmRenderSal(); window.scrollTo(0, y);
+  } catch (err) { showToast('저장 실패 — ' + err.message); el.disabled = false; el.value = r.overtimePay || ''; }
 }
 /* 명세서 인쇄 대상 선택 (2026-09-09 사용자 요청 — 특정 직원·알바만 골라서) */
 function wmSalSelected() { return [...document.querySelectorAll('.wm-sal-chk:checked')].map(c => Number(c.value)); }
@@ -19345,6 +19467,7 @@ function wmSlipHtml(r, forPdf, ym) {
           ${r.sickDays ? `<tr><td>병가 <b style="color:#dc2626;">무급</b> (${r.sickDays}일)<div style="font-size:11px;color:#64748b;">월급 ÷ 소정근로일 ${r.workingDays}일 × ${r.sickDays}일</div></td>
             <td style="text-align:right;color:#dc2626;font-weight:700;">-${won(r.sickDeduction)}</td></tr>` : ''}
           `}
+          ${r.overtimePay ? `<tr><td>초과 수당</td><td style="text-align:right;color:#b45309;font-weight:600;">${won(r.overtimePay)}</td></tr>` : ''}
           <tr><td>소득세</td><td style="text-align:right;color:#dc2626;">-${won(tax)}</td></tr>
           <tr><td>지방소득세</td><td style="text-align:right;color:#dc2626;">-${won(localTax)}</td></tr>
         </tbody>
@@ -19836,18 +19959,19 @@ async function wmTripReceiptOpen(id) {
 
 function wmExportSalary() {
   if (!wmState.sal.length) { showToast('먼저 급여를 계산해주세요'); return; }
-  const head = ['이름', '구분', '근무시간', '기본급', '주휴수당', '식대', '교통비', '총지급액', '소득세', '지방소득세', '실지급액'];
+  const head = ['이름', '구분', '근무시간', '기본급', '주휴수당', '식대', '교통비', '초과수당', '총지급액', '소득세', '지방소득세', '실지급액'];
   const lines = [head.join(',')];
-  let t = [0, 0, 0, 0, 0, 0, 0];
+  let t = [0, 0, 0, 0, 0, 0, 0], tOt = 0;
   for (const r of wmState.sal.filter(r => wmTypeOk(wmState.salType, r.employee?.type))) {   // 보이는 구분 그대로(2026-11-10)
     const e = r.employee, pt = e.type === 'parttime';
     const base = pt ? (r.basePay || 0) : (r.monthlySalary || 0);
     const hp = r.holidayPay || 0, ma = r.mealAllowance || 0, ta = r.transportAllowance || 0, tp = r.totalPay || 0;
     const tax = Math.floor(tp * 0.03 / 10) * 10, lt = Math.floor(tp * 0.003 / 10) * 10;
-    lines.push([e.name, pt ? '알바' : '직원', r.totalHours || 0, base, hp, ma, ta, tp, tax, lt, tp - tax - lt].join(','));
-    t = [t[0] + base, t[1] + hp, t[2] + ma, t[3] + ta, t[4] + tp, t[5] + tax, t[6] + lt];
+    const otp = r.overtimePay || 0;
+    lines.push([e.name, pt ? '알바' : '직원', r.totalHours || 0, base, hp, ma, ta, otp, tp, tax, lt, tp - tax - lt].join(','));
+    t = [t[0] + base, t[1] + hp, t[2] + ma, t[3] + ta, t[4] + tp, t[5] + tax, t[6] + lt]; tOt += otp;
   }
-  lines.push(['합계', '', '', t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[4] - t[5] - t[6]].join(','));
+  lines.push(['합계', '', '', t[0], t[1], t[2], t[3], tOt, t[4], t[5], t[6], t[4] - t[5] - t[6]].join(','));
   dlCSV(lines.join('\n'), `${wmState.ym}_급여${({ employee: '_직원', parttime: '_알바' })[wmState.salType] || ''}.csv`);
 }
 

@@ -38,6 +38,9 @@
 //   trip_delete       { id }                                   신청서·영수증 삭제
 //   doc_request_list  { status? }                              서류 출력 요청 목록 (2026-09-21)
 //   doc_request_done  { id, status: printed|cancelled|requested, note? }  처리 → 직원 알림
+//   overtime_list     { ym }                                   야근 기록(날짜별 분) — 2026-12-10, 관리자만
+//   overtime_set      { employee_id, work_date, minutes, note? }  야근 분 저장(0·빈 값 = 지움)
+//   pay_extra_set     { employee_id, ym, overtime_pay }        초과 수당(원) 저장(0·빈 값 = 지움) → 그 달 totalPay에 더해짐
 //
 // 대시보드가 만들거나 고친 행은 source='admin'(출퇴근) 등으로 표시된다 —
 // 병행 동기화(sync.sh)가 이 표시를 보고 기존 JSON 값으로 덮어쓰지 않는다.
@@ -138,12 +141,13 @@ function nextMonthFirst(ym: string): string {
 /** 급여 계산에 필요한 데이터를 한 번에 로드 (직원별 쿼리 반복 방지) */
 async function loadForMonth(ym: string) {
   const { from, to } = getExtendedRange(ym);
-  const [employees, attendance, leaves, holidays] = await Promise.all([
+  const [employees, attendance, leaves, holidays, extras] = await Promise.all([
     rest('wm_employees?select=id,name,type,hourly_rate,monthly_salary,transport_allowance,annual_leave_total,fixed_clock_in,birthday,bank_name,bank_account,bank_holder,active,last_work_date,pay_cycle') as Promise<WmEmployee[]>,   // pay_cycle = 화면 표시용(주급/월급, 2026-11-05) — 계산엔 안 씀
     // 확장 범위(월 경계 주 포함)만 — salary.js의 getExtendedRecords와 동일 범위
     rest(`wm_attendance?select=id,employee_id,date,clock_in,clock_out,work_minutes&date=gte.${from}&date=lte.${to}&limit=5000`) as Promise<WmAttendance[]>,
     rest(`wm_leaves?select=id,employee_id,date,type,status&date=gte.${ym}-01&date=lt.${nextMonthFirst(ym)}&limit=2000`) as Promise<WmLeave[]>,
     rest('wm_holidays?select=date,name,hours&limit=2000') as Promise<WmHoliday[]>,
+    rest(`wm_pay_extras?select=employee_id,overtime_pay&ym=eq.${ym}&limit=2000`) as Promise<{ employee_id: number; overtime_pay: number }[]>,
   ]);
   // 비활성(퇴사) 직원 (2026-10-01 사용자 신고 — 비활성 처리하자 일했던 달 급여에서 사라짐):
   //   예전엔 활성 직원만 불러와, 퇴사 처리하는 순간 그 사람이 일한 달의 급여 표·인건비 합계에서도 빠졌다.
@@ -159,7 +163,8 @@ async function loadForMonth(ym: string) {
     if (e.active !== false) return true;
     return attendance.some((r) => r.employee_id === e.id && r.date.startsWith(ym)) || (!!lw && lw.startsWith(ym));
   });
-  return { employees: kept, attendance, leaves, holidays };
+  const otPay = new Map<number, number>(extras.map((x) => [Number(x.employee_id), Number(x.overtime_pay) || 0]));
+  return { employees: kept, attendance, leaves, holidays, otPay };
 }
 /** 주급 알바(pay_cycle = weekly)의 지급일별 지급액 (2026-11-05 사용자 요청 — "주마다 얼마가 지급되어야 하는지").
  *  지급 규칙(사용자 지정 2026-11-05 — "이전 주 월~일 근무분을 돌아오는 주 월요일에"): 그 달의 **월요일**마다 바로 전 주(월~일) 근무분을 준다.
@@ -191,12 +196,22 @@ async function attachWeeklyPay(ym: string, rows: any[]) {
     r.weeklyPay = { rule: 'prev_week', paydays: days, sum: days.reduce((s, d) => s + d.total, 0) };
   }
 }
+/** 초과 수당(2026-12-10 사용자 요청) — 관리자가 급여 계산에 적은 금액을 계산 결과에 더한다.
+ *  salary.ts는 그대로: 계산 값은 totalPayBase로 남기고 totalPay = 계산 값 + 초과 수당. 금액이 없으면 칸도 안 붙고 예전과 같다.
+ *  totalPay를 쓰는 곳(명세서·세금·엑셀·인건비 합계 labor_total)에 같이 들어간다. */
+// deno-lint-ignore no-explicit-any
+function addOvertimePay(r: any, otPay?: Map<number, number>) {
+  const v = otPay?.get(Number(r.employee?.id)) || 0;
+  if (v > 0) { r.totalPayBase = r.totalPay || 0; r.overtimePay = v; r.totalPay = (r.totalPay || 0) + v; }
+  return r;
+}
 /** 한 달 급여 행 — 비활성 알바는 지급액이 0이면(그 달 지급분 없음) 뺀다. 활성 직원은 종전과 같다. */
-function monthRows(ym: string, d: { employees: WmEmployee[]; attendance: WmAttendance[]; leaves: WmLeave[]; holidays: WmHoliday[] }) {
+function monthRows(ym: string, d: { employees: WmEmployee[]; attendance: WmAttendance[]; leaves: WmLeave[]; holidays: WmHoliday[]; otPay?: Map<number, number> }) {
   return sortEmployees(d.employees)
     .map((emp) => calcOne(emp, ym, d.attendance, d.leaves, d.holidays))
     // deno-lint-ignore no-explicit-any
-    .filter((r: any) => r.employee.active !== false || (r.totalPay || 0) !== 0);
+    .filter((r: any) => r.employee.active !== false || (r.totalPay || 0) !== 0)
+    .map((r) => addOvertimePay(r, d.otPay));
 }
 
 Deno.serve(async (req) => {
@@ -215,16 +230,22 @@ Deno.serve(async (req) => {
       const ym = ym2(body.year, body.month);
       const rows = monthRows(ym, await loadForMonth(ym));
       await attachWeeklyPay(ym, rows);   // 주급 알바의 월요일별 지급액(2026-11-05) — 월 계산 결과는 그대로, 칸만 덧붙임
+      // 그 달 야근 합계(분) — 급여 계산의 '초과 수당' 칸 옆 참고용(2026-12-10)
+      const ot = await rest(`wm_overtime?select=employee_id,minutes&work_date=gte.${ym}-01&work_date=lt.${nextMonthFirst(ym)}&limit=5000`) as { employee_id: number; minutes: number }[];
+      const otMin = new Map<number, number>();
+      for (const o of ot) otMin.set(Number(o.employee_id), (otMin.get(Number(o.employee_id)) || 0) + (Number(o.minutes) || 0));
+      // deno-lint-ignore no-explicit-any
+      for (const r of rows as any[]) { const v = otMin.get(Number(r.employee?.id)); if (v) r.overtimeMinutes = v; }
       return json(rows);
     }
 
     if (action === 'salary_one') {
       const ym = ym2(body.year, body.month);
       const empId = Number(body.employee_id);
-      const { employees, attendance, leaves, holidays } = await loadForMonth(ym);
+      const { employees, attendance, leaves, holidays, otPay } = await loadForMonth(ym);
       const emp = employees.find(e => e.id === empId);
       if (!emp) return json({ error: '직원 없음' }, 404);
-      return json(calcOne(emp, ym, attendance, leaves, holidays));
+      return json(addOvertimePay(calcOne(emp, ym, attendance, leaves, holidays), otPay));
     }
 
     // 대시보드 순익 메뉴의 '근무관리에서 불러오기' — 기간이 걸친 달들의 급여 합계.
@@ -889,6 +910,56 @@ Deno.serve(async (req) => {
       if (!row) return json({ error: '직원 없음' }, 404);
       await auditLog(me.id, body.on ? 'shoot_writer_on' : 'shoot_writer_off', id, null);
       return json({ ok: true, shoot_log: row.shoot_log });
+    }
+
+    // 야근 기록(2026-12-10 사용자 요청 — 출퇴근 조회 › 야근, 관리자만·직원에게 안 보임)
+    if (action === 'overtime_list') {
+      const ym = String(body.ym ?? '');
+      if (!/^\d{4}-\d{2}$/.test(ym)) return json({ error: '월 형식 오류' }, 400);
+      return json(await rest(`wm_overtime?select=id,employee_id,work_date,minutes,note,by_name,at&work_date=gte.${ym}-01&work_date=lt.${nextMonthFirst(ym)}&order=work_date,employee_id&limit=5000`));
+    }
+    if (action === 'overtime_set') {
+      const empId = Number(body.employee_id), date = String(body.work_date ?? '');
+      if (!Number.isInteger(empId) || empId <= 0) return json({ error: '직원 번호 오류' }, 400);
+      const dt = new Date(date + 'T00:00:00Z');
+      if (!D_RE.test(date) || isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== date) return json({ error: '날짜 형식 오류' }, 400);   // 2027-02-30 같은 없는 날도 거절
+      const raw = body.minutes === '' || body.minutes == null ? 0 : Number(body.minutes);
+      if (!Number.isInteger(raw) || raw < 0 || raw > 1440) return json({ error: '야근 분은 0~1440 사이 정수로 적어 주세요' }, 400);
+      const note = body.note === undefined ? undefined : (body.note == null ? null : String(body.note).trim().slice(0, 200) || null);   // 안 보내면 예전 메모 그대로
+      const [emp] = await rest(`wm_employees?id=eq.${empId}&select=id`);
+      if (!emp) return json({ error: '직원 없음' }, 404);
+      if (raw === 0) {
+        const del = await rest(`wm_overtime?employee_id=eq.${empId}&work_date=eq.${date}`, { method: 'DELETE' });
+        if (del.length) await auditLog(me.id, 'overtime_delete', empId, { date, minutes: del[0].minutes });
+        return json({ ok: true, row: null });
+      }
+      const [row] = await rest('wm_overtime?on_conflict=employee_id,work_date', {
+        method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({ employee_id: empId, work_date: date, minutes: raw, ...(note !== undefined ? { note } : {}), by_name: me.name || me.id, at: new Date().toISOString() }),
+      });
+      await auditLog(me.id, 'overtime_set', empId, { date, minutes: raw });
+      return json({ ok: true, row });
+    }
+    // 초과 수당(원) — 급여 계산의 '초과 수당' 칸. 그 달 totalPay·명세서에 더해진다(addOvertimePay)
+    if (action === 'pay_extra_set') {
+      const empId = Number(body.employee_id), ym = String(body.ym ?? '');
+      if (!Number.isInteger(empId) || empId <= 0) return json({ error: '직원 번호 오류' }, 400);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return json({ error: '월 형식 오류' }, 400);
+      const v = body.overtime_pay === '' || body.overtime_pay == null ? 0 : Number(body.overtime_pay);
+      if (!Number.isInteger(v) || v < 0 || v > 100000000) return json({ error: '초과 수당은 0원 이상 정수(원)로 적어 주세요' }, 400);
+      const [emp] = await rest(`wm_employees?id=eq.${empId}&select=id`);
+      if (!emp) return json({ error: '직원 없음' }, 404);
+      if (v === 0) {
+        const del = await rest(`wm_pay_extras?employee_id=eq.${empId}&ym=eq.${ym}`, { method: 'DELETE' });
+        if (del.length) await auditLog(me.id, 'overtime_pay_delete', empId, { ym, overtime_pay: del[0].overtime_pay });
+        return json({ ok: true, overtime_pay: 0 });
+      }
+      await rest('wm_pay_extras?on_conflict=employee_id,ym', {
+        method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({ employee_id: empId, ym, overtime_pay: v, by_name: me.name || me.id, at: new Date().toISOString() }),
+      });
+      await auditLog(me.id, 'overtime_pay_set', empId, { ym, overtime_pay: v });
+      return json({ ok: true, overtime_pay: v });
     }
 
     if (action === 'trip_delete') {
