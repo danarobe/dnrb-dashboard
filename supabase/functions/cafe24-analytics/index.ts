@@ -3078,19 +3078,20 @@ Deno.serve(async (req) => {
         const [row] = await sbRest(`cn_lines?id=eq.${id}&select=id,gap_closed,gap_note,gap_by_name,gap_at`, { method: "PATCH", body: JSON.stringify(patch) }) as Record<string, any>[];
         return json({ ok: true, line: row });
       }
-      // ── 옵션 짝(2026-10-23 — 중국 사입 / 제작 주문 점검의 '중국 상품'): cn_cellmap {sname, key: "색상\u0001사이즈", opt: "셀메이트 옵션명" | "__none" | null(자동으로 되돌림)} — 관리자·MD
+      // ── 옵션 짝(2026-10-23 — 중국 사입 / 제작 주문 점검의 '중국 상품'): cn_cellmap {sname, key: "색상\u0001사이즈", opt: "셀메이트 옵션명" | "__none" | null(자동으로 되돌림), drop?: [같은 옵션의 다른 표기 칸]} — 관리자·MD
       if (action === "cn_cellmap") {
         if (!canEdit) return json({ error: "옵션 짝은 관리자·MD만 바꿀 수 있어요" }, 403);
         const sname = txt(b.sname, 100), key = typeof b.key === "string" ? b.key.slice(0, 200) : "";
         if (!sname || !key) return json({ error: "sname·key가 필요해요" }, 400);
         const opt = b.opt == null ? null : txt(b.opt, 200);
         if (!(await snameKnown(sname)).length) return json({ error: "입고 내역·주문서에 없는 사입상품명이에요 — 새로고침한 뒤 다시 시도해주세요" }, 404);
-        const [cur] = ((await sbRest(`cn_products?sname=eq.${encodeURIComponent(sname)}&select=cell_map`)) ?? []) as Record<string, any>[];
-        const map: Record<string, string> = cur && cur.cell_map && typeof cur.cell_map === "object" ? { ...cur.cell_map } : {};
-        if (opt) map[key] = opt; else delete map[key];
-        if (Object.keys(map).length > 200) return json({ error: "옵션 짝이 너무 많아요" }, 400);
-        await sbRest("cn_products?on_conflict=sname", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ sname, cell_map: Object.keys(map).length ? map : null }) });
-        return json({ ok: true, sname, cell_map: Object.keys(map).length ? map : null });
+        // drop = 같은 옵션의 다른 표기로 저장된 칸(2026-12-12 — 새 입고 서류에서 '사이즈 공란 → FREE'처럼 표기가 바뀌면 예전 칸을 못 읽던 것). 한 번에 저장(cn_cellmap_set — 동시에 두 개를 골라도 안 지워짐).
+        const drop = (Array.isArray(b.drop) ? b.drop : []).filter((x: unknown) => typeof x === "string" && x && x !== key).slice(0, 50).map((x: string) => x.slice(0, 200));
+        let map: unknown;
+        try { map = await sbRest("rpc/cn_cellmap_set", { method: "POST", body: JSON.stringify({ p_sname: sname, p_key: key, p_opt: opt || null, p_drop: drop }) }); }
+        catch (e) { if (String((e as Error)?.message || e).includes("too_many_pairs")) return json({ error: "옵션 짝이 너무 많아요" }, 400); throw e; }
+        const cm = map && typeof map === "object" && Object.keys(map as object).length ? map : null;
+        return json({ ok: true, sname, cell_map: cm });
       }
       if (action === "cn_inactive") {
         if (!canEdit) return json({ error: "미진행 표시는 관리자·MD만 바꿀 수 있어요" }, 403);

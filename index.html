@@ -15588,14 +15588,28 @@ function madeCnAutoMap(cnOpts, cellRows) {   // 중국 옵션 키 → 셀메이�
   for (const c of choices) { const pick = c.opts.find(x => !used.has(x.i)); if (pick) { res.set(c.o.k, pick.i); used.add(pick.i); } }
   return res;
 }
+/* 사람이 고른 옵션 짝 찾기(2026-12-12 — 사용자 신고 '설정한 옵션 짝이 간헐적으로 다시 미연결'): 짝은 중국 옵션 표기 글자("색상\u0001사이즈")로 저장되는데,
+   화면의 옵션 표기는 그 옵션의 가장 최근 입고 줄 글자라 새 입고 서류가 '사이즈 공란 → FREE'·다른 한자처럼 다르게 적혀 오면 바뀌어 예전 짝을 못 찾았다.
+   → 같은 옵션(cnLKey)으로 묶인 모든 표기(o.mks)로 찾고, 지금 표기 칸이 먼저. 저장할 땐 다른 표기 칸을 지워 한 칸만 남긴다(madeCnMapSet). */
+function madeCnManOf(prods, o) {
+  const m = ((prods || {})[o.sname] || {}).cell_map || {};
+  if (m[o.mk]) return { v: m[o.mk], key: o.mk };
+  for (const k of o.mks || []) if (m[k]) return { v: m[k], key: k };
+  return { v: '', key: '' };
+}
 function madeCnCompute(cell, salesIdx, cellCount) {
   const d = madeState.cn; if (!d) return null;
+  const prevAlias = __cnAliasD; __cnAliasD = d;   // 색·사이즈 짝을 이 자료로(중국 사입 메뉴가 예전에 읽은 자료와 섞이지 않게)
+  try { return madeCnCompute0(d, cell, salesIdx, cellCount); } finally { __cnAliasD = prevAlias; }
+}
+function madeCnCompute0(d, cell, salesIdx, cellCount) {
   const prods = d.prods || {}, inact = sn => !!(prods[sn] || {}).inactive, inc = madeCnIncoming(d), hasSales = !!madeState.sales;
   const optsBy = new Map();
   for (const l of [...(d.lines || []), ...(d.order_lines || [])]) {
     if (!l.sname || inact(l.sname)) continue;
     const m = optsBy.get(l.sname) || new Map(), k = cnLKey(l);
-    if (!m.has(k)) m.set(k, { sname: l.sname, color: l.color || '', size: l.size || '', k, mk: `${l.color || ''}\u0001${l.size || ''}` });
+    if (!m.has(k)) m.set(k, { sname: l.sname, color: l.color || '', size: l.size || '', k, mk: `${l.color || ''}\u0001${l.size || ''}`, mks: [] });
+    const o = m.get(k), mk = `${l.color || ''}\u0001${l.size || ''}`; if (!o.mks.includes(mk)) o.mks.push(mk);
     optsBy.set(l.sname, m);
   }
   const cellBy = new Map(); for (const r of cell) { const k = stkNorm(r.name); if (!cellBy.has(k)) cellBy.set(k, []); cellBy.get(k).push(r); }
@@ -15614,7 +15628,7 @@ function madeCnCompute(cell, salesIdx, cellCount) {
   for (const g of groups.values()) {
     const auto = madeCnAutoMap(g.cnOpts, g.cellRows);
     for (const o of g.cnOpts) {
-      const man = ((prods[o.sname] || {}).cell_map || {})[o.mk];
+      const man = madeCnManOf(prods, o).v;
       const mi = man && man !== '__none' ? g.cellRows.findIndex(r => r.opt === man) : -1;
       o.idx = man === '__none' ? -1 : mi >= 0 ? mi : auto.has(o.k) ? auto.get(o.k) : -1;
       o.how = man === '__none' ? 'none' : mi >= 0 ? 'manual' : o.idx >= 0 ? 'auto' : 'miss';
@@ -15710,19 +15724,27 @@ function madeCnRender() {
 function madeCnMapPanel(g, canEdit) {   // 중국 옵션 ↔ 셀메이트 옵션 짝 고르기(팀 공유 — cn_cellmap)
   const autoMap = madeCnAutoMap(g.cnOpts, g.cellRows);
   const rows = g.cnOpts.slice().sort((a, b) => (a.sname + a.color + a.size).localeCompare(b.sname + b.color + b.size)).map(o => {
-    const ai = autoMap.has(o.k) ? autoMap.get(o.k) : -1, man = ((madeState.cn.prods || {})[o.sname] || {}).cell_map || {}, cur = man[o.mk] || '';
+    const ai = autoMap.has(o.k) ? autoMap.get(o.k) : -1, man = ((madeState.cn.prods || {})[o.sname] || {}).cell_map || {}, cur = madeCnManOf(madeState.cn.prods, o).v;
+    const drop = (o.mks || []).filter(k => k !== o.mk && man[k] != null);   // 같은 옵션의 다른 표기로 저장된 칸 — 저장할 때 지움
     const opts = [`<option value=""${!cur ? ' selected' : ''}>자동${ai >= 0 ? ` (${escHtml(g.cellRows[ai].opt || '단일')})` : ' (못 찾음)'}</option>`, ...g.cellRows.map(r => `<option value="${escHtml(r.opt || '')}"${cur === r.opt ? ' selected' : ''}>${escHtml(r.opt || '단일')}</option>`), `<option value="__none"${cur === '__none' ? ' selected' : ''}>셀메이트에 없음</option>`].join('');
     return `<tr><td style="text-align:left;padding:3px 8px;white-space:nowrap;"><b>${escHtml(o.sname)}</b> ${escHtml(madeCnOptName(o))}</td><td style="text-align:right;padding:3px 8px;">${o.inc.inc ? `입고 예정 ${fmt(o.inc.inc)}` : '<span style="color:#6b7280;">입고 예정 0</span>'}</td>
-      <td style="text-align:left;padding:3px 8px;">${canEdit ? `<select data-s="${escHtml(o.sname)}" data-m="${escHtml(o.mk)}" onchange="madeCnMapSet(this)" style="border:1.5px solid ${o.how === 'miss' ? '#fca5a5' : '#d1d5db'};border-radius:7px;padding:3px 6px;font-size:.76rem;">${opts}</select>` : escHtml(o.idx >= 0 ? (g.cellRows[o.idx].opt || '단일') : '짝 없음')}</td></tr>`;
+      <td style="text-align:left;padding:3px 8px;">${canEdit ? `<select data-s="${escHtml(o.sname)}" data-m="${escHtml(o.mk)}" data-drop="${escHtml(JSON.stringify(drop))}" onchange="madeCnMapSet(this)" style="border:1.5px solid ${o.how === 'miss' ? '#fca5a5' : '#d1d5db'};border-radius:7px;padding:3px 6px;font-size:.76rem;">${opts}</select>` : escHtml(o.idx >= 0 ? (g.cellRows[o.idx].opt || '단일') : '짝 없음')}</td></tr>`;
   }).join('');
   return `<div style="font-size:.74rem;color:#5b21b6;font-weight:700;margin-bottom:4px;"><i class="fa-solid fa-link"></i> 중국 옵션 → 셀메이트 옵션 (자동은 색 약칭으로 짝지은 것 — 틀리면 골라 주세요, 팀 전체에 적용)</div><table style="font-size:.76rem;"><tbody>${rows}</tbody></table>`;
 }
 function madeCnMapToggle(k, el) { madeState.cnMapOpen.has(k) ? madeState.cnMapOpen.delete(k) : madeState.cnMapOpen.add(k); madeStkRerender(el); }
-async function madeCnMapSet(sel) {
-  const sname = sel.dataset.s, key = sel.dataset.m, opt = sel.value || null;
+let madeCnMapQ = Promise.resolve();   // 짝 저장은 한 번에 하나씩(연달아 고르면 앞 저장이 끝난 뒤 다음 — 늦게 온 응답이 새 값을 덮지 않게)
+function madeCnMapSet(sel) {
   sel.disabled = true;
+  const run = () => madeCnMapSave(sel);
+  madeCnMapQ = madeCnMapQ.then(run, run);
+  return madeCnMapQ;
+}
+async function madeCnMapSave(sel) {
+  const sname = sel.dataset.s, key = sel.dataset.m, opt = sel.value || null;
+  let drop = []; try { drop = JSON.parse(sel.dataset.drop || '[]'); } catch (e) {}
   try {
-    const r = await cnPost('cn_cellmap', { sname, key, opt });
+    const r = await cnPost('cn_cellmap', { sname, key, opt, drop });
     const prods = madeState.cn.prods = madeState.cn.prods || {}; prods[sname] = Object.assign({}, prods[sname] || {}, { cell_map: r.cell_map });
     if (cnState.data && cnState.data !== madeState.cn) { const p2 = cnState.data.prods = cnState.data.prods || {}; p2[sname] = Object.assign({}, p2[sname] || {}, { cell_map: r.cell_map }); }
     showToast(opt ? (opt === '__none' ? '셀메이트에 없는 옵션으로 표시했어요' : '옵션 짝을 저장했어요') : '자동 짝으로 되돌렸어요');
