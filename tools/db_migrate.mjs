@@ -1,4 +1,4 @@
-// DB 변경 자동 적용 (2026-12-15 — 공동 개발 안전장치 ③)
+// DB 변경 자동 적용 (2026-12-14 — 공동 개발 안전장치 ③)
 //
 //   supabase/migrations/*.sql 가운데 아직 적용하지 않은 파일을 이름 순서로 DB에 적용하고, 적용한 파일을 기록한다.
 //   main에 합쳐지면 GitHub(.github/workflows/ci.yml)가 서버 함수 배포 **전에** 이것을 돌린다 — 손으로 적용하지 않는다.
@@ -6,7 +6,7 @@
 //     node tools/db_migrate.mjs            아직 안 한 것 적용 (GitHub가 돌림)
 //     node tools/db_migrate.mjs --status   무엇이 적용됐고 무엇이 남았는지 보기만 (아무것도 안 바꿈)
 //     node tools/db_migrate.mjs --dry      남은 파일을 DB에 돌려 보고 **전부 취소**(오류가 나는지만 미리 확인 — 올리기 전에)
-//     node tools/db_migrate.mjs --baseline 지금 있는 파일을 전부 '적용됨'으로 기록만 (SQL은 안 돌림 — 처음 한 번, 2026-12-15에 함)
+//     node tools/db_migrate.mjs --baseline 지금 있는 파일을 전부 '적용됨'으로 기록만 (SQL은 안 돌림 — 처음 한 번, 2026-12-14에 함)
 //
 //   기록하는 곳: supabase_migrations.schema_migrations (version = 파일 이름의 첫 밑줄 앞, Supabase 도구와 같은 표 이름)
 //   파일 하나 = 한 번의 요청 = 한 묶음(트랜잭션): 그 파일의 SQL과 '적용됨' 기록이 같이 성공하거나 같이 취소된다.
