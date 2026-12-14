@@ -113,5 +113,5 @@ while [ -z "$rid" ] && [ "$i" -lt 24 ]; do i=$((i + 1)); sleep 5; rid=$(gh run l
 if [ -z "$rid" ]; then say "   ⚠ 배포 실행을 찾지 못했어요 — GitHub → Actions 에서 확인해 주세요"; exit 0; fi
 gh run watch "$rid" --repo "$REPO" --interval 5 >/dev/null 2>&1
 res=$(gh run view "$rid" --repo "$REPO" --json conclusion --jq .conclusion 2>/dev/null)
-gh run view "$rid" --repo "$REPO" --log 2>/dev/null | grep "deploy-functions" | sed 's/^.*Z //' | grep -v '36;1m' | grep -E '^(배포할|✅ 배포 끝|공용 코드)' | sed 's/^/   /' | head -4
-if [ "$res" = "success" ]; then say "✅ 끝 — 화면은 1분쯤 뒤 사이트에 반영돼요"; else die "main 실행이 실패했어요($res) — 서버 함수가 배포되지 않았을 수 있어요: https://github.com/$REPO/actions/runs/$rid"; fi
+gh run view "$rid" --repo "$REPO" --log 2>/dev/null | grep "deploy-functions" | sed 's/^.*Z //' | grep -v '36;1m' | grep -E '^(배포할|✅ 배포 끝|공용 코드|DB 변경|적용할 DB|── .*적용됨|✅ DB|❌)' | sed 's/^/   /' | head -12
+if [ "$res" = "success" ]; then say "✅ 끝 — 화면은 1분쯤 뒤 사이트에 반영돼요"; else die "main 실행이 실패했어요($res) — DB 변경이나 서버 함수가 반영되지 않았을 수 있어요: https://github.com/$REPO/actions/runs/$rid"; fi

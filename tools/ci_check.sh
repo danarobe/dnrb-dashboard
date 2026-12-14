@@ -14,6 +14,7 @@ step() {
 step "화면 구조 (index.html의 칸 짝·화면 겹침·id 중복)" python3 tools/check_html.py
 step "화면·서버 코드 문법" node tools/check_js_syntax.mjs
 step "카페24로 값을 보내는 코드가 허용된 곳뿐인지" bash tools/check_cafe24_writes.sh
+step "DB 변경 파일 (이름·번호 겹침·이미 올라간 파일을 고쳤는지)" node tools/check_migrations.mjs
 step "알바 채용·면접비 자동 점검 (계산식·권한·암호화)" node tools/hire_check.mjs
 if [ "$fail" = 0 ]; then echo "✅ 모든 검사 통과"; else echo "❌ 실패한 검사가 있어요 — 위 내용을 고친 뒤 다시 올려 주세요"; fi
 exit $fail
