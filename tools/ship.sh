@@ -53,9 +53,12 @@ tail -1 /tmp/dnrb-ship-check.$$; rm -f /tmp/dnrb-ship-check.$$
 
 # 3) 임시 가지로 올리고 합치기 요청
 who=$(gh api user --jq .login 2>/dev/null || echo me)
-tmp="ship/${who}-$(date +%m%d-%H%M%S)"
+tmp="ship/${who}-$(date +%m%d-%H%M%S)-$$${RANDOM}"   # 같은 계정의 두 세션이 같은 초에 올려도 이름이 안 겹치게
 say "── 커밋 ${ahead}개를 올리는 중 ($tmp)"
-git push -q origin "HEAD:refs/heads/$tmp" 2>/dev/null || die "올리지 못했어요 — 이 저장소에 쓸 권한이 있는지 확인해 주세요"
+if ! err=$(git push -q origin "HEAD:refs/heads/$tmp" 2>&1); then
+  say "$err" | grep -E "error|rejected|denied|fatal" | head -3
+  die "올리지 못했어요 — 이 저장소에 쓸 권한이 있는지, 인터넷이 되는지 확인해 주세요"
+fi
 cleanup() { gh pr close "$1" --repo "$REPO" --delete-branch >/dev/null 2>&1 || git push -q origin ":refs/heads/$tmp" >/dev/null 2>&1; }
 body="$(git log --format='- %s' origin/main..HEAD | head -30)
 
