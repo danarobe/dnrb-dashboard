@@ -1,0 +1,127 @@
+# 자동 검사 + 서버 함수 자동 배포 (2026-12-14 — 공동 개발 안전장치 ①)
+#
+# 하는 일
+#   · 코드가 올라올 때마다(본 코드 main으로 합치려는 요청 = PR, 그리고 main에 합쳐진 뒤) 검사를 돌린다: bash tools/ci_check.sh
+#   · main에 합쳐졌고 검사를 통과했으면, 바뀐 서버 함수(supabase/functions)만 Supabase에 배포한다.
+#     _shared(공용 코드)나 config.toml이 바뀌면 모든 함수를 다시 배포한다.
+#   · 화면(index.html 등)은 GitHub Pages가 main을 그대로 내보내므로 따로 배포할 것이 없다.
+#   · DB 변경(supabase/migrations)은 아직 자동이 아니다(안전장치 ③에서 추가 예정).
+#
+# 배포용 키: Supabase 개인 액세스 토큰을 GitHub 저장소 Settings → Environments → production → Secrets 에
+#   SUPABASE_ACCESS_TOKEN 이름으로 넣는다(대표만). production 환경은 main에서 도는 작업만 쓸 수 있어, 다른 가지에서는 이 키를 읽지 못한다.
+#
+# 손으로 다시 배포: GitHub → Actions → '검사·배포' → Run workflow → 함수 이름(띄어쓰기로 여러 개, all = 전부)
+name: 검사·배포
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: "다시 배포할 서버 함수 이름 (띄어쓰기로 여러 개 · all = 전부 · 비우면 검사만)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 검사 (tools/ci_check.sh)
+        run: bash tools/ci_check.sh
+
+  deploy:
+    name: deploy-functions
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: deploy-functions
+      cancel-in-progress: false
+    env:
+      PROJECT_REF: eeffmbusaqaadeojjlnc
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      EVENT_NAME: ${{ github.event_name }}
+      EVENT_BEFORE: ${{ github.event.before }}
+      INPUT_FUNCTIONS: ${{ github.event.inputs.functions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 배포할 함수 고르기
+        id: pick
+        run: |
+          set -euo pipefail
+          all=$(ls -d supabase/functions/*/ | xargs -n1 basename | grep -v '^_shared$' | sort)
+          list=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_FUNCTIONS" = "all" ]; then list="$all"
+            else
+              for f in $INPUT_FUNCTIONS; do
+                if echo "$all" | grep -qx -- "$f"; then list="$list $f"; else echo "::error::'$f' 은(는) 없는 함수 이름이에요"; exit 1; fi
+              done
+            fi
+          else
+            # 기준 = 마지막으로 끝까지 성공한 main 실행의 커밋(그때까지는 배포가 끝난 것). 배포가 실패했거나 대기 중에 밀려난 실행이 있었어도 그 변경분까지 이번에 같이 배포된다.
+            base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+            if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base="$EVENT_BEFORE"; fi
+            if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              echo "기준 커밋을 찾지 못해 모든 함수를 배포해요"; list="$all"
+            else
+              echo "기준 커밋: $base"
+              files=$(git diff --name-only "$base" "$GITHUB_SHA" -- supabase/functions supabase/config.toml)
+              if echo "$files" | grep -qE '^supabase/(functions/_shared/|config\.toml$)'; then
+                echo "공용 코드(_shared) 또는 config.toml이 바뀌어 모든 함수를 배포해요"; list="$all"
+              else
+                for f in $(echo "$files" | sed -n 's#^supabase/functions/\([^/]*\)/.*#\1#p' | sort -u); do
+                  if [ -d "supabase/functions/$f" ]; then list="$list $f"; else echo "::warning::'$f' 함수 폴더가 지워졌어요 — Supabase에 남은 함수는 손으로 지워야 해요"; fi
+                done
+              fi
+            fi
+          fi
+          list=$(echo $list)
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          if [ -n "$list" ]; then echo "배포할 함수: $list"; else echo "배포할 서버 함수가 없어요(화면만 바뀜)"; fi
+      - name: 배포용 키 확인
+        if: steps.pick.outputs.list != ''
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::배포용 키(SUPABASE_ACCESS_TOKEN)가 없어요 — 저장소 Settings → Environments → production → Secrets 에 넣어 주세요. 넣은 뒤 이 실행을 'Re-run' 하면 돼요."
+            exit 1
+          fi
+      - uses: supabase/setup-cli@v1
+        if: steps.pick.outputs.list != ''
+        with:
+          version: 2.109.1
+      - name: 서버 함수 배포
+        if: steps.pick.outputs.list != ''
+        env:
+          LIST: ${{ steps.pick.outputs.list }}
+        run: |
+          set -euo pipefail
+          for f in $LIST; do
+            echo "── $f 배포"
+            supabase functions deploy "$f" --project-ref "$PROJECT_REF"
+          done
+          echo "✅ 배포 끝: $LIST"

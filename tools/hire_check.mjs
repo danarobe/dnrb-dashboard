@@ -31,12 +31,14 @@ const db = {
   ],
   hire_users: [],   // 접근 허용 목록 (2026-10-14)
   wm_hires: [], wm_hire_pays: [], wm_employees: [], wm_kiosk_log: [],
+  wm_hire_contracts: [],   // 계약서 회차 서명 기록(2026-11-06 — list가 같이 읽는다)
 };
 const seq = {};
 function fakeRest(url, init = {}) {
   const u = new URL(url);
   const table = u.pathname.split('/').pop();
   const rows = db[table];
+  if (!rows) throw new Error('가짜 DB에 없는 표: ' + table + ' — tools/hire_check.mjs의 db에 추가해 주세요');
   const filters = [];
   for (const [k, v] of u.searchParams) {
     if (['select', 'order'].includes(k)) continue;
