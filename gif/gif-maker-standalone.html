@@ -982,10 +982,11 @@ input[type=color] {
 
           <!-- 오른쪽: 텍스트 설정 -->
           <div class="result-settings-col">
-            <div class="txt-section-label" style="display:flex;align-items:center;justify-content:space-between">
-              텍스트 오버레이
-              <span style="display:inline-flex;gap:6px;align-items:center">
+            <div class="txt-section-label" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+              <span style="white-space:nowrap">텍스트 오버레이</span>
+              <span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <button class="pf-toggle" id="atdnBtn" type="button" onclick="applyAtdn()" title="모든 사진에 'AT DN' 글자를 정해 둔 글씨체·크기·위치로 한 번에 넣어요">AT DN</button>
+                <button class="pf-toggle" id="warmBtn" type="button" onclick="toggleWarm()" aria-pressed="false" title="모든 사진의 오른쪽 위에 WARM(따뜻함) 아이콘을 넣어요. 다시 누르면 빠져요">🌡 WARM</button>
                 <button class="pf-toggle" id="pfToggle" onclick="togglePerFrame()">장면별 텍스트</button>
               </span>
             </div>
@@ -2395,6 +2396,32 @@ function applyAtdn() {
   redrawOverlay();
 }
 
+/* [WARM] 버튼 (2026-12-14 사용자 요청 — 썸네일 오른쪽 위에 넣던 WARM 아이콘을 한 번에, 아이콘 그림·보기 사진 첨부).
+   아이콘 = gif/assets/warm.png(사용자가 준 그림 그대로, 332×389·투명 여백 포함). 자리·크기는 보기 사진(900×1200)에 겹쳐 맞춘 값:
+   그림 폭 = 사진 폭의 27.44%, 오른쪽·위 여백 = 사진 폭의 0.22%(그림 안의 투명 여백이 실제 여백이 된다). 높이는 그림 비율대로.
+   켜 두면 미리보기·[텍스트 포함 GIF 다운로드]·MP4·[구글 드라이브에 저장] 모두 모든 장면에 같은 자리로 들어간다. 다시 누르면 빠진다. */
+const WARM = { src: 'assets/warm.png', w: 0.2744, pad: 0.0022 };
+let _warm = false;
+const WARM_IMG = new Image();
+const warmReady = new Promise(res => { WARM_IMG.onload = () => res(true); WARM_IMG.onerror = () => res(false); });
+WARM_IMG.src = WARM.src;
+function paintWarm(ctx, W, H) {
+  if (!_warm || !WARM_IMG.naturalWidth) return;
+  const w = W * WARM.w, h = w * WARM_IMG.naturalHeight / WARM_IMG.naturalWidth, p = W * WARM.pad;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(WARM_IMG, W - p - w, p, w, h);
+  ctx.restore();
+}
+async function toggleWarm() {
+  _warm = !_warm;
+  const b = document.getElementById('warmBtn');
+  b.classList.toggle('on', _warm); b.setAttribute('aria-pressed', _warm ? 'true' : 'false');
+  if (_warm && !(await warmReady)) { _warm = false; b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); alert('WARM 아이콘을 불러오지 못했어요. 새로고침한 뒤 다시 눌러 주세요.'); }
+  redrawOverlay();
+}
+warmReady.then(() => { if (_warm) redrawOverlay(); });
+
 tagGroup('weightGroup', 'fw', 'txt-tag', v => { _weight = parseInt(v); redrawOverlay(); });
 
 function toggleItalic() {
@@ -2518,6 +2545,7 @@ function redrawOverlay() {
     const tc  = getTextCfg();
     const ctx = cvs.getContext('2d');
     ctx.clearRect(0, 0, cvs.width, cvs.height);
+    paintWarm(ctx, cvs.width, cvs.height);
     if (!tc.text) return;
 
     const sz    = Math.round(tc.size * cvs.width / 900);
@@ -2528,6 +2556,7 @@ function redrawOverlay() {
       if (!c || c.width === 0) return;
       const cx = c.getContext('2d');
       cx.clearRect(0, 0, c.width, c.height);
+      paintWarm(cx, c.width, c.height);
       paintText(cx, c.width, c.height, tc, tPos.x * c.width, tPos.y * c.height);
     });
   });
@@ -2551,7 +2580,8 @@ async function buildTextGif(onProgress) {
   const hasAnyText = _perFrame
     ? _pfTexts.some(t => t && t.trim())
     : !!tc.text;
-  if (!hasAnyText) return { blob: gifBlob, text: false };
+  if (_warm) await warmReady;
+  if (!hasAnyText && !_warm) return { blob: gifBlob, text: false };
 
   const { W, H } = getDims();
 
@@ -2581,6 +2611,7 @@ async function buildTextGif(onProgress) {
 
     // 장면별 모드면 해당 프레임 텍스트, 아니면 공통 텍스트
     const frameText = _perFrame ? (_pfTexts[i] || '').trim() : tc.text;
+    paintWarm(ctx, W, H);
     if (frameText) paintText(ctx, W, H, { ...tc, text: frameText }, tx, ty);
 
     frames.push(ctx.getImageData(0, 0, W, H).data.buffer);
@@ -2754,6 +2785,7 @@ async function dlMP4() {
   const ctx = cvs.getContext('2d');
 
   await window.__fontCss;
+  if (_warm) await warmReady;
   await document.fonts.load(`${_italic ? 'italic ' : ''}${_weight} ${tc.size}px ${tc.font}`).catch(() => {});
 
   let bitmaps = null;
@@ -2772,6 +2804,7 @@ async function dlMP4() {
     ctx.filter = 'none';
     applyFilterPost(ctx, W, H);
     const txt = _perFrame ? (_pfTexts[i] || '').trim() : tc.text;
+    paintWarm(ctx, W, H);
     if (txt) paintText(ctx, W, H, { ...tc, text: txt }, tx, ty);
   };
 
