@@ -8006,7 +8006,7 @@ function cnFuPaint() {
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:.9rem;">${head}${tog}</div>${body}</div>`;
   if (body) cnThumbsApply && cnThumbsApply();
 }
-function cnFuToggle() { cnFuState.open = !cnFuState.open; try { localStorage.setItem('dnrb_cn_fu_open', cnFuState.open ? '1' : '0'); } catch (e) {} cnFuPaint(); }
+function cnFuToggle() { const x = ; cnFuState.open = !cnFuState.open; try { localStorage.setItem('dnrb_cn_fu_open', cnFuState.open ? '1' : '0'); } catch (e) {} cnFuPaint(); }
 async function cnFuNote(el) {
   const l = ((cnState.data || {}).lines || []).find(x => x.id === Number(el.dataset.id)); if (!l) return;
   const note = el.value.trim(); if (note === (l.chk_note || '')) return;
