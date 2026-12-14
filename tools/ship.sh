@@ -13,7 +13,15 @@
 #
 #   main에서 바로 커밋했든 따로 만든 작업 가지에서 커밋했든 똑같이 쓴다. 필요한 것: git · gh(로그인) · python3 · node 24 이상
 set -uo pipefail
-cd "$(dirname "$0")/.." || exit 1
+# 이 스크립트는 도중에 최신 main을 받아 합친다 — 그때 이 파일 자체가 바뀌면 실행이 꼬일 수 있어, 사본을 만들어 그 사본으로 돈다
+if [ -z "${DNRB_SHIP_ROOT:-}" ]; then
+  root="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+  copy="$(mktemp "${TMPDIR:-/tmp}/dnrb-ship.XXXXXX")" || exit 1
+  cp "$0" "$copy" || exit 1
+  DNRB_SHIP_ROOT="$root" exec bash "$copy" "$@"
+fi
+trap 'rm -f "$0"' EXIT
+cd "$DNRB_SHIP_ROOT" || exit 1
 REPO="danarobe/dnrb-dashboard"
 say() { printf '%s\n' "$*"; }
 die() { say "❌ $*"; exit 1; }
