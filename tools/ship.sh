@@ -47,7 +47,7 @@ tail -1 /tmp/dnrb-ship-check.$$; rm -f /tmp/dnrb-ship-check.$$
 who=$(gh api user --jq .login 2>/dev/null || echo me)
 tmp="ship/${who}-$(date +%m%d-%H%M%S)"
 say "── 커밋 ${ahead}개를 올리는 중 ($tmp)"
-git push -q origin "HEAD:refs/heads/$tmp" || die "올리지 못했어요 — 이 저장소에 쓸 권한이 있는지 확인해 주세요"
+git push -q origin "HEAD:refs/heads/$tmp" 2>/dev/null || die "올리지 못했어요 — 이 저장소에 쓸 권한이 있는지 확인해 주세요"
 cleanup() { gh pr close "$1" --repo "$REPO" --delete-branch >/dev/null 2>&1 || git push -q origin ":refs/heads/$tmp" >/dev/null 2>&1; }
 body="$(git log --format='- %s' origin/main..HEAD | head -30)
 
