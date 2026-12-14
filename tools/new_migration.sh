@@ -1,5 +1,5 @@
 #!/bin/bash
-# 새 DB 변경 파일 만들기 (2026-12-15 — 공동 개발 안전장치 ③)
+# 새 DB 변경 파일 만들기 (2026-12-14 — 공동 개발 안전장치 ③)
 #   bash tools/new_migration.sh wm_overtime_note      → supabase/migrations/20261215093012_wm_overtime_note.sql
 #   번호 대신 만든 시각(세계 표준시 14자리)을 이름에 써서 두 사람이 동시에 만들어도 겹치지 않는다.
 #   만든 파일에 SQL을 적고 커밋 → bash tools/ship.sh "…" → main에 합쳐지면 자동으로 DB에 적용된다(손으로 적용하지 않는다).
