@@ -2145,6 +2145,14 @@
           </tbody></table>
           <div class="cxu-sub" style="margin-top:6px;">'10% 이상 할인'은 상품별 추가할인만 보고 따져요. 할인코드 할인은 여기에 넣지 않아요(아래 5번).</div>
 
+          <div class="cxu-h" style="margin-top:16px;"><span class="cxu-n">+</span> 구매 적립금 <span class="cxu-sub">— 회원등급 적립(일반 1% · VIP 3% · VVIP 4% · BLACK VIP 5%)은 반품한 만큼 거둬요</span> <span class="cxu-chip" style="background:#dbeafe;color:#1e40af;">2026-12-14 추가</span></div>
+          <table class="cxu-tbl"><thead><tr><th>경우</th><th>처리</th></tr></thead><tbody>
+            <tr><td>전체 반품</td><td><span class="cxu-chip" style="background:#fce7f3;color:#9d174d;">적립 전액 취소</span> 이 주문으로 쌓일 적립금을 모두 거둬요</td></tr>
+            <tr><td>부분 반품</td><td><span class="cxu-chip" style="background:#fce7f3;color:#9d174d;">반품 상품 몫만 취소</span> 주문 전체 적립 × (반품 상품 금액 ÷ 주문 상품 합계) — 예: 일반회원 45,000원 반품 = 450원</td></tr>
+            <tr><td>적립이 없는 주문 <span class="cxu-sub">(비회원 · 적립금을 쓴 주문 등)</span></td><td>취소할 것 없음</td></tr>
+          </tbody></table>
+          <div class="cxu-sub" style="margin-top:6px;">환불액은 달라지지 않아요. 목록의 금액은 예상이고, 실제로는 카페24 창이 계산한 금액이 들어가요(연결 스크립트 v1.0.4 이상).</div>
+
           <div class="cxu-h" style="margin-top:16px;"><span class="cxu-n">5</span> 할인코드 <span class="cxu-sub">— 라이브 할인 등(danalive 7% · live1019 5% · danarobevip 30%)</span> <span class="cxu-chip" style="background:#dbeafe;color:#1e40af;">2026-11-05 추가</span></div>
           <table class="cxu-tbl"><thead><tr><th>단계</th><th>처리</th></tr></thead><tbody>
             <tr><td><b>반품접수</b></td><td><span class="cxu-chip" style="background:#e0e7ff;color:#3730a3;">자동</span> 반품 상품에 들어간 할인코드 할인은 <b>카페24가 환불에서 알아서 빼요</b>(처리 창에 고를 칸이 없고 '상품별추가할인 취소'에도 넣지 않아요). 화면에는 '할인코드 N원 자동 차감'으로 보여요.</td></tr>
@@ -6135,6 +6143,8 @@ function cxrPlanHtml(g) {
   else if (p.coupon === 'keep') out.push(chip('#dcfce7', '#166534', `쿠폰 ${fmt(p.coupon_amount)} 유지`, `${p.coupon_name} — 남는 금액이 ${fmt(p.coupon_min)}원 이상${p.coupon_own_min ? '(쿠폰 최소 구매 금액)' : '(금액 조건 없는 쿠폰은 3만 원 기준)'}`));
   if (p.code_disc) out.push(chip('#ede9fe', '#5b21b6', `할인코드 ${fmt(p.code_disc)} 자동 차감`, '반품 상품에 들어간 할인코드 할인 — 카페24가 환불에서 알아서 빼요(창에서 고를 것 없음, 예상 환불액에 이미 들어 있어요)'));
   if (p.points_used) out.push(p.points_return ? chip('#fef3c7', '#92400e', `적립금 ${fmt(p.points_return)} 반환`, g.full ? '전체 반품 — 쓴 적립금을 돌려줘요' : '남는 금액 3만 원 미만 — 쓴 적립금을 돌려줘요') : chip('#f3f4f6', '#4b5563', `적립금 ${fmt(p.points_used)} 유지`, '남는 금액 3만 원 이상 — 적립금은 쓴 그대로 둬요'));
+  // 회원등급적립 취소(2026-12-14 사용자 요청) — 반품한 만큼 구매 적립금을 거둔다. 환불액과는 상관없고, 실제 금액은 카페24 창이 계산한 값(연결 스크립트 1.0.4)이라 '예상'으로 적는다
+  if (p.mileage_cancel > 0) out.push(chip('#fce7f3', '#9d174d', `적립 ${fmt(p.mileage_cancel)} 취소`, `${g.full ? '전체 반품 — 이 주문으로 쌓일 구매 적립금을 모두 거둬요' : `부분 반품 — 주문 전체 적립 ${fmt(p.mileage_total)}원 가운데 반품 상품 몫만 거둬요`}(회원등급적립 취소 · 예상 금액). 환불액은 달라지지 않아요. 실제로는 카페24 창이 계산한 금액이 들어가요`));
   // 상품별추가할인 취소 — 할인이 없어도(0원) 늘 표시하고, 있으면 창에서 무엇을 골라 얼마를 취소하는지 보여 준다(2026-10-07 사용자 요청)
   if (p.add_sale === 'none') out.push(chip('#f3f4f6', '#6b7280', '상품별추가할인 취소 0', g.calc.rest_disc ? `반품 상품에는 상품별 할인이 없어요 — 남는 상품의 할인 ${fmt(g.calc.rest_disc)}원은 그대로 둬요` : '이 주문에는 상품별 할인이 없어요 — 취소할 금액 0원'));
   else out.push(chip('#ffedd5', '#9a3412', `상품별추가할인 ${p.add_sale === 'T' ? '전체취소' : '품목별 취소'} ${fmt(p.add_sale_amount)}`,
