@@ -1309,6 +1309,12 @@ function retGroupsOf(o: Record<string, any>, nrSets: NrSets, cp: RetCoupons): Re
     const pointsReturn = pts > 0 && (full || remain < RET_POINT_MIN) ? pts : 0;
     if (pts > 0 && straddle(RET_POINT_MIN)) M("경계 금액", "남는 금액이 할인 전후로 적립금 기준 3만 원에 걸려요");
     const goods = sum(its, price), goodsDisc = sum(its, disc), addSale = sum(its, addDisc), codeDisc = goodsDisc - addSale;
+    // 회원등급적립 취소(2026-12-14, 화면 표시용 — 환불액에는 들어가지 않는다): 주문의 구매 적립금 = initial_order_amount.point_incentive_amount(실측 5건: 일반 1%·VIP 3% 일치, 적립금 사용 주문 0),
+    //   아직 남은 것 = actual_order_amount.point_incentive_amount. 카페24 창: 전체 반품 = 남은 적립 전액 취소, 부분 반품 = 반올림(적립 × 품목금액/품목합계금액)을 연결 스크립트 1.0.4가 창의 [적용]으로 넣음.
+    //   실제로 넣는 값은 창이 계산한 금액이라 이 숫자는 '예상'이다(적립금이 이미 쓸 수 있게 풀린 주문은 창에서 0).
+    const incInit = n(init.point_incentive_amount), incNow = n(((o.actual_order_amount ?? {}) as Record<string, any>).point_incentive_amount);
+    const allNet = sum(all, price) - sum(all, disc);
+    const mileageCancel = incNow <= 0 ? 0 : full ? incNow : Math.min(incNow, allNet > 0 ? Math.round(incInit * (goods - goodsDisc) / allNet) : 0);
     // 자동으로 다루지 않는 쿠폰(직접 확인으로 빠진 것)도 전체 반품이면 쿠폰할인 전액 취소로 계산한다(전체 반품은 과거 기록상 늘 전액 취소) — 예상 환불액(참고)용
     const couponUnknown = coupon.mode === "none" && cpn > 0;
     const couponCancel = coupon.mode === "cancel" ? coupon.amount : (couponUnknown && full ? cpn : 0);
@@ -1343,7 +1349,7 @@ function retGroupsOf(o: Record<string, any>, nrSets: NrSets, cp: RetCoupons): Re
       requested_at: its.map((it) => String(it.return_request_date ?? it.return_confirmed_date ?? "").slice(0, 16).replace("T", " ")).sort().pop() ?? "",
       reason_type: reasonType, reason_label: RET_REASON_LABEL[reasonType] ?? "", reason, items, other_items: others.length, full, remain,
       pay, pay_label: pay.map((m) => SELF_PAY_LABEL[m] ?? m).join(" + "), main: main[0] ?? "",
-      plan: { fee, coupon: coupon.mode, coupon_amount: coupon.amount, coupon_name: coupon.name, coupon_min: coupon.min, coupon_own_min: coupon.own, coupon_ship: coupon.ship, points_used: pts, points_return: pointsReturn,
+      plan: { fee, coupon: coupon.mode, coupon_amount: coupon.amount, coupon_name: coupon.name, coupon_min: coupon.min, coupon_own_min: coupon.own, coupon_ship: coupon.ship, points_used: pts, points_return: pointsReturn, mileage_cancel: mileageCancel, mileage_total: incInit,
         add_sale: addSale > 0 ? (full ? "T" : "M") : "none", add_sale_amount: addSale, code_disc: codeDisc, refund_type: SELF_REFUND_CODE[main[0] ?? ""] ?? "" },
       calc: { goods, disc: goodsDisc, rest_disc: sum(others, disc), fee, coupon_cancel: couponCancel, ship_paid: shipEff, ship_coupon: shipCpnOk ? shipCpnAmt : 0 },
       expect: { total, amount: cash, points: pointsReturn }, manual, est,
