@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
     }).filter((x) => x.ko);
     if (!items.length || items.length !== raw.length) return json({ error: `번역할 말은 1~${MAX_ITEMS}개, 한 개에 ${MAX_LEN}자까지예요` }, 400);
     const KINDS = ["상품명", "옵션 이름", "옵션", "출고예정일", "제목", "기준 줄"];
-    if (zh && items.some((x) => !KINDS.includes(x.kind))) return json({ error: "모르는 종류(kind)예요" }, 400);
+    if (body.lang === "zh" && items.some((x) => !KINDS.includes(x.kind))) return json({ error: "모르는 종류(kind)예요" }, 400);
     if (!ANTHROPIC_API_KEY) return json({ error: "AI 번역 키(ANTHROPIC_API_KEY)가 서버에 없어요" }, 503);
     const glossary = String(body.glossary ?? "").slice(0, 12000);
     const zh = body.lang === "zh";
