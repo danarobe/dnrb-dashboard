@@ -2288,14 +2288,14 @@
     </div>
   </div>
 
-  <!-- 해외몰 관리 (#gmall, 2026-12-03 사용자 요청): 일문몰·영문몰을 국문몰에 맞추는 버튼들. 카페24에 값을 보내는 일은 대표 맥(~/daily-ops 대기 프로그램)이 대신 한다 — 관리자만, 누르는 것은 대표 계정만 -->
+  <!-- 해외몰 관리 (#gmall, 2026-12-03 사용자 요청): 일문몰·영문몰·대만몰(2026-12-14 추가)을 국문몰에 맞추는 버튼들. 카페24에 값을 보내는 일은 대표 맥(~/daily-ops 대기 프로그램)이 대신 한다 — 관리자만, 누르는 것은 대표 계정만 -->
   <div class="section-card page-sec" id="sec-gmall">
     <div class="section-header" style="cursor:default;">
       <h2><span><i class="fa-solid fa-earth-asia" style="color:#4f46e5;font-size:.9em;"></i></span> 해외몰 관리</h2>
     </div>
     <div class="section-body">
       <div style="font-size:.8rem;color:#6b7280;margin-bottom:14px;line-height:1.7;">
-        · <b>일문몰·영문몰</b>을 국문몰에 맞추는 곳이에요. 버튼을 누르면 <b>대표 맥</b>이 카페24 관리자에 로그인해서 대신 처리하고, 끝나면 아래에 결과가 나와요.<br>
+        · <b>일문몰·영문몰·대만몰</b>을 국문몰에 맞추는 곳이에요. 버튼을 누르면 <b>대표 맥</b>이 카페24 관리자에 로그인해서 대신 처리하고, 끝나면 아래에 결과가 나와요.<br>
         · 국문몰은 읽기만 하고 바꾸지 않아요.
       </div>
       <div id="gmall-worker" style="display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.7;background:#fef2f2;border:1px solid #fecaca;"></div>
@@ -2306,7 +2306,7 @@
             <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
               · <b>상품 진열·판매 상태</b>를 국문몰과 같게 맞춰요 — 국문몰에서 진열·판매 중인 상품은 해외몰에서도 켜고, 국문몰에서 끈 상품은 해외몰에서도 꺼요.<br>
               · 해외몰 이름이 아직 <b>한국어인 상품은 켜지 않고</b> 알려만 줘요(이름 번역이 먼저).<br>
-              · <b>진열 순서</b>는 '국문몰 따라가기' 설정이 꺼진 분류가 있으면 켜고, 끝나면 분류마다 첫 화면이 세 몰이 같은지 확인해요.
+              · <b>진열 순서</b>는 '국문몰 따라가기' 설정이 꺼진 분류가 있으면 켜고, 끝나면 분류마다 첫 화면이 국문몰과 해외몰(일문·영문·대만)이 같은지 확인해요.
             </div>
           </div>
           <button class="toggle-btn" id="gmall-disp_sync-btn" onclick="gmallRun('disp_sync')" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 진열 동기화</button>
@@ -2319,9 +2319,9 @@
           <div style="flex:1;min-width:240px;">
             <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-clipboard-list" style="color:#4f46e5;"></i> 게시판 동기화</b>
             <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
-              · <b>출고일 안내</b>: 국문몰 글을 일본어·영어로 바꿔 일문몰·영문몰의 같은 글을 고쳐 써요. 국문 글이 그대로면 아무것도 하지 않아요.<br>
+              · <b>출고일 안내</b>: 국문몰 글을 일본어·영어·중국어(번체)로 바꿔 일문몰·영문몰·대만몰의 같은 글을 고쳐 써요. 국문 글이 그대로면 아무것도 하지 않아요.<br>
               · <b>공지·FAQ</b>: 국문몰 글이 달라졌는지만 확인해서 알려 줘요(번역해 올리는 것은 Claude에게 "공지 맞춰줘"라고 요청).<br>
-              · 번역하지 못한 말이 하나라도 있으면 올리지 않고 실패로 알려요.
+              · 번역하지 못한 말이 하나라도 있으면 올리지 않고 실패로 알려요(번체만 못 만든 날은 대만몰만 건너뛰고 알려 줘요).
             </div>
           </div>
           <button class="toggle-btn" id="gmall-board_sync-btn" onclick="gmallRun('board_sync')" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-rotate"></i> 게시판 동기화</button>
@@ -2334,8 +2334,8 @@
           <div style="flex:1;min-width:240px;">
             <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-language" style="color:#4f46e5;"></i> 이름·옵션 번역</b>
             <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
-              · 국문몰에 진열 중인 상품 가운데, 일문몰·영문몰에서 <b>아직 한국어로 남은 상품 이름과 옵션</b>만 번역해 넣어요(이미 번역된 것은 건드리지 않아요).<br>
-              · 일본어·영어 온라인 의류 쇼핑몰에서 쓰는 말투로 번역하고, 사이즈·기장 표기는 한 가지 모양으로 통일해요.<br>
+              · 국문몰에 진열 중인 상품 가운데, 일문몰·영문몰·대만몰에서 <b>아직 한국어로 남은 상품 이름과 옵션</b>만 번역해 넣어요(이미 번역된 것은 건드리지 않아요).<br>
+              · 일본어·영어·대만(번체) 온라인 의류 쇼핑몰에서 쓰는 말투로 번역하고, 사이즈·기장 표기는 한 가지 모양으로 통일해요.<br>
               · 국문몰 옵션과 재고·품목은 그대로 둬요. 상품 하나에 30초쯤 걸려서, 번역할 상품이 많으면 오래 걸려요.
             </div>
           </div>
@@ -14876,11 +14876,12 @@ async function autoRunStart() {
    버튼 = automation_runs 에 그 종류(kind) 요청 한 줄 → 대표 맥의 ~/daily-ops 대기 프로그램이 kind 로 갈라 돌리고 같은 줄에 단계·결과를 적는다
    (자동화 실행과 같은 표·같은 규칙: 누르는 것은 대표 계정만, 다른 관리자는 진행·결과만). 화면은 5초마다 읽는다.
    · disp_sync  진열 동기화 — ~/daily-ops/src/dispsync.js (상품 진열·판매 상태를 국문몰 기준으로, 진열 순서 공통사용 확인, 손님 화면 비교)
-   · board_sync 게시판 동기화 — ~/daily-ops/src/boardsync.js (국문 출고일 안내 → 일문·영문몰 글 고쳐 쓰기, 공지·FAQ 변경 알림)
+   · board_sync 게시판 동기화 — ~/daily-ops/src/boardsync.js (국문 출고일 안내 → 일문·영문·대만몰 글 고쳐 쓰기, 공지·FAQ 변경 알림)
+   · 대만몰(shop5, 번체)은 2026-12-14 추가 — 세 버튼 모두 맥 쪽 코드가 대만몰까지 처리한다(이름·옵션 번역의 대만몰 몫은 ~/daily-ops/src/namesync-zh.js)
    버튼을 더 붙이려면 GMALL_JOBS 에 한 줄 + 화면에 gmall-<kind>-btn/-status/-hist 세 칸 + 맥 worker.js 의 JOBS 에 한 줄. */
 const GMALL_JOBS = [
   { kind: 'disp_sync', label: '진열 동기화', tip: '상품 진열·판매 상태와 진열 순서 설정을 국문몰 기준으로 맞추고, 손님 화면을 비교해요 (약 1분)' },
-  { kind: 'board_sync', label: '게시판 동기화', tip: '국문몰 출고일 안내를 번역해 일문몰·영문몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)' },
+  { kind: 'board_sync', label: '게시판 동기화', tip: '국문몰 출고일 안내를 번역해 일문몰·영문몰·대만몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)' },
   { kind: 'name_sync', label: '이름·옵션 번역', tip: '해외몰에서 아직 한국어로 남은 상품 이름·옵션만 번역해 넣어요 (상품 하나에 약 30초)' },
 ];
 const gmallJosa = (w, withBatchim, without) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? withBatchim : without);   // 번역'을'/동기화'를'
