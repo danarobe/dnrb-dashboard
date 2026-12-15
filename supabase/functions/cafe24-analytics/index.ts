@@ -3092,7 +3092,8 @@ Deno.serve(async (req) => {
         if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "메모는 관리자·MD·물류팀만 적을 수 있어요" }, 403);
         const id = Number(b.line_id); if (!Number.isInteger(id) || id < 1) return json({ error: "line_id가 올바르지 않아요" }, 400);
         const note = txt(b.note, 300);
-        const [row] = ((await sbRest(`cn_lines?id=eq.${id}&select=id,chk_note,chk_by_name,chk_at`, { method: "PATCH", body: JSON.stringify({ chk_note: note, chk_by_name: note ? authed.name : null, chk_at: note ? now : null }) })) ?? []) as Record<string, any>[];
+        // 확인 메모 = 표의 메모(2026-12-15 사용자 요청 "확인 메모 고치면 표 메모도 같이 바뀌게") — 두 칸을 늘 같은 내용으로 저장한다.
+        const [row] = ((await sbRest(`cn_lines?id=eq.${id}&select=id,memo,chk_note,chk_by_name,chk_at`, { method: "PATCH", body: JSON.stringify({ chk_note: note, memo: note, chk_by_name: note ? authed.name : null, chk_at: note ? now : null }) })) ?? []) as Record<string, any>[];
         if (!row) return json({ error: "입고 줄을 찾지 못했어요 — 새로고침해 주세요" }, 404);
         return json({ ok: true, line: row });
       }
@@ -3387,12 +3388,12 @@ Deno.serve(async (req) => {
             patch.qty_defect = q;
           }
           // 표의 메모 = 추후 체크의 확인 메모(2026-12-15 사용자 요청 — "확인 메모는 표의 메모에 쓴 내용 그대로") — 표 메모를 저장하면 확인 메모도 같은 내용으로(지우면 같이 지움).
-          //   반대 방향은 없음: 추후 체크에서 확인 메모를 고쳐도(cn_chk_note) 표 메모는 그대로.
+          //   반대 방향도 같음(같은 날 사용자 요청): 확인 메모를 고치면(cn_chk_note)·수량 고치기 기록이 붙으면 표 메모도 같은 내용 — 두 칸은 늘 같다.
           if ("memo" in it) { const m = txt(it.memo, 300); patch.memo = m; patch.chk_note = m; patch.chk_by_name = m ? authed.name : null; patch.chk_at = m ? now : null; }
           if (fix && fixOld) {
             const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(5, 10).replace("-", "/");
             const add = `실입고 ${fixOld.qty_actual ?? "미확인"} → ${patch.qty_actual} 고침 (${authed.name} ${day})`;
-            patch.chk_note = (fixOld.chk_note ? `${fixOld.chk_note} / ${add}` : add).slice(-300); patch.chk_by_name = authed.name; patch.chk_at = now;
+            patch.chk_note = (fixOld.chk_note ? `${fixOld.chk_note} / ${add}` : add).slice(-300); patch.memo = patch.chk_note; patch.chk_by_name = authed.name; patch.chk_at = now;   // 표 메모도 같은 내용(2026-12-15)
           }
           if (!Object.keys(patch).length) continue;
           const [row] = await sbRest(`cn_lines?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(patch) }) as Record<string, any>[];
