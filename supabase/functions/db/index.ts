@@ -31,7 +31,8 @@ const TABLE_ROLES: Record<string, string[]> = {
   project_tasks: ["admin"],     // 프로젝트 관리 업무 (관리자 전용 — 사용자 결정 2026-08-19)
   board_topics: ["admin"],      // 대표 회의보드 안건 (관리자 전용 — 사용자 결정 2026-08-19, 대표끼리 서로 수정 가능이라 AUTHOR_FIELDS 미적용)
   made_products: ["admin", "staff", "cs"],   // cs(물류·CS팀)는 읽기만(아래 규칙) — 입고 검수의 '입고 등록용 엑셀'이 셀메이트 옵션 짝을 계산할 때 읽음 (2026-12-01)
-  made_item_flags: ["admin", "staff"],   // 주문 점검 — 상품별 '남은 수량 소진 후 품절'·최소 주문 수량(기입 날짜) (2026-11-20, migrations/0086)
+  made_item_flags: ["admin", "staff", "cs"],   // cs = 물류팀만 읽기(아래 규칙 — 2026-12-15)
+  // ↑ 원래 설명:   // 주문 점검 — 상품별 '남은 수량 소진 후 품절'·최소 주문 수량(기입 날짜) (2026-11-20, migrations/0086)
   rscan_naver: ["admin", "staff", "cs"],      // 반품 송장 스캔 — 네이버페이센터 엑셀에서 만든 수거 송장 표 (2026-09-22, 물류팀 포함)
   rscan_settings: ["admin", "staff", "cs"],   // 반품 송장 스캔 — 경고 사유 설정 (읽기 전원, 쓰기 admin은 커스텀 규칙)
   rscan_done: ["admin", "staff", "cs"],       // 반품 스캔 '불량·오배송 처리' 체크 상태 (2026-09-22, 전원 읽기·쓰기)
@@ -46,7 +47,8 @@ const TABLE_ROLES: Record<string, string[]> = {
   stable_apply_log: ["admin"],                // 안정재고 → 셀메이트 반영 기록 (2026-09-28) — 관리자 읽기·추가만(수정·삭제 불가, 처리자는 서버가 기입)
   soldout_fix_log: ["admin", "cs"],           // 품절 재고 점검 → 셀메이트 변경 기록 (2026-09-29) — 관리자 + 물류팀(cs 중 원래 역할 logistics만, 아래 규칙) 읽기·추가만
   made_check_files: ["admin", "staff", "cs"],   // 자체제작 재고·입고 점검 — 셀메이트 CSV·이지픽 엑셀 파싱 결과 공유 저장 (2026-09-21)
-  made_watch_products: ["admin", "staff"],  // 자체제작 외 함께 점검할 지정 상품 (2026-09-21)   // 자체제작 주문 점검 — 제작처(중국/국내)·리드타임 태그. 읽기·쓰기 admin+MD (2026-09-03 사용자 요청으로 MD에도 지정 권한)
+  made_watch_products: ["admin", "staff", "cs"],   // cs = 물류팀만 읽기(아래 규칙 — 2026-12-15)
+  // ↑ 원래 설명:  // 자체제작 외 함께 점검할 지정 상품 (2026-09-21)   // 자체제작 주문 점검 — 제작처(중국/국내)·리드타임 태그. 읽기·쓰기 admin+MD (2026-09-03 사용자 요청으로 MD에도 지정 권한)
   purchase_requests: ["admin", "staff", "cs"],   // 직원 구매요청 (2026-08-31) — 등록 전원, 상태·입금·확인은 아래 커스텀 규칙
   purchase_managers: ["admin", "staff", "cs"],   // 구매요청 상태 변경 담당자 목록 — 읽기 전원(화면 분기용), 쓰기는 admin만(커스텀 규칙)
   ad_dashboard_users: ["admin", "staff", "cs"],  // 친구 광고 대시보드 접근 허용 목록 (2026-09-11) — 읽기 전원(메뉴 분기용), 쓰기는 admin만(커스텀 규칙)
@@ -57,8 +59,10 @@ const TABLE_ROLES: Record<string, string[]> = {
   agent_actions: ["admin"],   // 에이전트 할 일 완료 체크 (2026-09-11, ~/dnrb-agents) — 관리자가 읽고 씀(upsert on_conflict=agent,action_id)
   detail_reviews: ["admin"],  // 상세페이지 점검 결과 (2026-09-13, ~/dnrb-agents) — 읽기만(쓰기는 detail-agent 함수 service_role)
   gmall_detail: ["admin"],   // 해외몰 관리 › 상세 번역할 상품 체크 목록 (2026-12-03, migrations/0099) — 관리자가 체크, 맥(대표 계정)이 '번역됨' 표시. 누가 바꿨는지는 서버가 적음
-  automation_runs: ["admin", "staff"],      // 매일 작업 자동화 실행 요청·진행·결과 (2026-11-02, ~/daily-ops, migrations/0076) — 요청·갱신은 대표 계정(admin)만(맥 대기 프로그램도 그 계정), 다른 관리자·MD는 보기만(아래 규칙, 2026-12-02)
-  automation_workers: ["admin", "staff"],   // 맥 대기 프로그램 생존 신호 (2026-11-02) — 화면은 읽기, 맥이 upsert. 대표 계정 외에는 이름·마지막 신호 시각만 읽기
+  automation_runs: ["admin", "staff", "cs"],   // cs = 물류팀만 읽기(아래 규칙 — 2026-12-15)
+  // ↑ 원래 설명:      // 매일 작업 자동화 실행 요청·진행·결과 (2026-11-02, ~/daily-ops, migrations/0076) — 요청·갱신은 대표 계정(admin)만(맥 대기 프로그램도 그 계정), 다른 관리자·MD는 보기만(아래 규칙, 2026-12-02)
+  automation_workers: ["admin", "staff", "cs"],   // cs = 물류팀만 읽기(아래 규칙 — 2026-12-15)
+  // ↑ 원래 설명:   // 맥 대기 프로그램 생존 신호 (2026-11-02) — 화면은 읽기, 맥이 upsert. 대표 계정 외에는 이름·마지막 신호 시각만 읽기
 };
 // 본인 것만 쓰기·수정·삭제 가능한 테이블과 작성자 컬럼 (클라이언트 규칙을 서버에서 강제)
 const AUTHOR_FIELDS: Record<string, string> = {
@@ -112,9 +116,18 @@ Deno.serve(async (req) => {
       if (raw !== "logistics") return json({ error: "접근 권한이 없습니다" }, 403);
     }
     // 물류·CS팀(cs)은 주문 점검 자료를 읽기만 — 재고 파일은 셀메이트 재고(kind=cell)만 (2026-12-01 입고 등록용 엑셀의 바코드)
-    if ((table === "made_products" || table === "made_check_files") && me.role === "cs") {
+    //   + 2026-12-15 사용자 요청 "주문 점검을 물류팀도 MD와 동일하게 볼 수 있게": 서버 역할 cs 가운데 **원래 역할이 logistics(물류팀)** 인 계정은
+    //   주문 점검이 읽는 표(재고·이지픽 파일 전부, 소진 후 품절·최소 주문 수량, 지정 상품, 자동화 진행·결과)를 **읽기만**. 쓰기는 전부 403.
+    //   CS팀(진짜 cs)은 예전 그대로 — made_products 읽기 + 셀메이트 재고 파일(kind=eq.cell) 읽기뿐. 자동화 표는 아래 규칙(대표 계정 아니면 정해진 주소만)도 그대로 탄다.
+    if (["made_products", "made_check_files", "made_item_flags", "made_watch_products", "automation_runs", "automation_workers"].includes(table) && me.role === "cs") {
+      if (m !== "GET") return json({ error: "접근 권한이 없습니다" }, 403);
       const qs0 = new URLSearchParams(p.split("?")[1] ?? "");
-      if (m !== "GET" || (table === "made_check_files" && qs0.get("kind") !== "eq.cell")) return json({ error: "접근 권한이 없습니다" }, 403);
+      const csOk = table === "made_products" || (table === "made_check_files" && qs0.get("kind") === "eq.cell");
+      if (!csOk) {
+        const rr = await fetch(`${SB_URL}/rest/v1/app_users?id=eq.${encodeURIComponent(me.id)}&select=role`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+        const raw = rr.ok ? String(((await rr.json()) as Record<string, unknown>[])[0]?.role ?? "") : "";
+        if (raw !== "logistics") return json({ error: "접근 권한이 없습니다" }, 403);
+      }
     }
     // 상세 번역 체크 목록 — 누가 마지막으로 바꿨는지는 서버가 적는다(화면이 보낸 이름은 버림), 지우기는 없음
     if (table === "gmall_detail" && m !== "GET") {

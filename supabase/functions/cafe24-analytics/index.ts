@@ -5081,7 +5081,8 @@ Deno.serve(async (req) => {
     // 3일·7일 일평균(어제까지) + 신상 보정: 첫 판매가 창 안이면 분모를 실제 판매일수로 (÷7 저평가 방지, 사용자 설계).
     // 구현: 애널리틱스 일별 7회(어제-6~어제) + 30일 합계 1회 + 취소(C40/R40) 30일 스캔 1회. 순판매 = 결제 − 취소 (주문일 기준 — 판매 성과와 동일).
     if (action === "madeavg") {
-      if (!["admin", "staff"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
+      // 관리자·MD + 물류팀(2026-12-15 사용자 요청 — 주문 점검을 물류팀도 MD처럼 보게. 판매 수량 평균뿐, 금액 없음). CS팀은 그대로 403
+      if (!["admin", "staff"].includes(authed.role) && !(await soldoutRoleOk(authed))) return json({ error: "접근 권한이 없습니다" }, 403);
       const e = url.searchParams.get("end_date");   // = 어제 (클라이언트가 KST로 계산해 전달 — v 파라미터와 함께 캐시 키에 포함)
       if (!e) return json({ error: "end_date 필수 (YYYY-MM-DD)" }, 400);
       const hit = await fromCache(); if (hit) return json(hit);

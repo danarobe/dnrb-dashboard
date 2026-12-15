@@ -4149,6 +4149,29 @@ const admgrLegacyAllowed = () => !!SESSION && ADMGR_LEGACY_USERS.includes(SESSIO
 // 품절 재고 점검(#soldout) — 셀메이트 품절분류를 바꾸는 기능. 처음엔 대표 계정만 → 2026-09-29 사용자 요청으로 관리자 전원 + 물류팀(CS팀 제외).
 //   서버(c24var_check·paiditems·soldout_fix_log)도 같은 기준(물류팀은 원래 역할 logistics로 확인). 각 PC 엣지에 셀메이트 연결 스크립트가 있어야 동작.
 const soldoutAllowed = () => !!SESSION && (isAdmin() || SESSION.role === 'logistics');
+// 주문 점검 보기 전용(2026-12-15 사용자 요청 "MD에게 보이는 것을 물류팀도 동일하게 볼 수 있게") — 물류팀은 MD가 보는 화면 그대로, 단 고치는 칸·버튼은 잠그거나 숨긴다.
+//   서버가 진짜 보호(db 프록시: 물류팀은 읽기만 / cn_cellmap 등 저장 액션은 원래 관리자·MD). 새 저장 기능을 만들면 MADE_WRITE_FN에도 넣을 것.
+const madeViewOnly = () => !!SESSION && SESSION.role === 'logistics';
+const MADE_WRITE_FN = /\b(madeCnMapSet|madeCnMapSave|madeWatchToggle|madeMatchSet|madeCnToBuy|madeSetOrigin|madeSetMoq|madeSetLead|madeFlagMoq|madeFlagEol|madeFlagMode[A-Za-z]*|madeFlagBulk[A-Za-z]*|handleMadeFiles|autoRunStart)\(/;
+function madeViewLock() {
+  if (!madeViewOnly()) return;
+  const sec = $('sec-madechk'); if (!sec) return;
+  sec.querySelectorAll('[onclick],[onchange],[oninput],[onkeydown]').forEach(el => {
+    if (el.dataset.mvLocked) return;
+    const h = ['onclick', 'onchange', 'oninput', 'onkeydown'].map(a => el.getAttribute(a) || '').join(' ');
+    if (/\bmadeMatchOpen\(/.test(h)) { el.dataset.mvLocked = '1'; el.removeAttribute('onclick'); el.style.pointerEvents = 'none'; el.style.cursor = 'default'; el.style.textDecoration = 'none'; el.tabIndex = -1; el.removeAttribute('role'); return; }   // 이름은 보이게, 누르기만 막음
+    if (!MADE_WRITE_FN.test(h)) return;
+    el.dataset.mvLocked = '1';
+    if (el.matches('input,select,textarea')) {
+      el.disabled = true; el.title = '물류팀은 보기만 할 수 있어요';
+      const lb = el.type === 'file' ? el.closest('label') : null; if (lb) lb.style.display = 'none';
+    } else el.style.display = 'none';
+  });
+}
+(function madeViewLockWatch() {
+  let q = 0;
+  new MutationObserver(() => { if (!madeViewOnly() || q) return; q = setTimeout(() => { q = 0; madeViewLock(); }, 30); }).observe(document.body, { childList: true, subtree: true });
+})();
 const cnCsOnly = () => !!SESSION && SESSION.role === 'cs';   // CS팀 = '미송 확인' + '입고 검수'(2026-11-05) 탭만, 둘 다 보기 전용 — 서버는 목록·사진 받기만 허용하고 저장은 모두 403
 // CS팀 보기 전용(2026-11-05 사용자 요청 "입고 검수를 CS팀도 보게, 대신 아무것도 편집 못 하게"): 서버가 저장을 막고(진짜 보호), 화면은 저장하는 칸·버튼을 잠그거나 숨긴다.
 //   저장 함수를 부르는 입력칸·체크칸은 잠그고(값은 보임), 버튼·파일 고르기는 숨긴다. 보기용(펼치기·흐름 보기·사진 크게·엑셀 내려받기)은 그대로.
@@ -4232,7 +4255,7 @@ function applyRole() {
   $('menu-soldout').style.display = soldoutAllowed() ? '' : 'none';   // 품절 재고 점검 = 관리자 + 물류팀 (2026-09-29 사용자 요청, CS팀 제외)   // 광고관리자(기존) = 내장 광고관리자 — 2026-09-13 사용자 요청: 본인 계정(ADMGR_LEGACY_USERS)에게만 노출. 코드·데이터·서버 액션은 그대로
   $('menu-addash').style.display = isAdmin() ? '' : 'none';   // 광고관리자(친구 광고 대시보드 SSO) = 관리자 + 허용 목록(ad_dashboard_users) — 목록은 adDashAccessLoad()가 확인해 켬 (2026-09-11 사용자 지정)
   $('menu-rwatch').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none'; // 반품 관리 = 관리자 + MD
-  $('menu-madechk').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none'; // 자체제작 주문 점검 = 관리자 + MD (2026-09-03)
+  $('menu-madechk').style.display = ((isAdmin() || isStaff()) && !isCS()) || madeViewOnly() ? '' : 'none'; // 주문 점검 = 관리자 + MD (2026-09-03) + 물류팀은 보기만(2026-12-15)
   $('menu-npm').style.display = npmAllowed() ? '' : 'none';   // 관리자·MD/컨텐츠·물류팀 + 허용 목록(npm_users — npmAccessLoad가 확인해 켬, 2026-11-30)
   $('menu-upcal').style.display = upcalAllowed() ? '' : 'none';   // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23 — 서버 npm-calendar도 같은 기준)    // 상품 관리(SSO 링크) = 관리자 + MD + 물류팀(2026-09-07, 자체제작 관리만)
   $('menu-gif').style.display = gifAllowed() ? '' : 'none';   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26 — 서버 gif 함수도 같은 기준) + 허용 목록(gif_users — gifAccessLoad가 확인해 켬, 2026-12-04)
@@ -15001,7 +15024,7 @@ function madeToggleOpts(no) {
    다른 관리자·MD/컨텐츠는 버튼 없이 진행·결과 상자만 보고, 대표가 돌린 자동화가 끝나면 이 화면의 파일이 저절로 새로 읽힌다(finSeen). */
 const autoState = { worker: null, run: null, timer: null, loading: false, wasBusy: false, finSeen: undefined };
 const autoCanRun = () => isAdmin() && !!SESSION && SESSION.id === 'admin';
-const autoCanSee = () => isAdmin() || isStaff();
+const autoCanSee = () => isAdmin() || isStaff() || madeViewOnly();   // 물류팀도 진행·결과 상자를 봄(2026-12-15)
 async function autoInit() {
   const btn = $('btn-automation'), box = $('auto-status'); if (!btn) return;
   btn.style.display = autoCanRun() ? '' : 'none';
@@ -15293,6 +15316,7 @@ async function madeFetch() {
 async function handleMadeFiles(fileList) {
   const files = [...(fileList || [])];
   if (!files.length) return;
+  if (madeViewOnly()) { showToast('물류팀은 보기만 할 수 있어요 — 파일은 관리자·MD가 올려요'); return; }
   for (const file of files) {
     const lower = file.name.toLowerCase();
     const kind = /stk_stocklist/.test(lower) || lower.endsWith('.csv') ? 'cell' : (/제작상품관리/.test(file.name) || /\.xlsx?$/.test(lower)) ? 'ez' : null;
@@ -22496,12 +22520,12 @@ function showMenu(key) {
   if (key === 'hire' && !hireAllowed() && !hireAccessState.loaded) { hireAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 hireAccessLoad가 다시 연다
   if (key === 'cxl' && !isAdmin() && !cxlAccessState.loaded) { cxlAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 cxlAccessLoad가 다시 연다
   if (key === 'gif' && !isAdmin() && !isStaff() && !gifAccessState.loaded) { gifAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 gifAccessLoad가 다시 연다
-  if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
+  if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed()) && !(key === 'madechk' && madeViewOnly())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
   // 권한 없는 메뉴는 홈으로 되돌린다 — 여기서 return하면 URL에 #disp 등을 달고 들어온
   // 권한 없는 사용자에게 아무 섹션도 표시되지 않아 화면이 비어버림
   const denied = (key === 'cr' && isStaff())
     || (key === 'rwatch' && isCS())                      // 반품 관리 = 관리자 + MD
-    || (key === 'madechk' && isCS())                     // 자체제작 주문 점검 = 관리자 + MD (2026-09-03)
+    || (key === 'madechk' && isCS() && !madeViewOnly())   // 주문 점검 = 관리자 + MD (2026-09-03) + 물류팀 보기 전용(2026-12-15)
     || (key === 'cxl' && !cxlAllowed())                   // 취소·반품 접수 = 관리자 + 허용 목록 (2026-10-08)
     || (key === 'upcal' && !upcalAllowed())               // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23)
     || (key === 'gif' && !gifAllowed())                   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26) + 허용 목록 (2026-12-04)
