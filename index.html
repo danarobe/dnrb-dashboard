@@ -14496,7 +14496,7 @@ function csortWhy(x) {
   if (x.tier === 2) return csortTag('품절', '#f3f4f6', '#6b7280') + small(sold);
   if (x.tier === 1) return csortTag('판매 안 함', '#f3f4f6', '#6b7280') + small(sold);
   if (w.type === 'season') return csortTag('시즌 제외', '#ffedd5', '#c2410c') + small(sold);
-  if (w.type === 'best') return csortTag(`Best ${w.best_rank}위 → 2페이지`, '#ede9fe', '#5b21b6') + small(sold + ' · 맨 위 Best Sellers 줄에 있어요');
+  if (w.type === 'best') return csortTag(`Best ${w.best_rank}위 → 2페이지`, '#ede9fe', '#5b21b6') + small(sold);
   if (w.type === 'new') return csortTag(`신상 ${w.days}일째`, '#dcfce7', '#15803d') + small(sold);
   if (w.type === 'sales') return `<b style="color:#111827;">7일 판매 ${fmt(w.qty)}개</b>`;
   return '<span style="color:#9ca3af;">7일 판매 없음</span>';
@@ -14523,8 +14523,8 @@ function csortPreviewPaint() {
     return page + head + `<tr${isBest ? ' style="background:#faf5ff;"' : ''}>
       <td><input type="checkbox" class="csort-chk" data-no="${x.no}" data-idx="${idx}" onclick="csortSelClick(event, ${x.no}, ${idx})" ${csortState.sel.has(x.no) ? 'checked' : ''} aria-label="선택" style="width:16px;height:16px;cursor:pointer;"></td>
       <td style="font-weight:800;color:#4f46e5;font-variant-numeric:tabular-nums;">${x.rank}</td>
-      <td class="name-cell" style="max-width:none;"><div style="display:flex;gap:10px;align-items:center;">${img}<div><div style="word-break:keep-all;">${escHtml(x.name || ('상품 ' + x.no))}</div><div style="font-size:.7rem;color:#9ca3af;">상품번호 ${x.no}</div></div></div></td>
-      <td style="text-align:left;">${csortWhy(x)}</td>
+      <td class="name-cell" style="max-width:none;min-width:200px;"><div style="display:flex;gap:10px;align-items:center;">${img}<div><div style="word-break:keep-all;">${escHtml(x.name || ('상품 ' + x.no))}</div><div style="font-size:.7rem;color:#9ca3af;">상품번호 ${x.no}</div></div></div></td>
+      <td style="text-align:left;white-space:normal;min-width:120px;">${csortWhy(x)}</td>
       <td style="font-variant-numeric:tabular-nums;"><span style="color:#6b7280;">지금 ${x.cur_rank}위</span> · ${move}</td>
       <td>${sBtn}</td></tr>`;
   }).join('');
@@ -14598,7 +14598,7 @@ async function csortSeasonBulk(on) {
   // 이미 그 상태인 상품은 건너뛴다
   const targets = picked.filter(x => (x.why.type === 'season') !== on);
   if (!targets.length) { showToast(on ? '선택한 상품이 이미 모두 시즌 제외예요' : '선택한 상품 중 시즌 제외인 것이 없어요'); return; }
-  if (!confirm(`${targets.length}개 상품을 ${on ? '시즌 제외로 지정' : '시즌 제외에서 풀'}까요?\n\n${targets.slice(0, 12).map(x => '· ' + x.name).join('\n')}${targets.length > 12 ? `\n… 외 ${targets.length - 12}개` : ''}\n\n(모든 분류에 공통으로 적용되고, [진열 적용]을 눌러야 순서에 반영돼요)`)) return;
+  if (!confirm(`${targets.length}개 상품을 ${on ? '시즌 제외로 지정할까요?' : '시즌 제외에서 풀까요?'}\n\n${targets.slice(0, 12).map(x => '· ' + x.name).join('\n')}${targets.length > 12 ? `\n… 외 ${targets.length - 12}개` : ''}\n\n(모든 분류에 공통으로 적용되고, [진열 적용]을 눌러야 순서에 반영돼요)`)) return;
   try {
     if (on) await dbProxy('disp_season_out', { method: 'POST', headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' }, body: JSON.stringify(targets.map(x => ({ product_no: x.no, product_name: x.name || '' }))) });
     else await dbProxy(`disp_season_out?product_no=in.(${targets.map(x => Number(x.no)).join(',')})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
