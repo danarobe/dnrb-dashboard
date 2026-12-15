@@ -213,7 +213,7 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
       cats.push(...rows);
       if (rows.length < 100) break;
     }
-    const lr = await deps.sb(`catsort_runs?select=id,category_no,category_name,kind,by_name,at,status,ok&order=at.desc&limit=500`);
+    const lr = await deps.sb(`catsort_runs?progress=gt.0&select=id,category_no,category_name,kind,by_name,at,status,ok&order=at.desc&limit=500`);   // 한 개라도 보낸 기록만
     const last: Record<string, unknown> = {};
     if (lr.ok) for (const r of await lr.json() as Record<string, unknown>[]) { const k = String(r.category_no); if (!last[k]) last[k] = r; }
     return json({
@@ -231,7 +231,7 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
     if (!plan) return json({ error: "카페24에 없는 분류예요" }, 404);
     const ts = Date.now();
     const target = plan.items.map((x) => x.no);
-    const lr = await deps.sb(`catsort_runs?category_no=eq.${catNo}&select=id,kind,by_name,at,status,ok,total,note&order=at.desc&limit=1`);
+    const lr = await deps.sb(`catsort_runs?category_no=eq.${catNo}&progress=gt.0&select=id,kind,by_name,at,status,ok,total,note&order=at.desc&limit=1`);
     const { g1: _g, ...rest } = plan;
     return json({ ...rest, ts, sig: await deps.sign(sigData(catNo, user.id, ts, target)), last: lr.ok ? ((await lr.json())[0] ?? null) : null });
   }
@@ -255,7 +255,7 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
       out = await startRun(deps, user, "apply", cat, target, { start: addDays(today, -rule.days), end: today }, null);
     } else {
       // 되돌리기 = 이 분류의 가장 최근 기록의 '바뀌기 전 순서'로. 그 뒤 새로 들어온 상품은 맨 앞에 두고, 빠진 상품은 뺀다
-      const lr = await deps.sb(`catsort_runs?category_no=eq.${catNo}&select=id,before_list&order=at.desc&limit=1`);
+      const lr = await deps.sb(`catsort_runs?category_no=eq.${catNo}&progress=gt.0&select=id,before_list&order=at.desc&limit=1`);   // 시작만 하고 아무것도 못 보낸 기록은 건너뜀
       const lastRow = lr.ok ? (await lr.json())[0] : null;
       if (!lastRow) return json({ error: "이 분류는 적용한 기록이 없어 되돌릴 순서가 없어요" }, 409);
       if (Number(body.run_id) !== Number(lastRow.id)) return json({ error: "그 사이 다른 적용이 있었어요 — 미리보기를 다시 눌러 직전 순서를 확인해 주세요", changed: true }, 409);
