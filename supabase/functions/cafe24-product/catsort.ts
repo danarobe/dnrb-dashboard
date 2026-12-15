@@ -61,8 +61,9 @@ const nos = (rows: SortRow[]) => rows.map((r) => r.product_no);
 const sameList = <T>(a: T[], b: T[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 const sameSet = (a: number[], b: number[]) => a.length === b.length && new Set(a).size === a.length && a.every((n) => b.includes(n));
 const slim = (rows: SortRow[]) => rows.map((r) => `${r.product_no}:${r.sequence_no}:${r.auto_sort ? 1 : 0}${r.fixed_sort ? 1 : 0}`);
-// 카페24가 화면에서 세우는 묶음: 판매 중(0) → 판매 안 함(1) → 품절(2)
-const tierOf = (r: SortRow) => r.sold_out ? 2 : r.not_for_sale ? 1 : 0;
+// 카페24가 화면에서 세우는 묶음: 판매 중(0) → 판매 안 함(1) → 품절(2) → 품절이면서 판매 안 함(3)
+// (3)은 2026-12-15 OUTER 첫 적용에서 드러남 — 전 분류 55개를 읽어 보니 이런 상품 6개가 모두 품절 묶음 뒤 맨 끝에 있었다
+const tierOf = (r: SortRow) => r.sold_out ? (r.not_for_sale ? 3 : 2) : r.not_for_sale ? 1 : 0;
 function tierSort(order: number[], rows: SortRow[]): number[] {
   const t = new Map(rows.map((r) => [r.product_no, tierOf(r)]));
   return order.map((n, i) => ({ n, i })).sort((a, b) => (t.get(a.n) ?? 0) - (t.get(b.n) ?? 0) || a.i - b.i).map((x) => x.n);
@@ -189,7 +190,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
       new: sellItems.filter((x) => x.why.type === "new").length, sales: sellItems.filter((x) => x.why.type === "sales").length,
       none: sellItems.filter((x) => x.why.type === "none").length, season: sellItems.filter((x) => x.why.type === "season").length,
       best: sellItems.filter((x) => x.why.type === "best").length,
-      not_for_sale: items.filter((x) => x.tier === 1).length, sold_out: items.filter((x) => x.tier === 2).length,
+      not_for_sale: items.filter((x) => x.tier === 1).length, sold_out: items.filter((x) => x.tier >= 2).length,
     },
     moved: items.filter((x) => x.rank !== x.cur_rank).length, same: sameList(target, members),
     season_alerts,

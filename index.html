@@ -14500,7 +14500,7 @@ async function csortPreview(quiet) {
 function csortWhy(x) {
   const w = x.why || {}, sold = w.qty > 0 ? `7일 판매 ${fmt(w.qty)}개` : '7일 판매 없음';
   const small = (t) => ` <span style="color:#9ca3af;font-size:.72rem;">${t}</span>`;
-  if (x.tier === 2) return csortTag('품절', '#f3f4f6', '#6b7280') + small(sold);
+  if (x.tier >= 2) return csortTag(x.tier === 3 ? '품절·판매 안 함' : '품절', '#f3f4f6', '#6b7280') + small(sold);
   if (x.tier === 1) return csortTag('판매 안 함', '#f3f4f6', '#6b7280') + small(sold);
   if (w.type === 'season') return csortTag('시즌 제외', '#ffedd5', '#c2410c') + small(sold);
   if (w.type === 'best') return csortTag(`Best ${w.best_rank}위 → 2페이지`, '#ede9fe', '#5b21b6') + small(sold);
@@ -14508,7 +14508,7 @@ function csortWhy(x) {
   if (w.type === 'sales') return `<b style="color:#111827;">7일 판매 ${fmt(w.qty)}개</b>`;
   return '<span style="color:#9ca3af;">7일 판매 없음</span>';
 }
-function csortGroupOf(x) { return x.tier === 2 ? 'soldout' : x.tier === 1 ? 'nfs' : x.why.type; }
+function csortGroupOf(x) { return x.tier >= 2 ? 'soldout' : x.tier === 1 ? 'nfs' : x.why.type; }
 const CSORT_GROUP_LABEL = { new: '① 신상', sales: '② 최근 7일 판매량 순', none: '③ 최근 7일 판매 없음 (최근 등록 순)', season: '④ 시즌 제외', nfs: '판매 안 함 (카페24가 뒤로 보냄)', soldout: '품절 (카페24가 맨 뒤로 보냄)' };
 function csortPreviewPaint() {
   const p = csortState.plan, el = $('csort-preview');
