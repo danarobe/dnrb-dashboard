@@ -6,7 +6,7 @@
 //   · 동의 뒤 구글이 돌아오는 주소 = 정적 화면 gif/gauth.html (그 화면이 로그인한 관리자 이름으로 /api/gdrive/finish 를 부른다)
 //   · 다시 쓸 수 있는 연결 증표(refresh token)는 암호화해서 표 gif_gdrive 에만 둔다(키 = AUTH_SECRET 에서 갈라 씀 — AUTH_SECRET 을 바꾸면 다시 연결).
 //   · 저장할 폴더 번호는 drive.ts 가 서명해 내려 준 것만 받는다 → 지정 폴더(ROOT_NAMES) 아래에만 저장된다.
-//   · 구글로 보내는 쓰기 = 폴더 만들기(mkdir) · GIF 파일 만들기/같은 이름 파일 내용 바꾸기(upload) 두 가지뿐. 지우기 없음.
+//   · 구글로 보내는 쓰기 = 폴더 만들기(mkdir) · GIF·JPG·PNG 파일 만들기/같은 이름 파일 내용 바꾸기(upload) 두 가지뿐. 지우기 없음.
 import { DriveError, signId } from "./drive.ts";
 
 const SCOPE = "https://www.googleapis.com/auth/drive";
@@ -213,22 +213,32 @@ export async function mkdir(parentId: string, rawName: unknown) {
 }
 
 const isGif = (b: Uint8Array) => b.length > 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61;
+const isJpeg = (b: Uint8Array) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+const isPng = (b: Uint8Array) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a;
+// 파일 앞 글자로 종류를 정한다 (이름·보낸 형식은 믿지 않음) — GIF(GIF 만들기) + JPG·PNG(프로젝트 완성 이미지, 2026-12-15)
+function kindOf(b: Uint8Array): { ext: string; mime: string } | null {
+  if (isGif(b)) return { ext: "gif", mime: "image/gif" };
+  if (isJpeg(b)) return { ext: "jpg", mime: "image/jpeg" };
+  if (isPng(b)) return { ext: "png", mime: "image/png" };
+  return null;
+}
 
-/** GIF 한 개를 폴더에 저장. 같은 이름 파일이 있으면 replace 일 때만 그 파일의 내용을 바꾼다(구글이 예전 판을 보관). */
+/** GIF·JPG·PNG 한 개를 폴더에 저장. 같은 이름 파일이 있으면 replace 일 때만 그 파일의 내용을 바꾼다(구글이 예전 판을 보관). */
 export async function upload(me: { id: string; name: string }, parentId: string, rawName: unknown, bytes: Uint8Array, replace: boolean) {
   if (!bytes.length || bytes.length > MAX_GIF_BYTES) throw new DriveError("too_big", 413);
-  if (!isGif(bytes)) throw new DriveError("not_gif", 415);
-  let name = cleanName(rawName, 100).replace(/\.gif$/i, "").trim() || "gif_text";
-  name += ".gif";
+  const kind = kindOf(bytes);
+  if (!kind) throw new DriveError("not_gif", 415);
+  let name = cleanName(rawName, 100).replace(/\.(gif|jpe?g|png)$/i, "").trim() || (kind.ext === "gif" ? "gif_text" : "image");
+  name += "." + kind.ext;
   const had = await findIn(parentId, name, false);
   if (had.length && !replace) throw new DriveError("exists", 409);
   if (had.length > 1) throw new DriveError("many", 409);       // 같은 이름이 여러 개면 어느 것을 바꿀지 알 수 없다
   let res: Response;
   if (had.length) {
-    res = await gfetch(`${UPLOAD}/files/${had[0].id}?uploadType=media&supportsAllDrives=true&fields=id,name,webViewLink`, { method: "PATCH", headers: { "Content-Type": "image/gif" }, body: bytes });
+    res = await gfetch(`${UPLOAD}/files/${had[0].id}?uploadType=media&supportsAllDrives=true&fields=id,name,webViewLink`, { method: "PATCH", headers: { "Content-Type": kind.mime }, body: bytes });
   } else {
     const bd = "gm" + b64u(crypto.getRandomValues(new Uint8Array(18)));
-    const head = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parentId], mimeType: "image/gif" })}\r\n--${bd}\r\nContent-Type: image/gif\r\n\r\n`;
+    const head = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parentId], mimeType: kind.mime })}\r\n--${bd}\r\nContent-Type: ${kind.mime}\r\n\r\n`;
     res = await gfetch(`${UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink`, {
       method: "POST", headers: { "Content-Type": `multipart/related; boundary=${bd}` },
       body: new Blob([te.encode(head), bytes, te.encode(`\r\n--${bd}--`)]),
