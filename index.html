@@ -457,6 +457,13 @@
     .inc-tip .inc-tip-t { border-collapse:collapse; width:auto; font-size:.74rem; }
     .inc-tip .inc-tip-t td { padding:1px 10px 1px 0; border:0; white-space:nowrap; text-align:left; color:inherit; }
     .made-cn-tbl .inc-lines { font-size:.64rem; color:#6b7280; line-height:1.35; margin-top:2px; white-space:nowrap; }
+    .made-cn-tbl .inc-lines .fu { color:#b91c1c; font-weight:800; }
+    /* 추후 체크에서 온 수량(2026-12-15) — 옵션 이름 아래 메모 줄 */
+    .mc-fu { display:block; width:100%; text-align:left; margin-top:4px; padding:4px 8px; border:1px solid #fca5a5; border-left:3px solid #dc2626; background:#fef2f2; border-radius:6px; font:inherit; font-size:.68rem; line-height:1.45; color:#7f1d1d; cursor:pointer; white-space:normal; overflow-wrap:anywhere; }
+    .mc-fu:hover { background:#fee2e2; }
+    .mc-fu .mc-fu-h { font-weight:800; color:#b91c1c; white-space:nowrap; }
+    .mc-fu .mc-fu-s { color:#6b7280; font-weight:500; }
+    .mc-fu .mc-fu-m { display:block; font-weight:700; }
     .cxl-tag { display:inline-block; border-radius:6px; padding:2px 8px; font-size:.72rem; font-weight:800; white-space:nowrap; margin:0 4px 4px 0; }
     .option-tag { display:inline-block; font-size:.7rem; color:#4f46e5; background:#ede9fe; border-radius:4px; padding:1px 6px; margin-top:2px; }
 
@@ -15393,6 +15400,7 @@ function madeInit() {
   if (!madeState.filesLoaded) madeFilesLoad();
   setTimeout(madeFitWrap, 60);
   autoInit();   // [자동화 실행] 버튼·진행 표시 (2026-11-02)
+  if (!madeState.cnDirty && madeState.cn && madeState.cnSigDrawn != null && madeCnSig(madeState.cn) !== madeState.cnSigDrawn) madeState.cnDirty = true;   // 같은 자료를 중국 사입 메뉴가 그 자리에서 고쳤을 때(실입고·정리·확인 메모, 2026-12-15)
   if (madeState.cnDirty) { madeState.cnDirty = false; madeStkRender(); if (madeState.tab === 'order' && madeState.rows) madeRender(); }   // 중국 사입/제작 관리에서 자료가 바뀌었으면 들어올 때 표를 새로(2026-11-29)
   if (!madeState.cn) madeCnLoad(false); else madeCnFresh();   // 중국 상품 분류용(2026-10-23) — 제작 상품에서 빼고, 중국 상품 보기·주문 점검 탭 제외에 쓴다. 이미 읽었어도 1분이 지났으면 다시(2026-11-29)
 }
@@ -15404,7 +15412,7 @@ function madeCnNos() { const d = madeState.cn, s = new Set(); if (!d) return s; 
    읽은 지 1분이 넘었으면 조용히 다시 읽고(madeCnFresh), 내용이 바뀌었을 때만 표를 다시 그린다. 분류 칩 옆에 읽은 시각과 [다시 읽기]. */
 const MADE_CN_MAXAGE = 60 * 1000;
 function madeCnSig(d) {   // 입고 예정 계산에 쓰이는 내용만 — 바뀌었는지 비교용
-  return JSON.stringify([(d.order_lines || []).map(l => [l.order_id, l.sname, l.color, l.size, l.qty]), (d.lines || []).map(l => [l.shipment_id, l.sname, l.color, l.size, l.qty_sent]),
+  return JSON.stringify([(d.order_lines || []).map(l => [l.order_id, l.sname, l.color, l.size, l.qty]), (d.lines || []).map(l => [l.shipment_id, l.sname, l.color, l.size, l.qty_sent, l.qty_actual, l.gap_closed, l.chk_note]),
     (d.discards || []).map(x => [x.sname, x.color, x.size, x.qty]), (d.ships || []).map(x => [x.id, x.arrived, x.arrived_at, x.ship_date, x.arrival_date]),
     (d.orders || []).map(o => [o.id, o.order_date, o.title]), Object.entries(d.prods || {}).map(([k, p]) => [k, p && p.inactive, p && p.cell_map]), d.c24 || {}]);
 }
@@ -15427,7 +15435,7 @@ async function madeCnLoad(force, quiet) {   // quiet = 조용히 다시 읽기(�
   if (madeState.cnLoading || (madeState.cn && !force)) return;
   quiet = !!quiet && !!madeState.cn;
   madeState.cnLoading = true; if (!quiet) { madeState.cnErr = ''; madeStkRender(); }
-  const before = quiet ? madeCnSig(madeState.cn) : null;
+  const before = quiet ? (madeState.cnSigDrawn || madeCnSig(madeState.cn)) : null;   // 화면에 그려 둔 자료와 비교
   let changed = true;
   try {
     const fromCn = !force && cnState.data && Date.now() - (cnState.at || 0) < MADE_CN_MAXAGE;   // 중국 사입/제작 관리가 방금 읽은 자료면 그대로
@@ -15928,7 +15936,7 @@ function madeStkKindHeader(res) {
   kb.innerHTML = b('made', '제작 상품', 'fa-solid fa-industry', n1) + b('cn', '중국 상품', 'fa-solid fa-ship', n2) + (madeState.cnLoading ? ' <span style="font-size:.74rem;color:#6b7280;align-self:center;"><i class="fa-solid fa-spinner fa-spin"></i> 중국 사입 자료 불러오는 중…</span>' : madeState.cnErr ? ` <span style="font-size:.74rem;color:#b91c1c;align-self:center;">중국 사입 자료를 못 불러왔어요 — ${escHtml(madeState.cnErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="madeCnLoad(true)">다시</button></span>` : `<span id="made-cn-asof" style="font-size:.74rem;color:#6b7280;align-self:center;">${madeCnAsofHtml()}</span>`);
   $('made-stk-desc').innerHTML = k === 'cn'
     ? `· <b>중국 사입/제작 관리</b>에 등록된 상품이에요(상품명에 made·자체제작이 있어도 여기). 카페24 연결(또는 셀메이트 사입상품명이 품번으로 시작)로 셀메이트 재고 줄과 이어요.<br>
-       · <b>중국 입고 예정</b> = <b>미송</b>(주문 − 중국출고 − 폐기) + <b>운송 중</b>(출고됐지만 아직 [입고 완료] 전) + <b>셀메이트 반영 전</b>(올린 셀메이트 파일보다 나중에 [입고 완료]한 차수 — 파일 재고에 아직 없어서). 가용·입고 후·부족·주의는 제작 상품과 같은 기준이에요.<br>
+       · <b>중국 입고 예정</b> = <b>미송</b>(주문 − 중국출고 − 폐기) + <b>운송 중</b>(출고됐지만 아직 [입고 완료] 전) + <b>셀메이트 반영 전</b>(올린 셀메이트 파일보다 나중에 [입고 완료]한 차수 — 파일 재고에 아직 없어서) + <b style="color:#b91c1c;">추후 체크</b>(입고 검수에서 엑셀보다 <b>덜 들어온 수량</b> — [정리]·[인정] 전까지 '다시 올 수량'으로 세요. 옵션 아래 빨간 줄에 확인 메모가 같이 보여요). 가용·입고 후·부족·주의는 제작 상품과 같은 기준이에요.<br>
        · 중국 옵션(白아·深灰진회 …)은 색 약칭으로 셀메이트 옵션과 <b>자동으로 짝지어요</b> — 틀리거나 못 찾은 것은 <b>[옵션 짝]</b>에서 골라 주세요(팀 공유). 부족한 옵션은 <b>[주문하기에 담기]</b>로 중국 사입/제작 관리 › 주문하기에 수량을 넣을 수 있어요.`
     : `· 상품명에 <b>made</b>/<b>자체제작</b>이 든 상품과 아래에서 <b>직접 지정한 상품</b>을 옵션별로 점검합니다(중국 사입/제작 관리에 등록된 상품은 '중국 상품'으로). 셀메이트 J열(바코드번호)과 이지픽 S열(쇼핑몰상품코드)이 같은 행을 같은 옵션으로 봅니다.<br>
        · <b>가용</b> = 현재재고 − 미발송 주문 · <b>이지픽 미입고</b> = 주문했지만 아직 입고되지 않은 잔여수량 · <b>입고 후</b> = 가용 + 미입고 · <b>부족</b> = 현재 재고 기준 — 미발송 주문을 재고와 미입고로도 못 채우는 수량 · <b>주의</b> 배지 = 입고 후에도 5개 미만으로 남거나 셀메이트 안정재고에 못 미치는 옵션.`;
@@ -15938,6 +15946,7 @@ function madeStkKindHeader(res) {
 function madeStkRender() {
   const box = $('made-stk-result'); if (!box) return;
   madeCnFresh();   // 칩을 누르는 등 표를 그릴 때마다 — 중국 사입 자료가 1분 넘게 지났으면 조용히 다시 읽음(2026-11-29)
+  madeState.cnSigDrawn = madeState.cn ? madeCnSig(madeState.cn) : null;   // 지금 그리는 자료(들어올 때 달라졌는지 비교)
   if (madeState.stkKind === 'cn') { madeCnRender(); return; }
   if (!madeState.files.cell) {
     madeStkKindHeader(null); $('made-cn-buyall').style.display = 'none';
@@ -16042,18 +16051,24 @@ function madeCellAsOf() {
 //   pendBy = 미송을 주문서별로 — 출고·폐기는 먼저 주문한 주문서부터 채운 것으로 보고(먼저 주문 먼저 출고) 남은 수량, 주문서의 −수량(취소)은 가장 늦은 주문서부터 뺌.
 //   합은 늘 pend(= 주문 − 중국출고 − 폐기)와 같다. shipBy = 운송 중·셀메이트 반영 전을 출고 차수별로.
 function madeCnIncoming(d) {
-  const m = new Map(), get = k => { let e = m.get(k); if (!e) { e = { ordered: 0, shipped: 0, disc: 0, transit: 0, late: 0, ords: new Map(), shipQ: new Map() }; m.set(k, e); } return e; };
+  const m = new Map(), get = k => { let e = m.get(k); if (!e) { e = { ordered: 0, shipped: 0, disc: 0, transit: 0, late: 0, fu: 0, fuBy: [], ords: new Map(), shipQ: new Map() }; m.set(k, e); } return e; };
   const asOf = madeCellAsOf(), ship = new Map((d.ships || []).map(x => [x.id, x])), ordInfo = new Map((d.orders || []).map(o => [o.id, o]));
   for (const l of d.order_lines || []) { const e = get(cnLKey(l)); e.ordered += l.qty; e.ords.set(l.order_id, (e.ords.get(l.order_id) || 0) + l.qty); }
   for (const l of d.lines || []) {
     const e = get(cnLKey(l)), x = ship.get(l.shipment_id) || {};
     e.shipped += l.qty_sent;
+    /* 추후 체크(2026-12-15 사용자 신고 — 엑셀 58장·실입고 0장인 옵션이 '들어온 것'으로 세어졌다):
+       실입고를 적은 줄은 ① 실제로 들어온 수량 = 실입고(엑셀 수량이 아님) ② 덜 온 수량(중국출고 − 정리 − 실입고 > 0, 입고 검수 '추후 체크'와 같은 식 cnFuLeft)은
+       [정리]·[인정] 전까지 '다시 올 수량'(fu)으로 입고 예정에 넣는다. 검수 완료한 입고도 포함. 실입고를 [수량 고치기]로 바꾸면 그대로 따라온다. */
+    const checked = l.qty_actual != null, got = checked ? l.qty_actual : l.qty_sent;
+    const fu = checked ? Math.max(0, l.qty_sent - (Number(l.gap_closed) || 0) - l.qty_actual) : 0;
+    if (fu > 0) { e.fu += fu; e.fuBy.push({ line_id: l.id, shipment_id: l.shipment_id, title: x.title || '', ship_date: String(x.ship_date || '').slice(0, 10), sent: l.qty_sent, actual: l.qty_actual, closed: Number(l.gap_closed) || 0, left: fu, note: l.chk_note || '', by: l.chk_by_name || '', at: l.chk_at || '' }); }
     const kind = !x.arrived ? 'transit' : asOf != null && x.arrived_at && Date.parse(x.arrived_at) > asOf ? 'late' : '';
-    if (kind) { e[kind] += l.qty_sent; const q = e.shipQ.get(l.shipment_id) || { kind, qty: 0 }; q.qty += l.qty_sent; e.shipQ.set(l.shipment_id, q); }
+    if (kind && got > 0) { e[kind] += got; const q = e.shipQ.get(l.shipment_id) || { kind, qty: 0 }; q.qty += got; e.shipQ.set(l.shipment_id, q); }
   }
   for (const x of d.discards || []) get(cnLKey(x)).disc += x.qty;
   for (const e of m.values()) {
-    e.pend = Math.max(0, e.ordered - e.shipped - e.disc); e.inc = e.pend + e.transit + e.late;
+    e.pend = Math.max(0, e.ordered - e.shipped - e.disc); e.inc = e.pend + e.transit + e.late + e.fu;
     const os = [...e.ords].map(([id, q]) => { const o = ordInfo.get(id) || {}; return { id, date: String(o.order_date || o.created_at || '').slice(0, 10), title: o.title || '', ordered: q, left: Math.max(0, q) }; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
     let neg = os.reduce((t, o) => t + (o.ordered < 0 ? -o.ordered : 0), 0);
@@ -16067,6 +16082,28 @@ function madeCnIncoming(d) {
   }
   return m;
 }
+/* 추후 체크(덜 온 수량) 표시(2026-12-15 사용자 요청 — "추후 체크에서 비롯된 수량 차이인 걸 알 수 있게, 수량과 확인 메모를 같이"):
+   옵션 이름 아래 빨간 줄 '추후 체크 N장 덜 옴 · 입고 이름 · 엑셀 a · 실입고 b' + '메모: …(적은 사람 날짜)'. 누르면 중국 사입/제작 관리 › 입고 검수(추후 체크 상자)로. */
+function madeCnFuItems(opts) {   // 같은 옵션·같은 입고·같은 메모는 한 줄로(한 입고에 같은 옵션이 두 줄로 적혀 오는 경우)
+  const m = new Map();
+  for (const o of opts || []) for (const x of (o.inc && o.inc.fuBy) || []) {
+    const k = `${o.k}\u0001${x.shipment_id}\u0001${x.note}`, e = m.get(k) || Object.assign({}, x, { left: 0, sent: 0, actual: 0, closed: 0, o });
+    e.left += x.left; e.sent += x.sent; e.actual += x.actual; e.closed += x.closed; if (String(x.at) > String(e.at)) { e.at = x.at; e.by = x.by; }
+    m.set(k, e);
+  }
+  return [...m.values()].sort((a, b) => (a.ship_date || '').localeCompare(b.ship_date || '') || a.shipment_id - b.shipment_id);
+}
+function madeCnFuWho(x) {
+  if (!x.by && !x.at) return '';
+  let d = ''; try { if (x.at) { const v = new Date(x.at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }); d = `${Number(v.slice(5, 7))}/${Number(v.slice(8, 10))}`; } } catch (e) { /* 날짜 없이 */ }
+  return ` <span style="color:#6b7280;font-weight:500;">(${escHtml([x.by, d].filter(Boolean).join(' '))})</span>`;
+}
+function madeCnFuNoteHtml(opts, withOpt) {
+  return madeCnFuItems(opts).map(x => `<button type="button" class="mc-fu" onclick="madeCnFuGo()" title="중국 사입/제작 관리 › 입고 검수의 '추후 체크'에서 온 수량이에요. 엑셀(중국출고)보다 덜 들어와 아직 정리하지 않은 수량이라 '다시 올 수량'으로 세요. 누르면 추후 체크로 가요.">
+    <span class="mc-fu-h"><i class="fa-solid fa-flag"></i> 추후 체크 ${fmt(x.left)}장 덜 옴</span> <span class="mc-fu-s">${withOpt ? `${escHtml(x.o.sname)} ${escHtml(madeCnOptName(x.o))} · ` : ''}${escHtml(x.title || (x.ship_date + ' 출고'))} · 엑셀 ${fmt(x.sent)} · 실입고 ${fmt(x.actual)}${x.closed ? ` · 정리 ${fmt(x.closed)}` : ''}</span>
+    <span class="mc-fu-m">${x.note ? `메모: ${escHtml(x.note)}${madeCnFuWho(x)}` : '<span style="color:#6b7280;font-weight:500;">확인 메모 없음</span>'}</span></button>`).join('');
+}
+function madeCnFuGo() { try { cnFuState.open = true; } catch (e) { /* 그대로 */ } cnState.tab = 'check'; showMenu('cnbuy'); }
 // 입고 예정 내역 말풍선 — opts = 그 줄의 중국 옵션들(o.inc.pendBy·shipBy). 옵션이 둘 이상이면 옵션 이름을 붙인다.
 function madeCnIncTipHtml(opts, title) {
   const md = v => v ? `${Number(v.slice(5, 7))}/${Number(v.slice(8, 10))}` : '날짜 없음';
@@ -16080,7 +16117,9 @@ function madeCnIncTipHtml(opts, title) {
     }
   }
   const sec = (label, list, color) => list.length ? `<div style="font-weight:800;color:${color};margin:6px 0 2px;">${label}</div><table class="inc-tip-t">${list.sort((a, b) => (a.d || '').localeCompare(b.d || '')).map(x => x.h).join('')}</table>` : '';
-  const body = sec('아직 안 온 주문 (미송)', pend, '#0369a1') + sec('운송 중', trans, '#7c3aed') + sec('입고 완료 · 셀메이트 반영 전', late, '#047857');
+  const fus = madeCnFuItems(opts);
+  const fuH = fus.length ? `<div style="font-weight:800;color:#b91c1c;margin:6px 0 2px;">추후 체크 · 덜 온 수량 (정리 전 — 다시 올 수량으로 셈)</div>${fus.map(x => `<div style="margin-bottom:3px;"><b>${fmt(x.left)}장</b> · ${md(x.ship_date)} 출고 ${escHtml(x.title)} <span style="color:#94a3b8;">엑셀 ${fmt(x.sent)} · 실입고 ${fmt(x.actual)}${x.closed ? ` · 정리 ${fmt(x.closed)}` : ''}${multi ? ` · ${escHtml(x.o.sname)} ${escHtml(madeCnOptName(x.o))}` : ''}</span><div style="white-space:normal;color:${x.note ? '#7f1d1d' : '#94a3b8'};">${x.note ? `메모: ${escHtml(x.note)}${madeCnFuWho(x)}` : '확인 메모 없음'}</div></div>`).join('')}` : '';
+  const body = sec('아직 안 온 주문 (미송)', pend, '#0369a1') + sec('운송 중', trans, '#7c3aed') + sec('입고 완료 · 셀메이트 반영 전', late, '#047857') + fuH;
   return body ? `<div style="font-weight:800;color:#1e1b4b;">${escHtml(title || '')} 입고 예정 내역</div>${body}` : '';
 }
 // 마우스 올림 말풍선(화면에 고정 — 표 칸에 잘리지 않게). 내용은 그릴 때 madeState.incTips에 담아 두고 data-inct 번호로 찾는다.
@@ -16143,7 +16182,7 @@ function madeCnCompute0(d, cell, salesIdx, cellCount) {
     const gk = ks[0] || 'cn:' + sn, cr = ks[0] ? cellBy.get(ks[0]) : [];
     const g = groups.get(gk) || { key: gk, linked: !!ks[0], name: ks[0] ? cr[0].name : sn, sname: ks[0] ? cr[0].sname : '', snames: [], cellRows: cr, cnOpts: [], made: ks[0] ? madeIsMade(cr[0].name) : false };
     g.snames.push(sn);
-    for (const o of om.values()) g.cnOpts.push({ ...o, inc: inc.get(o.k) || { ordered: 0, shipped: 0, disc: 0, transit: 0, late: 0, pend: 0, inc: 0, pendBy: [], shipBy: [] } });
+    for (const o of om.values()) g.cnOpts.push({ ...o, inc: inc.get(o.k) || { ordered: 0, shipped: 0, disc: 0, transit: 0, late: 0, fu: 0, fuBy: [], pend: 0, inc: 0, pendBy: [], shipBy: [] } });
     groups.set(gk, g);
   }
   for (const g of groups.values()) {
@@ -16160,13 +16199,14 @@ function madeCnCompute0(d, cell, salesIdx, cellCount) {
       const mine = g.cnOpts.filter(o => o.idx === i), incoming = mine.reduce((t, o) => t + o.inc.inc, 0);
       const avail = r.stock - r.unshipped, after = avail + incoming, shortage = Math.max(0, -after);
       const warnLow = after < 5, warnSafe = r.safe != null && r.safe > 0 && after < r.safe;
-      return { ...r, cnOpts: mine, incoming, pend: mine.reduce((t, o) => t + o.inc.pend, 0), transit: mine.reduce((t, o) => t + o.inc.transit, 0), late: mine.reduce((t, o) => t + o.inc.late, 0), avail, after, shortage, warn: warnLow || warnSafe, warnLow, warnSafe,
+      return { ...r, cnOpts: mine, incoming, pend: mine.reduce((t, o) => t + o.inc.pend, 0), transit: mine.reduce((t, o) => t + o.inc.transit, 0), late: mine.reduce((t, o) => t + o.inc.late, 0), fu: mine.reduce((t, o) => t + (o.inc.fu || 0), 0), avail, after, shortage, warn: warnLow || warnSafe, warnLow, warnSafe,
         avg7: sr ? madeSalesOpt(sr, r.opt, cellCount.get(g.key) || 0) : (g.linked && hasSales ? 0 : null) };
     });
     g.unmapped = g.linked ? g.cnOpts.filter(o => o.idx < 0 && o.how !== 'none' && o.inc.inc > 0) : [];   // 셀메이트 미등록 상품은 '옵션 미연결'이 아니라 '셀메이트 미등록'으로만
     const sum = k => g.rows.reduce((t, r) => t + r[k], 0);
     g.stock = sum('stock'); g.unshipped = sum('unshipped'); g.incoming = sum('incoming') + (g.linked ? 0 : g.cnOpts.reduce((t, o) => t + o.inc.inc, 0)); g.shortage = sum('shortage'); g.warn = g.rows.filter(r => r.warn).length;
     g.unmappedInc = g.unmapped.reduce((t, o) => t + o.inc.inc, 0);
+    g.fu = g.cnOpts.reduce((t, o) => t + (o.inc.fu || 0), 0);   // 추후 체크(덜 온 수량) — 짝 없는 옵션 것도 포함
     for (const r of g.rows) { const f = madeFlag(madeFlagKey(g.key, r.opt)) || {}; r.eol = !!f.eol; r.moq = f.moq || null; }   // 옵션별 소진 후 품절 — 주문하기 담기에서 뺌
     g.eolN = g.rows.filter(r => r.eol).length + (g.linked ? 0 : madeFlagOpts(g).filter(o => (madeFlag(o.key) || {}).eol).length);
   }
@@ -16188,16 +16228,17 @@ function madeCnRender() {
     admgrTile('부족 합계', fmt(short.reduce((t, r) => t + r.shortage, 0)) + '장', false) +
     admgrTile(admgrDot('#f59e0b') + '주의 옵션', `${allRows.filter(r => r.warn).length}개`, false) +
     admgrTile('미발송 주문', fmt(allRows.reduce((t, r) => t + r.unshipped, 0)) + '장', false) +
-    admgrTile(admgrDot('#0ea5e9') + '중국 입고 예정', `${fmt(groups.reduce((t, g) => t + g.incoming + (g.linked ? g.unmappedInc : 0), 0))}장 <span style="font-size:.7rem;color:#6b7280;">운송 중 ${fmt(groups.reduce((t, g) => t + g.cnOpts.reduce((a, o) => a + o.inc.transit, 0), 0))} · 셀메이트 반영 전 ${fmt(groups.reduce((t, g) => t + g.cnOpts.reduce((a, o) => a + o.inc.late, 0), 0))}</span>`, false) +
+    admgrTile(admgrDot('#0ea5e9') + '중국 입고 예정', `${fmt(groups.reduce((t, g) => t + g.incoming + (g.linked ? g.unmappedInc : 0), 0))}장 <span style="font-size:.7rem;color:#6b7280;">운송 중 ${fmt(groups.reduce((t, g) => t + g.cnOpts.reduce((a, o) => a + o.inc.transit, 0), 0))} · 셀메이트 반영 전 ${fmt(groups.reduce((t, g) => t + g.cnOpts.reduce((a, o) => a + o.inc.late, 0), 0))}${groups.some(g => g.fu) ? ` · <b style="color:#b91c1c;">추후 체크 ${fmt(groups.reduce((t, g) => t + g.fu, 0))}</b>` : ''}</span>`, false) +
     admgrTile(admgrDot('#dc2626') + '옵션 미연결', `${groups.reduce((t, g) => t + g.unmapped.length, 0)}개`, false);
   if (madeState.cnFilter === 'eol') madeState.cnFilter = 'all';   // 예전 '소진 후 품절 있음' 칩 → 아래 보기로
   const vis = (g, v) => { const x = madeCnVis(g, 0, v); return x.rows.length + x.extra.length > 0 ? x : null; };
   const F = { all: (g, v) => !!vis(g, v), short: (g, v) => { const x = vis(g, v); return !!x && x.rows.some(r => r.shortage > 0); }, warn: (g, v) => { const x = vis(g, v); return !!x && x.rows.some(r => r.warn); },
-    unmapped: (g, v) => !!vis(g, v) && (v || madeState.eolView) !== 'only' && g.unmapped.length > 0, unlinked: (g, v) => !!vis(g, v) && !g.linked };
+    unmapped: (g, v) => !!vis(g, v) && (v || madeState.eolView) !== 'only' && g.unmapped.length > 0, unlinked: (g, v) => !!vis(g, v) && !g.linked,
+    fu: (g, v) => { const x = vis(g, v); return !!x && (x.rows.some(r => r.fu > 0) || x.extra.some(o => o.inc.fu > 0)); } };
   for (const n of MADE_CN_LOW) F['low' + n] = (g, v) => g.linked && madeCnVis(g, n, v).rows.length > 0;
   const chip = (k, label) => `<button onclick="madeState.cnFilter='${k}';madeStkRender()" style="border:1.5px solid ${madeState.cnFilter === k ? 'transparent' : '#d1d5db'};background:${madeState.cnFilter === k ? '#4f46e5' : '#fff'};color:${madeState.cnFilter === k ? '#fff' : '#4b5563'};border-radius:99px;padding:5px 13px;font-size:.78rem;font-weight:700;cursor:pointer;">${label} ${groups.filter(g => F[k](g)).length}</button>`;
   const cf = F[madeState.cnFilter] ? madeState.cnFilter : 'all';
-  $('made-stk-chips').innerHTML = chip('all', '전체') + chip('short', '부족 있음') + chip('warn', '주의 있음') + (madeState.sales ? MADE_CN_LOW.map(n => chip('low' + n, `${n}일분 이하`)).join('') : '') + chip('unmapped', '옵션 미연결') + chip('unlinked', '셀메이트 미등록')
+  $('made-stk-chips').innerHTML = chip('all', '전체') + chip('short', '부족 있음') + chip('warn', '주의 있음') + (madeState.sales ? MADE_CN_LOW.map(n => chip('low' + n, `${n}일분 이하`)).join('') : '') + chip('unmapped', '옵션 미연결') + chip('unlinked', '셀메이트 미등록') + (groups.some(g => g.fu) ? chip('fu', '추후 체크') : '')
     + madeEolChips(v => groups.filter(g => F[cf](g, v)).length);
   $('made-cn-buyall').style.display = canEdit && groups.some(g => g.rows.some(r => !r.eol && r.shortage > 0 && r.cnOpts.length)) ? '' : 'none';
   $('made-stk-extra').innerHTML = '';
@@ -16212,31 +16253,31 @@ function madeCnRender() {
   const avgCell = (v, bold) => madeState.salesLoading && !madeState.sales ? '<span style="color:#6b7280;">…</span>' : v == null ? '<span style="color:#6b7280;">—</span>' : `<span style="${bold ? 'font-weight:800;' : ''}color:${v > 0 ? '#4338ca' : '#9ca3af'};">${madeAvgFmt(v)}</span>`;
   madeState.incTips = [];
   const tipId = (opts, title) => { const h = madeCnIncTipHtml(opts, title); if (!h) return ''; madeState.incTips.push(h); return ` data-inct="${madeState.incTips.length - 1}"`; };
-  const incCell = (inc, pend, transit, late, tip) => inc ? `<b${tip || ''} class="${tip ? 'inc-has-tip' : ''}" style="color:#0369a1;">+${fmt(inc)}</b>${pend || transit || late ? `<div class="inc-lines">${[pend ? `<div>미송 ${fmt(pend)}</div>` : '', transit ? `<div>운송 중 ${fmt(transit)}</div>` : '', late ? `<div title="셀메이트 파일보다 나중에 [입고 완료] — 파일 재고에 아직 없어서 입고 예정으로 셈">입고 완료 ${fmt(late)}<br><span style="color:#6b7280;">(셀메이트 반영 전)</span></div>` : ''].join('')}</div>` : ''}` : '<span style="color:#6b7280;">0</span>';
+  const incCell = (inc, pend, transit, late, tip, fu) => inc ? `<b${tip || ''} class="${tip ? 'inc-has-tip' : ''}" style="color:#0369a1;">+${fmt(inc)}</b>${pend || transit || late || fu ? `<div class="inc-lines">${[pend ? `<div>미송 ${fmt(pend)}</div>` : '', transit ? `<div>운송 중 ${fmt(transit)}</div>` : '', fu ? `<div class="fu" title="입고 검수 '추후 체크' — 엑셀보다 덜 들어와 아직 정리하지 않은 수량">추후 체크 ${fmt(fu)}</div>` : '', late ? `<div title="셀메이트 파일보다 나중에 [입고 완료] — 파일 재고에 아직 없어서 입고 예정으로 셈">입고 완료 ${fmt(late)}<br><span style="color:#6b7280;">(셀메이트 반영 전)</span></div>` : ''].join('')}</div>` : ''}` : '<span style="color:#6b7280;">0</span>';
   const warnBadge = r => `<span title="${r.warnLow ? '입고 후 5개 미만' : ''}${r.warnLow && r.warnSafe ? ' · ' : ''}${r.warnSafe ? `안정재고 ${fmt(r.safe)} 미달` : ''}" style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:5px;padding:1px 6px;font-size:.64rem;font-weight:800;margin-left:4px;white-space:nowrap;"><i class="fa-solid fa-triangle-exclamation" style="font-size:.66rem;"></i> 주의</span>`;
   const cnTag = o => `<span class="cn-tag" title="중국 사입 옵션 (${o.how === 'manual' ? '직접 고른 짝' : '자동 짝'}) · 주문 ${fmt(o.inc.ordered)} · 출고 ${fmt(o.inc.shipped)}${o.inc.disc ? ` · ${o.inc.disc > 0 ? '폐기' : '초과 인정'} ${fmt(Math.abs(o.inc.disc))}` : ''}" style="display:inline-block;background:${o.how === 'manual' ? '#ede9fe' : '#f1f5f9'};color:${o.how === 'manual' ? '#5b21b6' : '#475569'};border-radius:5px;padding:0 5px;font-size:.66rem;font-weight:700;margin-left:4px;white-space:nowrap;">← ${escHtml(o.sname)} ${escHtml(madeCnOptName(o))}</span>`;
   let html = `<div class="table-wrap made-cn-wrap"><table class="made-cn-tbl mo-tbl">
     <thead><tr><th style="text-align:left;">상품 / 옵션</th><th>바코드<br>번호<span class="sub">셀메이트</span></th><th>하루 평균<br>주문<span class="sub">최근 7일</span></th><th>현재<br>재고</th><th>미발송</th><th>가용<span class="sub">재고−미발송</span></th>
-      <th>중국<br>입고 예정<span class="sub">미송·운송 중·<br>반영 전 입고</span></th><th>입고 후<span class="sub">가용+입고 예정<br>(아래 = 며칠분)</span></th><th class="m-hide">안정<br>재고<span class="sub">셀메이트</span></th><th>부족<span class="sub">미발송−재고<br>−입고 예정</span></th>${MADE_FLAG_TH}</tr></thead><tbody>`;
+      <th>중국<br>입고 예정<span class="sub">미송·운송 중·<br>반영 전 입고·<br>추후 체크</span></th><th>입고 후<span class="sub">가용+입고 예정<br>(아래 = 며칠분)</span></th><th class="m-hide">안정<br>재고<span class="sub">셀메이트</span></th><th>부족<span class="sub">미발송−재고<br>−입고 예정</span></th>${MADE_FLAG_TH}</tr></thead><tbody>`;
   for (const g of list) {
     const gk = escHtml(g.key), open = madeState.cnMapOpen.has(g.key), buyable = canEdit && g.rows.some(r => !r.eol && r.shortage > 0 && r.cnOpts.length);
-    html += `<tr style="background:#f8f9ff;"><td class="nm" style="font-weight:700;">${escHtml(g.name)}${g.made ? ' <span style="background:#ede9fe;color:#5b21b6;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:700;" title="카페24 상품명에 made·자체제작이 있지만 중국 사입/제작 관리에 등록된 상품이라 중국 상품으로 봐요">made</span>' : ''}${!g.linked ? ' <span style="background:#f3f4f6;color:#6b7280;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:700;">셀메이트·카페24 미등록</span>' : ''}${g.warn ? `<span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:5px;padding:1px 6px;font-size:.64rem;font-weight:800;margin-left:4px;">주의 ${g.warn}옵션</span>` : ''}${g.unmapped.length ? `<span style="display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:1px 6px;font-size:.64rem;font-weight:800;margin-left:4px;" title="셀메이트 옵션과 짝을 못 지은 중국 옵션 — 입고 예정이 옵션에 안 붙어요">옵션 미연결 ${g.unmapped.length}</span>` : ''}
+    html += `<tr style="background:#f8f9ff;"><td class="nm" style="font-weight:700;">${escHtml(g.name)}${g.made ? ' <span style="background:#ede9fe;color:#5b21b6;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:700;" title="카페24 상품명에 made·자체제작이 있지만 중국 사입/제작 관리에 등록된 상품이라 중국 상품으로 봐요">made</span>' : ''}${!g.linked ? ' <span style="background:#f3f4f6;color:#6b7280;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:700;">셀메이트·카페24 미등록</span>' : ''}${g.warn ? `<span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:5px;padding:1px 6px;font-size:.64rem;font-weight:800;margin-left:4px;">주의 ${g.warn}옵션</span>` : ''}${g.unmapped.length ? `<span style="display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:1px 6px;font-size:.64rem;font-weight:800;margin-left:4px;" title="셀메이트 옵션과 짝을 못 지은 중국 옵션 — 입고 예정이 옵션에 안 붙어요">옵션 미연결 ${g.unmapped.length}</span>` : ''}${g.fu ? `<span style="display:inline-block;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:5px;padding:1px 6px;font-size:.64rem;font-weight:800;margin-left:4px;white-space:nowrap;" title="입고 검수 '추후 체크'에 있는 덜 온 수량 — 아직 안 들어온 수량으로 세요"><i class="fa-solid fa-flag" style="font-size:.66rem;"></i> 추후 체크 ${fmt(g.fu)}장</span>` : ''}
         <div style="font-size:.64rem;color:#6b7280;font-weight:500;margin-top:2px;">품번 ${g.snames.map(escHtml).join(', ')}${g.sname ? ` · 사입명 ${escHtml(g.sname)}` : ''}</div>
         <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap;">${g.linked ? `<button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;" data-k="${gk}" onclick="madeCnMapToggle(this.dataset.k, this)"><i class="fa-solid fa-link"></i> 옵션 짝${open ? ' 닫기' : ''}</button>` : ''}${buyable ? `<button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;color:#4338ca;" data-k="${gk}" onclick="madeCnToBuy(this.dataset.k)"><i class="fa-solid fa-cart-plus"></i> 주문하기에 담기 (부족 ${fmt(g.rows.reduce((t, r) => t + (!r.eol && r.cnOpts.length ? r.shortage : 0), 0))})</button>` : ''}</div></td>
       <td class="bc" style="font-family:inherit;color:#6b7280;">${g.linked ? `옵션 ${g.rows.length}` : ''}</td>${numCell(avgCell(g.avg7, true) + (g.avg7 != null && g.days7 != null && g.days7 < 7 ? `<div style="font-size:.66rem;color:#6b7280;">판매 ${g.days7}일</div>` : ''))}
-      ${numCell(g.linked ? `<b>${fmt(g.stock)}</b>` : '—')}${numCell(g.linked ? fmt(g.unshipped) : '—')}${numCell(g.linked ? fmt(g.stock - g.unshipped) : '—')}${numCell(incCell(g.incoming, 0, 0, 0, tipId(g.linked ? g.rows.flatMap(r => r.cnOpts).concat(g.unmapped || []) : g.cnOpts, g.name)))}${numCell(g.linked ? fmt(g.stock - g.unshipped + g.incoming) + madeDaysHtml(g.stock - g.unshipped + g.incoming, g.avg7) : '—')}
+      ${numCell(g.linked ? `<b>${fmt(g.stock)}</b>` : '—')}${numCell(g.linked ? fmt(g.unshipped) : '—')}${numCell(g.linked ? fmt(g.stock - g.unshipped) : '—')}${numCell(incCell(g.incoming, 0, 0, 0, tipId(g.linked ? g.rows.flatMap(r => r.cnOpts).concat(g.unmapped || []) : g.cnOpts, g.name), 0))}${numCell(g.linked ? fmt(g.stock - g.unshipped + g.incoming) + madeDaysHtml(g.stock - g.unshipped + g.incoming, g.avg7) : '—')}
       <td class="m-hide"></td>${numCell(!g.linked ? '<span style="color:#6b7280;">—</span>' : g.shortage ? `<b style="color:#b91c1c;">부족 ${fmt(g.shortage)}</b>` : (g.warn ? '<span style="color:#b45309;font-weight:700;">주의</span>' : '<span style="color:#15803d;font-weight:700;">충분</span>'))}<td class="mf-td">${madeFlagGroupCtl(g)}</td></tr>`;
     if (open) html += `<tr><td colspan="11" style="text-align:left;background:#faf5ff;padding:8px 12px;">${madeCnMapPanel(g, canEdit)}</td></tr>`;
     const gv = madeCnVis(g, lowN);
     for (const r of gv.rows) {   // 'N일분 이하'·소진 후 품절 보기에 맞는 옵션만
-      html += `<tr class="mo-o"><td class="nm" style="padding-left:22px;${r.warn ? 'background:#fffbeb;' : ''}">${escHtml(r.opt || '단일')}${r.soldout ? ' <span style="color:#b91c1c;font-size:.64rem;font-weight:700;">품절</span>' : ''}${r.warn ? warnBadge(r) : ''}${r.cnOpts.map(cnTag).join('')}</td>
+      html += `<tr class="mo-o"><td class="nm" style="padding-left:22px;${r.warn ? 'background:#fffbeb;' : ''}">${escHtml(r.opt || '단일')}${r.soldout ? ' <span style="color:#b91c1c;font-size:.64rem;font-weight:700;">품절</span>' : ''}${r.warn ? warnBadge(r) : ''}${r.cnOpts.map(cnTag).join('')}${r.fu ? madeCnFuNoteHtml(r.cnOpts, r.cnOpts.length > 1) : ''}</td>
         <td class="bc">${escHtml(r.code || '—')}</td>${numCell(avgCell(r.avg7, false))}${numCell(fmt(r.stock))}${numCell(r.unshipped ? `<b style="color:#c2410c;">${fmt(r.unshipped)}</b>` : '0')}${numCell(r.avail < 0 ? `<b style="color:#b91c1c;">${fmt(r.avail)}</b>` : fmt(r.avail))}
-        ${numCell(incCell(r.incoming, r.pend, r.transit, r.late, tipId(r.cnOpts, `${g.name} ${r.opt || ''}`)))}${numCell(fmt(r.after) + madeDaysHtml(r.after, r.avg7))}<td class="m-hide" style="text-align:right;color:#6b7280;">${r.safe != null ? fmt(r.safe) : '—'}</td>
+        ${numCell(incCell(r.incoming, r.pend, r.transit, r.late, tipId(r.cnOpts, `${g.name} ${r.opt || ''}`), r.fu))}${numCell(fmt(r.after) + madeDaysHtml(r.after, r.avg7))}<td class="m-hide" style="text-align:right;color:#6b7280;">${r.safe != null ? fmt(r.safe) : '—'}</td>
         ${numCell(r.shortage ? `<b style="color:#b91c1c;">${fmt(r.shortage)}</b>${!r.cnOpts.length ? '<div style="font-size:.66rem;color:#b91c1c;">중국 옵션<br>짝 없음</div>' : ''}` : `<span style="color:${r.warn ? '#b45309' : '#15803d'};">${r.warn ? (r.warnLow ? `${fmt(Math.max(0, r.after))}개 남음` : '안정재고 미달') : '충분'}</span>`)}${madeFlagTd(madeFlagKey(g.key, r.opt), `${g.name} / ${r.opt || '단일'}`)}</tr>`;
     }
     for (const o of gv.extra) {
-      html += `<tr class="mo-o"><td class="nm" style="padding-left:22px;background:${g.linked ? '#fef2f2' : '#f9fafb'};">${escHtml(o.sname)} ${escHtml(madeCnOptName(o))}<div style="font-size:.64rem;color:${g.linked ? '#b91c1c' : '#6b7280'};font-weight:700;">${g.linked ? '셀메이트 옵션 짝 없음 — [옵션 짝]에서 골라 주세요' : '중국 옵션'}</div></td>
-        <td class="bc">—</td><td></td><td></td><td></td><td></td>${numCell(incCell(o.inc.inc, o.inc.pend, o.inc.transit, o.inc.late, tipId([o], `${o.sname} ${madeCnOptName(o)}`)))}<td></td><td class="m-hide"></td><td></td>${g.linked ? '<td class="mf-td"></td>' : madeFlagTd(madeFlagKey(g.key, `${o.sname} ${madeCnOptName(o)}`), `${g.name} / ${o.sname} ${madeCnOptName(o)}`)}</tr>`;
+      html += `<tr class="mo-o"><td class="nm" style="padding-left:22px;background:${g.linked ? '#fef2f2' : '#f9fafb'};">${escHtml(o.sname)} ${escHtml(madeCnOptName(o))}<div style="font-size:.64rem;color:${g.linked ? '#b91c1c' : '#6b7280'};font-weight:700;">${g.linked ? '셀메이트 옵션 짝 없음 — [옵션 짝]에서 골라 주세요' : '중국 옵션'}</div>${o.inc.fu ? madeCnFuNoteHtml([o], false) : ''}</td>
+        <td class="bc">—</td><td></td><td></td><td></td><td></td>${numCell(incCell(o.inc.inc, o.inc.pend, o.inc.transit, o.inc.late, tipId([o], `${o.sname} ${madeCnOptName(o)}`), o.inc.fu))}<td></td><td class="m-hide"></td><td></td>${g.linked ? '<td class="mf-td"></td>' : madeFlagTd(madeFlagKey(g.key, `${o.sname} ${madeCnOptName(o)}`), `${g.name} / ${o.sname} ${madeCnOptName(o)}`)}</tr>`;
     }
   }
   box.innerHTML = html + '</tbody></table></div>';
@@ -16290,10 +16331,11 @@ async function madeCnExport() {
   if (!madeState.cn) { showToast('중국 사입 자료를 아직 불러오지 못했어요'); return; }
   const groups = madeStkCompute().cn.groups;
   const lines = [];
+  const fuMemo = opts => madeCnFuItems(opts).map(x => `${x.title || x.ship_date} ${x.left}장 덜 옴${x.note ? ' — ' + x.note : ''}`).join(' / ');   // 추후 체크 메모(2026-12-15)
   for (const g of groups) {
     const gv = madeCnVis(g, 0);   // 소진 후 품절 보기(전체/만/제외)에 맞는 옵션만
-    for (const r of gv.rows) lines.push([g.name, g.snames.join(', '), r.opt || '단일', r.code || '', r.cnOpts.map(o => `${o.sname} ${madeCnOptName(o)}`).join(', '), r.avg7 == null ? '' : Math.round(r.avg7 * 10) / 10, r.stock, r.unshipped, r.avail, r.pend, r.transit + r.late, r.incoming, r.after, r.safe != null ? r.safe : '', r.shortage, r.warn ? ['주의', r.warnLow ? '5개 미만' : '', r.warnSafe ? '안정재고 미달' : ''].filter(Boolean).join(' ') : '']);
-    for (const o of gv.extra) lines.push([g.name, g.snames.join(', '), g.linked ? '(셀메이트 옵션 짝 없음)' : '(셀메이트 미등록)', '', `${o.sname} ${madeCnOptName(o)}`, '', '', '', '', o.inc.pend, o.inc.transit + o.inc.late, o.inc.inc, '', '', '', '']);
+    for (const r of gv.rows) lines.push([g.name, g.snames.join(', '), r.opt || '단일', r.code || '', r.cnOpts.map(o => `${o.sname} ${madeCnOptName(o)}`).join(', '), r.avg7 == null ? '' : Math.round(r.avg7 * 10) / 10, r.stock, r.unshipped, r.avail, r.pend, r.transit + r.late, r.fu || '', fuMemo(r.cnOpts), r.incoming, r.after, r.safe != null ? r.safe : '', r.shortage, r.warn ? ['주의', r.warnLow ? '5개 미만' : '', r.warnSafe ? '안정재고 미달' : ''].filter(Boolean).join(' ') : '']);
+    for (const o of gv.extra) lines.push([g.name, g.snames.join(', '), g.linked ? '(셀메이트 옵션 짝 없음)' : '(셀메이트 미등록)', '', `${o.sname} ${madeCnOptName(o)}`, '', '', '', '', o.inc.pend, o.inc.transit + o.inc.late, o.inc.fu || '', fuMemo([o]), o.inc.inc, '', '', '', '']);
   }
   if (!lines.length) { showToast('내보낼 행이 없어요'); return; }
   try {
@@ -16301,10 +16343,10 @@ async function madeCnExport() {
     const wb = await XlsxPopulate.fromBlankAsync(), ws = wb.sheet(0).name('중국상품');
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
     ws.cell(1, 1).value(`중국 상품 재고·입고 점검 (${today})`).style({ bold: true, fontSize: 14 });
-    ws.cell(2, 1).value(`셀메이트 ${(madeState.files.cell || {}).file_name || ''} · 가용=재고−미발송 · 중국 입고 예정=미송(주문−중국출고−폐기)+운송 중(입고 완료 전)+셀메이트 반영 전(파일보다 나중에 입고 완료) · 입고 후=가용+입고 예정 · 부족=미발송−재고−입고 예정`).style({ fontColor: '6B7280', fontSize: 9 });
-    ['상품명', '품번', '셀메이트 옵션', '바코드번호', '중국 옵션', '하루 평균 주문(최근 7일)', '현재재고', '미발송', '가용', '미송', '운송 중·셀메이트 반영 전', '중국 입고 예정', '입고 후', '안정재고', '부족', '주의'].forEach((h, i) => ws.cell(4, i + 1).value(h).style({ bold: true, fill: 'EEF2FF', horizontalAlignment: 'center' }));
+    ws.cell(2, 1).value(`셀메이트 ${(madeState.files.cell || {}).file_name || ''} · 가용=재고−미발송 · 중국 입고 예정=미송(주문−중국출고−폐기)+운송 중(입고 완료 전)+셀메이트 반영 전(파일보다 나중에 입고 완료)+추후 체크(입고 검수에서 덜 온 수량, 정리 전) · 입고 후=가용+입고 예정 · 부족=미발송−재고−입고 예정`).style({ fontColor: '6B7280', fontSize: 9 });
+    ['상품명', '품번', '셀메이트 옵션', '바코드번호', '중국 옵션', '하루 평균 주문(최근 7일)', '현재재고', '미발송', '가용', '미송', '운송 중·셀메이트 반영 전', '추후 체크(덜 옴)', '추후 체크 메모', '중국 입고 예정', '입고 후', '안정재고', '부족', '주의'].forEach((h, i) => ws.cell(4, i + 1).value(h).style({ bold: true, fill: 'EEF2FF', horizontalAlignment: 'center' }));
     lines.forEach((row, ri) => row.forEach((v, ci) => { if (v !== '' && v != null) ws.cell(5 + ri, ci + 1).value(v); }));
-    [34, 14, 18, 14, 22, 12, 9, 8, 8, 8, 8, 12, 9, 9, 8, 14].forEach((w, i) => ws.column(i + 1).width(w));
+    [34, 14, 18, 14, 22, 12, 9, 8, 8, 8, 8, 10, 40, 12, 9, 9, 8, 14].forEach((w, i) => ws.column(i + 1).width(w));
     const blob = await wb.outputAsync(), url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `중국상품_재고입고점검_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
