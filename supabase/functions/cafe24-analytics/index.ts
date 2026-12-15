@@ -3021,22 +3021,22 @@ Deno.serve(async (req) => {
       // ── 폐기(2026-10-23 사용자 요청 — "주문 수량과 실제 출고 수량이 차이 나는 품목(원단 사정 등)은 나머지를 폐기로 없애, 덜 들어온 것처럼 보이지 않게") ──
       //   cn_discard {sname, color, size, qty, note} — 그 옵션(품번·색상·사이즈 글자 그대로)의 잔여 중 qty장을 더 받지 않기로. 관리자·MD만(물류팀은 보기만).
       //   cn_discard_del {id} — 되돌리기(기록을 지우면 잔여로 돌아온다). 잔여 = 주문(모든 주문서 합) − 중국출고(모든 입고 합) − 폐기 합.
-      // ── 불량 기록(2026-10-26 사용자 요청 — "옵션별 불량 수량을 체크해 검수 완료 수량 기준 불량률") ──
+      // ── 불량 반송 기록(2026-12-15 화면 개편 — 불량이라 반송한 수량, found_on = 반송일. 표·동작은 그대로) / 처음 = 불량 기록(2026-10-26 사용자 요청 — "옵션별 불량 수량을 체크해 검수 완료 수량 기준 불량률") ──
       //   cn_defect {sname, color, size, shipment_id?, qty(1~100000), found_on?(YYYY-MM-DD, 기본 오늘), note} — 한 줄 추가
       //   cn_defect_del {id} — 지움. 둘 다 관리자·MD·물류팀(CS팀은 위 문지기에서 403).
       if (action === "cn_defect" || action === "cn_defect_del") {
-        if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "불량 기록은 관리자·MD·물류팀만 할 수 있어요" }, 403);
+        if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "불량 반송 기록은 관리자·MD·물류팀만 할 수 있어요" }, 403);
         if (action === "cn_defect_del") {
           const id = Number(b.id); if (!Number.isInteger(id) || id < 1) return json({ error: "id가 올바르지 않아요" }, 400);
           const gone = ((await sbRest(`cn_defects?id=eq.${id}`, { method: "DELETE" })) ?? []) as unknown[];
-          if (!gone.length) return json({ error: "이미 지워진 불량 기록이에요 — 새로고침해 주세요" }, 404);
+          if (!gone.length) return json({ error: "이미 지워진 불량 반송 기록이에요 — 새로고침해 주세요" }, 404);
           return json({ ok: true, id });
         }
         const sname = txt(b.sname, 100), qn = Number(b.qty);
         if (!sname) return json({ error: "사입상품명이 없어요" }, 400);
-        if (!Number.isInteger(qn) || qn < 1 || qn > 100_000) return json({ error: "불량 수량은 1 이상의 정수로 적어 주세요" }, 400);
+        if (!Number.isInteger(qn) || qn < 1 || qn > 100_000) return json({ error: "반송 수량은 1 이상의 정수로 적어 주세요" }, 400);
         const found = b.found_on == null || b.found_on === "" ? new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) : dateOrNull(b.found_on);
-        if (!found) return json({ error: "발견일 형식이 올바르지 않아요" }, 400);
+        if (!found) return json({ error: "반송일 형식이 올바르지 않아요" }, 400);
         let shipId: number | null = null;
         if (b.shipment_id != null && b.shipment_id !== "") {
           shipId = Number(b.shipment_id);
