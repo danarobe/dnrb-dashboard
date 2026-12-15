@@ -7,6 +7,9 @@
 //   ② 그다음 = 최근 7일(오늘 포함 7일 전 ~ 오늘, Best Sellers 와 같은 구간) 판매 수량 많은 순
 //   ③ 판매 없는 상품 = 최근 등록 순(상품번호 큰 순)
 //   ④ 시즌 제외로 지정한 상품 = 맨 아래
+//   ⑤ Best Sellers(추천상품 영역) 1~best_skip(기본 4)위는 맨 위 줄에 이미 보이므로 아래 목록에서는 **2페이지에 섞어 넣는다**
+//      (한 페이지 page_size = 12개 — 쇼핑몰 분류 화면 실측. 2페이지의 2·5·8·11번째 자리처럼 고르게. 2페이지가 안 생기는 작은 분류는 판매 중 상품의 끝에)
+//   시즌 제외인데 그 기간에 팔려서 제외를 풀면 1~2페이지에 들 상품은 season_alerts 로 알려 준다(대표 요청 2026-12-15).
 //   카페24가 화면에서 '판매 중 → 판매 안 함 → 품절' 묶음으로 다시 세우므로(2026-12-15 MEN 78 실측) 보낼 순서도 그 묶음 순으로 짠다.
 //   마진·반품률은 순위에 쓰지 않는다(대표 결정 — '반품 많으면 한 단계 뒤로'는 나중에).
 // 건드리지 않는 것: 추천상품(Best Sellers)·신상품 영역, 분류의 진열방식, 상품별 자동정렬·고정 설정, 상품의 진열/판매/분류 소속, 다른 몰.
@@ -26,7 +29,7 @@
 //   POST ?action=sort_revert_start {category_no, run_id}       그 분류 가장 최근 기록의 '바뀌기 전 순서'로 되돌리기 시작
 //   POST ?action=sort_step {run_id}                 다음 STEP 개 보내기 → {done, progress, total[, result]}
 //   GET  ?action=sort_log                           기록 목록(순서 목록 빼고)   · ?action=sort_log_detail&run_id= 한 건의 전·후 순서
-//   POST ?action=sort_config {fresh_days}           신상 기간 저장
+//   POST ?action=sort_config {fresh_days?, page_size?, best_skip?}   설정 저장(신상 기간 · 한 페이지 상품 수 · 2페이지로 보낼 Best 순위 수)
 // ═══════════════════════════════════════════════
 import { json } from "../_shared/util.ts";
 
@@ -89,22 +92,25 @@ async function salesCounts(req: Request, start: string, end: string): Promise<Ma
   for (const r of body.rows as Record<string, unknown>[]) m.set(Number(r.product_no), { orders: Number(r.order_count) || 0, qty: Number(r.order_qty) || 0 });
   return m;
 }
-async function loadRule(deps: SortDeps): Promise<{ fresh_days: number; days: number }> {
+type Rule = { fresh_days: number; days: number; page_size: number; best_skip: number };
+async function loadRule(deps: SortDeps): Promise<Rule> {
   const r = await deps.sb(`catsort_config?k=eq.rule&select=v`);
   if (!r.ok) throw new Error("진열 설정을 읽지 못했어요");
   const v = ((await r.json())[0]?.v ?? {}) as Record<string, unknown>;
-  return { fresh_days: Math.min(30, Math.max(1, Math.round(Number(v.fresh_days)) || 7)), days: Math.min(30, Math.max(1, Math.round(Number(v.days)) || 7)) };
+  const int = (x: unknown, def: number, lo: number, hi: number) => { const n = Math.round(Number(x)); return Number.isFinite(n) && x !== null && x !== undefined && x !== "" ? Math.min(hi, Math.max(lo, n)) : def; };
+  return { fresh_days: int(v.fresh_days, 7, 1, 30), days: int(v.days, 7, 1, 30), page_size: int(v.page_size, 12, 4, 100), best_skip: int(v.best_skip, 4, 0, 10) };
 }
 
-type Why = { type: "new" | "sales" | "none" | "season"; days?: number; qty: number; orders: number };
+type Why = { type: "new" | "sales" | "none" | "season" | "best"; days?: number; best_rank?: number; qty: number; orders: number };
 type Item = { no: number; name: string; img: string; rank: number; cur_rank: number; why: Why; tier: number };
 type Plan = {
   category: SortCat;
   blocked: { reason: string; message: string } | null;
   period: { start: string; end: string; days: number };
-  rule: { fresh_days: number; days: number };
+  rule: Rule;
   total: number;
-  counts: { new: number; sales: number; none: number; season: number; not_for_sale: number; sold_out: number };
+  counts: { new: number; sales: number; none: number; season: number; best: number; not_for_sale: number; sold_out: number };
+  season_alerts: { no: number; name: string; qty: number; would_rank: number; page: number }[];
   moved: number; same: boolean;
   items: Item[];
   g1: SortRow[];
@@ -116,7 +122,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
   const rule = await loadRule(deps);
   const today = kstToday();
   const period = { start: addDays(today, -rule.days), end: today, days: rule.days };
-  const [g1, counts, seasonRes] = await Promise.all([deps.list(catNo, 1), salesCounts(req, period.start, period.end), deps.sb(`disp_season_out?select=product_no`)]);
+  const [g1, g2, counts, seasonRes] = await Promise.all([deps.list(catNo, 1), deps.list(catNo, 2), salesCounts(req, period.start, period.end), deps.sb(`disp_season_out?select=product_no`)]);
   if (!seasonRes.ok) throw new Error("시즌 제외 목록을 읽지 못했어요");
   const season = new Set((await seasonRes.json() as { product_no: number }[]).map((r) => Number(r.product_no)));
   const members = nos(g1);
@@ -138,7 +144,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
     if (l && !l.resumed && now - l.since <= rule.fresh_days * 86400e3) return { type: "new", days: Math.floor((now - l.since) / 86400e3) + 1, qty: c.qty, orders: c.orders };
     return { type: c.qty > 0 ? "sales" : "none", qty: c.qty, orders: c.orders };
   };
-  const G = { new: 0, sales: 1, none: 2, season: 3 };
+  const G = { new: 0, sales: 1, none: 2, season: 3, best: 1 };
   const ws = new Map(members.map((n) => [n, why(n)]));
   const ranked = [...members].sort((a, b) => {
     const x = ws.get(a)!, y = ws.get(b)!;
@@ -147,21 +153,46 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
     if (x.type === "none") return b - a;
     return y.qty - x.qty || y.orders - x.orders || b - a;
   });
-  const target = tierSort(ranked, g1);
-  const curIdx = new Map(members.map((n, i) => [n, i]));
   const tier = new Map(g1.map((r) => [r.product_no, tierOf(r)]));
+  // ⑤ Best Sellers 1~best_skip 위 → 판매 중 묶음의 2페이지에 섞어 넣기 (시즌 제외·품절·판매 안 함 상품은 해당 없음)
+  const P = rule.page_size;
+  const best = nos(g2).slice(0, rule.best_skip).filter((n) => tier.get(n) === 0 && !season.has(n));
+  best.forEach((n) => { const w = ws.get(n)!; ws.set(n, { type: "best", best_rank: nos(g2).indexOf(n) + 1, days: w.days, qty: w.qty, orders: w.orders }); });
+  const sell = ranked.filter((n) => tier.get(n) === 0);
+  const core = sell.filter((n) => !season.has(n) && !best.includes(n));
+  let front: number[];
+  if (best.length && core.length > P) {
+    const page2 = core.slice(P, P + Math.max(0, P - best.length));
+    best.forEach((n, k) => page2.splice(Math.min(page2.length, Math.floor((k + 0.5) * P / best.length)), 0, n));
+    front = [...core.slice(0, P), ...page2, ...core.slice(P + Math.max(0, P - best.length))];
+  } else front = [...core, ...best];
+  const arranged = [...front, ...sell.filter((n) => season.has(n)), ...ranked.filter((n) => tier.get(n) !== 0)];
+  const target = tierSort(arranged, g1);
+  const curIdx = new Map(members.map((n, i) => [n, i]));
+  // 시즌 제외인데 잘 팔리는 상품: 제외를 풀었다면 판매 중 묶음에서 몇 번째였을지(신상 → 판매량 순) — 2페이지 안이면 알림
+  const free = (n: number): Why => { const c = counts.get(n) ?? { orders: 0, qty: 0 }; const l = live.get(n); return l && !l.resumed && now - l.since <= rule.fresh_days * 86400e3 ? { type: "new", qty: c.qty, orders: c.orders } : { type: c.qty > 0 ? "sales" : "none", qty: c.qty, orders: c.orders }; };
+  const hypo = members.filter((n) => tier.get(n) === 0).map((n) => ({ n, w: free(n) })).sort((a, b) => {
+    if (G[a.w.type as "new" | "sales" | "none"] !== G[b.w.type as "new" | "sales" | "none"]) return G[a.w.type as "new" | "sales" | "none"] - G[b.w.type as "new" | "sales" | "none"];
+    if (a.w.type === "new") return (live.get(b.n)?.since ?? 0) - (live.get(a.n)?.since ?? 0) || b.n - a.n;
+    if (a.w.type === "none") return b.n - a.n;
+    return b.w.qty - a.w.qty || b.w.orders - a.w.orders || b.n - a.n;
+  });
+  const season_alerts = hypo.map((x, i) => ({ ...x, i })).filter((x) => season.has(x.n) && x.w.qty > 0 && x.i < 2 * P)
+    .map((x) => ({ no: x.n, name: info.get(x.n)?.name ?? "", qty: x.w.qty, would_rank: x.i + 1, page: x.i < P ? 1 : 2 }));
   const items = target.map((n, i) => ({ no: n, name: info.get(n)?.name ?? "", img: info.get(n)?.img ?? "", rank: i + 1, cur_rank: (curIdx.get(n) ?? 0) + 1, why: ws.get(n)!, tier: tier.get(n) ?? 0 }));
-  const sell = items.filter((x) => x.tier === 0);
+  const sellItems = items.filter((x) => x.tier === 0);
   return {
     category: cat,
     blocked: cat.ok ? null : { reason: "auto_sort", message: "이 분류는 카페24 진열방식이 '사용자지정'이 아니라서(자동정렬) 순서를 보내도 카페24가 정한 순서로 보여요. 카페24 관리자에서 이 분류의 진열방식을 '사용자지정'으로 바꾸면 쓸 수 있어요." },
     period, rule, total: members.length,
     counts: {
-      new: sell.filter((x) => x.why.type === "new").length, sales: sell.filter((x) => x.why.type === "sales").length,
-      none: sell.filter((x) => x.why.type === "none").length, season: sell.filter((x) => x.why.type === "season").length,
+      new: sellItems.filter((x) => x.why.type === "new").length, sales: sellItems.filter((x) => x.why.type === "sales").length,
+      none: sellItems.filter((x) => x.why.type === "none").length, season: sellItems.filter((x) => x.why.type === "season").length,
+      best: sellItems.filter((x) => x.why.type === "best").length,
       not_for_sale: items.filter((x) => x.tier === 1).length, sold_out: items.filter((x) => x.tier === 2).length,
     },
     moved: items.filter((x) => x.rank !== x.cur_rank).length, same: sameList(target, members),
+    season_alerts,
     items, g1,
   };
 }
@@ -341,12 +372,21 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
 
   if (action === "sort_config") {
     if (req.method !== "POST") return json({ error: "POST만" }, 405);
-    const fd = Number(body.fresh_days);
-    if (!Number.isInteger(fd) || fd < 1 || fd > 30) return json({ error: "신상 기간은 1~30일로 적어 주세요" }, 400);
     const rule = await loadRule(deps);
-    const r = await deps.sb(`catsort_config?on_conflict=k`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ k: "rule", v: { fresh_days: fd, days: rule.days }, at: new Date().toISOString(), by_name: user.name }) });
+    const pick = (k: "fresh_days" | "page_size" | "best_skip", lo: number, hi: number, msg: string) => {
+      if (body[k] === undefined) return;
+      const n = Number(body[k]);
+      if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(msg);
+      rule[k] = n;
+    };
+    try {
+      pick("fresh_days", 1, 30, "신상 기간은 1~30일로 적어 주세요");
+      pick("page_size", 4, 100, "한 페이지 상품 수는 4~100개로 적어 주세요");
+      pick("best_skip", 0, 10, "2페이지로 보낼 Best Sellers 순위는 0~10으로 적어 주세요");
+    } catch (e) { return json({ error: String((e as Error).message) }, 400); }
+    const r = await deps.sb(`catsort_config?on_conflict=k`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ k: "rule", v: rule, at: new Date().toISOString(), by_name: user.name }) });
     if (!r.ok) return json({ error: "설정을 저장하지 못했어요" }, 500);
-    return json({ ok: true, rule: { fresh_days: fd, days: rule.days } });
+    return json({ ok: true, rule });
   }
 
   return json({ error: "unknown action" }, 400);
