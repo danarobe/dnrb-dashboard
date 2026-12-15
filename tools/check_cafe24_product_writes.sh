@@ -1,7 +1,8 @@
 #!/bin/bash
 # 배포 전 검사 (2026-11-25): 상품 등록 전용 카페24 앱(cafe24-product)의 안전장치가 그대로인지 본다.
 #   - 상품 쓰기 권한(mall.write_product)과 그 토큰(api_tokens provider='cafe24p')은 cafe24-product 함수 안에서만 쓴다
-#   - 카페24로 값을 보내는 곳은 c24pWrite 하나(+ 토큰 교환), DELETE·PATCH 없음
+#   - 카페24로 값을 보내는 곳은 c24pWrite(상품 등록) + c24pSortWrite(카테고리별 진열 — 2026-12-15 대표 승인) 둘(+ 토큰 교환), DELETE·PATCH 없음
+#   - c24pSortWrite 는 분류 일반상품 목록(display_group 1)·한국몰(shop_no 1)의 순서 번호(sequence)만, 한 번에 상품 1개, PUT 하나
 #   - 상품 만들기는 진열·판매 'F' 고정, 상품번호가 든 쓰기는 이 시스템이 만든 상품(c24p_registry)만
 # 사용: bash tools/check_cafe24_product_writes.sh   (check_cafe24_writes.sh 가 끝에서 같이 부른다)
 cd "$(dirname "$0")/.." || exit 1
@@ -13,9 +14,10 @@ code=$(grep -v '^\s*//' "$F")
 #    (우리 DB로 가는 sb(…) 줄의 PATCH 는 기록 갱신이라 제외 — 카페24로 가는 쓰기는 c24pWrite 의 POST/PUT 뿐)
 echo "$code" | grep -n -E '"(DELETE|PATCH)"|method: *"(DELETE|PATCH)"' | grep -v 'await sb(`c24p_' | grep -q . && { echo "위반: cafe24-product 에 카페24용 DELETE/PATCH 가 있습니다"; bad=1; }
 grep -n 'await sb(`c24p_' "$F" | grep -q 'API_BASE' && { echo "위반: sb() 가 카페24 주소를 씁니다"; bad=1; }
-# ② 카페24 주소로 fetch 하는 곳 = tokenRequest(토큰)·c24Get(읽기)·c24pWrite(쓰기) 세 군데뿐
-n=$(grep -c 'fetch(`${API_BASE}' "$F"); [ "$n" = 3 ] || { echo "위반: 카페24 주소 fetch 가 $n 곳입니다(허용 3: 토큰·읽기·쓰기)"; bad=1; }
-for fn in tokenRequest c24Get c24pWrite; do
+# ② 카페24 주소로 fetch 하는 곳 = tokenRequest(토큰)·c24Get(읽기)·c24pWrite(상품 등록 쓰기)·c24pSortWrite(진열 순서 쓰기) 네 군데뿐
+n=$(grep -c 'fetch(`${API_BASE}' "$F"); [ "$n" = 4 ] || { echo "위반: 카페24 주소 fetch 가 $n 곳입니다(허용 4: 토큰·읽기·상품 등록 쓰기·진열 순서 쓰기)"; bad=1; }
+[ "$(grep -c 'fetch(' "$F")" = 5 ] || { echo "위반: fetch 가 5곳이 아닙니다(카페24 4 + 우리 DB sb 1)"; bad=1; }
+for fn in tokenRequest c24Get c24pWrite c24pSortWrite; do
   s=$(grep -n "^async function $fn" "$F" | cut -d: -f1); e=$(awk -v s="$s" 'NR>s && /^}/ {print NR; exit}' "$F")
   [ -n "$s" ] || { echo "위반: $fn 함수가 없습니다"; bad=1; continue; }
   c=$(sed -n "${s},${e}p" "$F" | grep -c 'fetch(`${API_BASE}'); [ "$c" = 1 ] || { echo "위반: $fn 안의 카페24 fetch 가 $c 곳"; bad=1; }
@@ -36,4 +38,34 @@ grep -q 'NPM_SYNC_SECRET' "$F" && echo "$code" | grep -q 'NPM_SYNC_SECRET' && { 
 grep -q 'Deno.env.get("CAFE24P_SYNC_SECRET")' "$F" || { echo "위반: 전용 비밀키 CAFE24P_SYNC_SECRET 검사가 없습니다"; bad=1; }
 # ⑥ 이 앱의 비밀값·토큰은 다른 함수가 쓰지 않는다
 grep -rln -E 'CAFE24P_|"cafe24p"|c24p_registry' supabase/functions | grep -v "^$F$" | grep -q . && { echo "위반: 다른 함수가 상품 등록용 앱 비밀값·토큰을 씁니다:"; grep -rln -E 'CAFE24P_|"cafe24p"|c24p_registry' supabase/functions | grep -v "^$F$"; bad=1; }
-[ "$bad" = 0 ] && echo "OK — 상품 등록용 앱: 쓰기 통로 1개·DELETE 없음·숨김 등록 고정·내 상품만 수정" || exit 1
+# ⑦ 카테고리별 진열(2026-12-15): 진열 순서 쓰기 통로 c24pSortWrite 의 고정값·확인 절차가 그대로인지
+ss=$(grep -n "^async function c24pSortWrite" "$F" | cut -d: -f1); se=$(awk -v s="$ss" 'NR>s && /^}/ {print NR; exit}' "$F")
+[ -n "$ss" ] && [ -n "$se" ] || { echo "위반: c24pSortWrite 함수가 없습니다"; bad=1; ss=1; se=1; }
+srt=$(sed -n "${ss},${se}p" "$F")
+grep -q '^const SORT_GROUP = 1;$' "$F" || { echo "위반: SORT_GROUP 이 1(일반상품 목록)이 아닙니다"; bad=1; }
+grep -q '^const SORT_SHOP = 1;$' "$F" || { echo "위반: SORT_SHOP 이 1(한국몰)이 아닙니다"; bad=1; }
+echo "$srt" | grep -q 'if (!SORT_GUARDS.has(guard) || guard.catNo !== catNo || guard.role !== "admin" || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pSortWrite 의 확인 정보(sortGuard) 검사가 바뀌었습니다"; bad=1; }
+echo "$srt" | grep -q 'if (!guard.members.has(productNo)) throw' || { echo "위반: 보내는 상품이 그 분류 일반상품 목록에 있는지 검사가 없습니다"; bad=1; }
+echo "$srt" | grep -q 'if (!Number.isInteger(sequence) || sequence < 1 || sequence > guard.members.size) throw' || { echo "위반: 순서 번호 범위 검사가 없습니다"; bad=1; }
+echo "$srt" | grep -q 'const path = `/admin/categories/${catNo}/products`;' || { echo "위반: c24pSortWrite 주소가 바뀌었습니다"; bad=1; }
+echo "$srt" | grep -q 'const payload = JSON.stringify({ shop_no: SORT_SHOP, request: { display_group: SORT_GROUP, product_no: productNo, sequence } });' || { echo "위반: c24pSortWrite 본문이 바뀌었습니다(일반상품 목록·한국몰·상품 1개·순서 번호만)"; bad=1; }
+[ "$(echo "$srt" | grep -c 'fetch(`${API_BASE}${path}`, { method: "PUT", headers:')" = 1 ] || { echo "위반: c24pSortWrite 의 전송이 PUT 한 곳이 아닙니다"; bad=1; }
+[ "$(echo "$srt" | grep -o 'method: *"[A-Z]*"' | sort -u | tr -d ' ')" = 'method:"PUT"' ] || { echo "위반: c24pSortWrite 안에 PUT 말고 다른 메서드가 있습니다"; bad=1; }
+echo "$srt" | grep -q -E 'method: *"(POST|DELETE|PATCH)"|auto_sort|fixed_sort' && { echo "위반: c24pSortWrite 가 PUT·순서 번호 말고 다른 것을 보냅니다"; bad=1; }
+[ "$(grep -c 'SORT_GUARDS.add(' "$F")" = 1 ] || { echo "위반: 확인 정보(SORT_GUARDS)를 만드는 곳이 한 군데가 아닙니다"; bad=1; }
+gs=$(grep -n "^async function sortGuard" "$F" | cut -d: -f1); ge=$(awk -v s="$gs" 'NR>s && /^}/ {print NR; exit}' "$F")
+g=$(sed -n "${gs},${ge}p" "$F")
+echo "$g" | grep -q 'SORT_GUARDS.add(g);' || { echo "위반: sortGuard 밖에서 확인 정보를 만듭니다"; bad=1; }
+echo "$g" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: sortGuard 의 관리자 검사가 없습니다"; bad=1; }
+echo "$g" | grep -q 'if (!cat.ok) throw' || { echo "위반: sortGuard 의 진열방식(사용자지정) 검사가 없습니다"; bad=1; }
+grep -q 'ok: type === "U" };' "$F" || { echo "위반: 진열방식 판정(사용자지정 = U)이 바뀌었습니다"; bad=1; }
+[ "$(echo "$code" | grep -c 'c24pSortWrite')" = 2 ] || { echo "위반: c24pSortWrite 를 쓰는 곳이 정의 + SORT_DEPS 한 곳이 아닙니다"; bad=1; }
+grep -q 'if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);' "$F" || { echo "위반: 카테고리별 진열을 상품관리 비밀키로 못 부르게 하는 검사가 없습니다"; bad=1; }
+# catsort.ts 는 카페24에 직접 요청하지 않는다(읽기·쓰기는 index.ts 가 넘긴 함수로만) — fetch 는 판매 수량 집계(cafe24-analytics summary) 한 곳
+A=supabase/functions/cafe24-product/catsort.ts
+[ -f "$A" ] || { echo "위반: $A 없음"; bad=1; }
+acode=$(grep -v '^\s*//' "$A")
+echo "$acode" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: catsort.ts 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }
+[ "$(echo "$acode" | grep -c 'fetch(')" = 1 ] && echo "$acode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: catsort.ts 의 fetch 가 판매 수량 집계 한 곳이 아닙니다"; bad=1; }
+echo "$acode" | grep -q 'if (user.role !== "admin") return json' || { echo "위반: catsort.ts 의 관리자 검사가 없습니다"; bad=1; }
+[ "$bad" = 0 ] && echo "OK — 상품 등록용 앱: 상품 등록 쓰기(숨김 고정·내 상품만) + 진열 순서 쓰기(분류 일반상품 목록·한국몰의 순서 번호만) · DELETE 없음" || exit 1
