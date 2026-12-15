@@ -3097,12 +3097,12 @@ Deno.serve(async (req) => {
         if (!row) return json({ error: "입고 줄을 찾지 못했어요 — 새로고침해 주세요" }, 404);
         return json({ ok: true, line: row });
       }
-      //   cn_fu_status {line_id, status} — 추후 체크 '상태'(2026-12-15 사용자 요청 — [정리] 버튼 대신 고르기). 관리자·MD(예전 정리와 같은 권한). 덜 온 줄에만.
+      //   cn_fu_status {line_id, status} — 추후 체크 '상태'(2026-12-15 사용자 요청 — [정리] 버튼 대신 고르기). **관리자·물류팀만**(같은 날 사용자 지정 — MD는 보기만). 덜 온 줄에만.
       //     exch_wait 교환대기 · add_wait 추가입고대기 = 아직 들어올 수량 → 차이를 닫지 않음(추후 체크에 남고 주문 점검의 입고 예정에 들어감)
       //     exch_done 교환완료 · add_done 추가입고완료 = 해결 / discard 폐기 = 안 들어오는 수량 → 남은 차이를 닫음(gap_closed에 더하고 그 몫을 fu_closed에 적음)
       //     null = 상태 없음(상태로 닫았던 것은 다시 엶). 옵션 바뀜 인정·예전 정리로 닫은 몫(gap_closed − fu_closed)은 건드리지 않는다.
       if (action === "cn_fu_status") {
-        if (!canEdit) return json({ error: "상태는 관리자·MD만 바꿀 수 있어요" }, 403);
+        if (!(await soldoutRoleOk(authed))) return json({ error: "상태는 관리자·물류팀만 바꿀 수 있어요" }, 403);   // 2026-12-15 같은 날 사용자 지정 — MD는 보기만(옵션 바뀜 인정과 같은 범위)
         const id = Number(b.line_id); if (!Number.isInteger(id) || id < 1) return json({ error: "line_id가 올바르지 않아요" }, 400);
         const st = b.status == null || b.status === "" ? null : String(b.status);
         if (st !== null && !["exch_wait", "exch_done", "add_wait", "add_done", "discard"].includes(st)) return json({ error: "상태 값이 올바르지 않아요" }, 400);
