@@ -474,7 +474,7 @@ Deno.serve(async (req) => {
   const me: Me = { id: u.id, name: u.name, admin: u.role === "admin" };
 
   try {
-    const rawBody = path === "/api/gdrive/upload";   // GIF 파일 그대로 받는다
+    const rawBody = path === "/api/gdrive/upload";   // GIF·JPG·PNG 파일 그대로 받는다
     const body = !rawBody && (m === "POST" || m === "PATCH") ? await req.json().catch(() => null) : null;
     let mt: RegExpMatchArray | null;
 
