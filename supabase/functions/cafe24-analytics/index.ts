@@ -3386,7 +3386,9 @@ Deno.serve(async (req) => {
             if (Number.isNaN(q)) return json({ error: "불량 수량은 0 이상의 정수로 적어 주세요" }, 400);
             patch.qty_defect = q;
           }
-          if ("memo" in it) patch.memo = txt(it.memo, 300);
+          // 표의 메모 = 추후 체크의 확인 메모(2026-12-15 사용자 요청 — "확인 메모는 표의 메모에 쓴 내용 그대로") — 표 메모를 저장하면 확인 메모도 같은 내용으로(지우면 같이 지움).
+          //   반대 방향은 없음: 추후 체크에서 확인 메모를 고쳐도(cn_chk_note) 표 메모는 그대로.
+          if ("memo" in it) { const m = txt(it.memo, 300); patch.memo = m; patch.chk_note = m; patch.chk_by_name = m ? authed.name : null; patch.chk_at = m ? now : null; }
           if (fix && fixOld) {
             const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(5, 10).replace("-", "/");
             const add = `실입고 ${fixOld.qty_actual ?? "미확인"} → ${patch.qty_actual} 고침 (${authed.name} ${day})`;
