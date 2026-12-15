@@ -7933,7 +7933,7 @@ function cnGroupPriceCellsAll(g) {
    ① 색·사이즈가 바뀐 것 같아요: 같은 입고·같은 품번에서 덜 온 옵션과 더 온 옵션을 짝지음(kind 'line') + 주문과 다르게 나온 출고(cnSwapAll — kind 'flow', 예전 위쪽 주황 상자).
       [인정] = 관리자·물류팀만(2026-12-13 사용자 지정 — MD 안 됨, 서버 cn_swap_accept도 같은 규칙) → 짝 수량만큼 차이 정리(line) / 폐기 + 초과 인정(flow), 다시 안 뜸.
       두 옵션 단가가 다르면 한 번 더 물음(관리자는 화면에 단가 칩, 물류팀은 서버가 409 price_diff로 알려 줌).
-   ② 수량이 달라요: 짝이 안 되는 나머지 — 확인 메모(cn_chk_note, 관리자·MD·물류팀 — 표의 메모를 저장하면 서버 cn_check가 같은 내용을 확인 메모에도 넣음, 2026-12-15) · [수량 고치기](검수 완료한 입고는 관리자·MD만 — cn_check fix) · [정리](관리자·MD, 기존 cn_gap).
+   ② 수량이 달라요: 짝이 안 되는 나머지 — 확인 메모(cn_chk_note, 관리자·MD·물류팀 — 표의 메모와 늘 같은 내용: 서버 cn_check(표 메모)·cn_chk_note(확인 메모)·수량 고치기 기록이 두 칸을 같이 저장, 2026-12-15) · [수량 고치기](검수 완료한 입고는 관리자·MD만 — cn_check fix) · [정리](관리자·MD, 기존 cn_gap).
    해결한 것 = '해결된 것 보기'(최근 30일 차이 정리·옵션 바뀜 인정). */
 const cnCanAccept = () => !!(SESSION && (SESSION.role === 'admin' || SESSION.role === 'logistics'));
 const cnFuLeft = l => l.qty_actual == null ? 0 : l.qty_sent - cnGapQ(l) - l.qty_actual;   // > 0 덜 옴, < 0 더 옴
@@ -8032,7 +8032,7 @@ function cnFuPaint() {
   let body = '';
   if (n && cnFuState.open) {
     if (x.swaps.length) body += `<div style="font-weight:800;color:#9a3412;margin-top:8px;"><i class="fa-solid fa-shuffle"></i> 색·사이즈가 바뀌어 들어온 것 같아요 ${fmt(x.swaps.length)}</div><div style="font-size:.74rem;color:#9a3412;">한 옵션이 덜 온 만큼 다른 옵션이 더 왔어요 — 맞으면 <b>[인정]</b>(관리자·물류팀)으로 끝내요.</div>${x.swaps.map((it, i) => cnFuSwapHtml(it, i)).join('')}`;
-    if (x.gaps.length) body += `<div style="font-weight:800;color:#b91c1c;margin-top:10px;"><i class="fa-solid fa-not-equal"></i> 수량이 달라요 ${fmt(x.gaps.length)}</div><div style="font-size:.74rem;color:#7f1d1d;margin-bottom:4px;">다시 세어 <b>[수량 고치기]</b>, 이유가 확인되면 <b>[정리]</b>(관리자·MD). 표의 <b>메모</b>에 적은 내용이 확인 메모에 그대로 들어와요(여기서 이어서 고쳐 써도 돼요). 7일 넘은 건 빨간 글씨.</div>
+    if (x.gaps.length) body += `<div style="font-weight:800;color:#b91c1c;margin-top:10px;"><i class="fa-solid fa-not-equal"></i> 수량이 달라요 ${fmt(x.gaps.length)}</div><div style="font-size:.74rem;color:#7f1d1d;margin-bottom:4px;">다시 세어 <b>[수량 고치기]</b>, 이유가 확인되면 <b>[정리]</b>(관리자·MD). 확인 메모는 표의 <b>메모</b>와 같은 메모예요 — 어느 쪽에서 고쳐도 둘 다 바뀌어요. 7일 넘은 건 빨간 글씨.</div>
       <div style="overflow-x:auto;background:#fff;border-radius:8px;"><table class="cn-fu-tbl" style="width:100%;font-size:.78rem;"><thead><tr><th style="text-align:left;">입고</th><th style="text-align:left;">상품 · 옵션</th><th>엑셀</th><th>실입고</th><th>차이</th><th style="text-align:left;">확인 메모</th><th>지난 날</th><th style="text-align:left;">처리</th></tr></thead><tbody>${x.gaps.map(cnFuGapRow).join('')}</tbody></table></div>`;
   }
   if (cnFuState.done) body += `<div style="font-weight:800;color:#166534;margin-top:10px;"><i class="fa-solid fa-clock-rotate-left"></i> 해결된 것 (최근 30일)</div>${cnFuDoneHtml()}`;
@@ -8045,13 +8045,13 @@ async function cnFuNote(el) {
   const l = ((cnState.data || {}).lines || []).find(x => x.id === Number(el.dataset.id)); if (!l) return;
   const note = el.value.trim(); if (note === (l.chk_note || '')) return;
   el.disabled = true;
-  try { const r = await cnPost('cn_chk_note', { line_id: l.id, note: note || null }); Object.assign(l, r.line); showToast(note ? '확인 메모를 저장했어요' : '확인 메모를 지웠어요'); cnFuPaint(); }
+  try { const r = await cnPost('cn_chk_note', { line_id: l.id, note: note || null }); Object.assign(l, r.line); showToast(note ? '메모를 저장했어요 — 표의 메모도 같이 바뀌어요' : '메모를 지웠어요'); el.disabled = false; cnMemoTableSync(l); cnFuMemoSync(l); }
   catch (e) { showToast('메모 저장 실패: ' + e.message); el.disabled = false; }
 }
 async function cnFuFix(id) {
   const d = cnState.data || {}, l = (d.lines || []).find(x => x.id === id); if (!l) return;
   const ship = (d.ships || []).find(x => x.id === l.shipment_id), done = cnShipDone(ship);
-  const v = prompt(`${l.sname} ${cnOpt(l)} — 다시 센 실입고 수량을 적어 주세요.\n엑셀(중국출고) ${l.qty_sent}장 · 지금 실입고 ${l.qty_actual}장${done ? '\n(검수 완료한 입고 — 고친 기록이 확인 메모에 남아요)' : ''}`, String(l.qty_actual ?? ''));
+  const v = prompt(`${l.sname} ${cnOpt(l)} — 다시 센 실입고 수량을 적어 주세요.\n엑셀(중국출고) ${l.qty_sent}장 · 지금 실입고 ${l.qty_actual}장${done ? '\n(검수 완료한 입고 — 고친 기록이 메모에 남아요)' : ''}`, String(l.qty_actual ?? ''));
   if (v == null) return;
   const q = Number(String(v).trim()); if (!Number.isInteger(q) || q < 0) { showToast('0 이상의 정수로 적어 주세요'); return; }
   if (q === l.qty_actual) return;
@@ -8186,6 +8186,10 @@ async function cnActSave(el) {
   catch (e) { showToast('저장 실패: ' + e.message); el.value = prev; }
 }
 // 표 메모 = 확인 메모(2026-12-15 — 서버 cn_check가 같이 저장) → 추후 체크 상자에도 바로. 상자 안 칸에 적는 중이면 상자를 다시 그리지 않고 그 줄 칸만 바꿈(적던 글자 보호).
+function cnMemoTableSync(row) {   // 확인 메모를 고치면 표의 메모 칸도 같은 내용으로(서버가 두 칸을 같이 저장) — 표를 다시 그리지 않고 그 칸만
+  const ti = row && [...document.querySelectorAll('input[onchange="cnMemoSave(this)"]')].find(e => e.dataset.id === String(row.id));
+  if (ti && ti !== document.activeElement) { ti.value = row.memo || ''; ti.dataset.prev = row.memo || ''; }
+}
 function cnFuMemoSync(row) {
   const box = $('cn-swap-check'), ae = document.activeElement;
   if (!box || !row) return;
