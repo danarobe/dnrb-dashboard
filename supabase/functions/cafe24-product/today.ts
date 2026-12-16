@@ -29,6 +29,7 @@ export type TodayDeps = SortDeps & {
   cat64: number;
   todayGuard(ops: TodayOp[], before: Map<number, string>, user: SortUser): TodayGuard;
   todayWrite(op: TodayOp, guard: TodayGuard, who: { name: string }): Promise<void>;
+  pause?: (ms: number) => Promise<unknown>;
 };
 type Rule = { min_qty: number; excluded: number[]; links: Record<string, string> };
 type Snap = { name: string; price: string; display: string; selling: string; sold_out: string };
@@ -237,18 +238,36 @@ export async function handleToday(action: string, req: Request, url: URL, user: 
     }
 
     // 2단계: 순서 — 최근 7일 주문수량 많은 순(되돌리기는 예전 순서)
-    const g1 = await deps.list(deps.cat64, 1), cur = g1.map((r) => r.product_no);
+    //   카페24는 상품을 넣고 뺀 것이 분류 목록에 조금 늦게 나타난다(2026-12-16 첫 시험: 방금 뺀 상품이 목록에 남아 있어 순서 쓰기가 422로 멈춤)
+    //   → 넣은 것은 있고 뺀 것은 없는 목록이 **두 번 이어서** 나올 때까지 기다린다(한 요청에 약 20초, 여섯 번까지)
+    const pause = deps.pause ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    const adds = run.ops.filter((o) => o.member === "add").map((o) => o.no), dels = run.ops.filter((o) => o.member === "remove").map((o) => o.no);
+    const settled = (rows: SortRow[]) => { const s = new Set(rows.map((r) => r.product_no)); return adds.every((n) => s.has(n)) && dels.every((n) => !s.has(n)); };
+    const waitMore = async () => {
+      const w = (Number(run.info?.waits) || 0) + 1;
+      if (w > 6) return await fail("카페24 분류 목록에 넣고 뺀 상품이 2분 넘게 반영되지 않았어요 — 잠시 뒤 다시 실행해 주세요");
+      await runPatch(deps, id, { info: { ...(run.info ?? {}), waits: w } });
+      return json({ done: false, phase: "order", progress: run.sort_done, total: run.sort_target?.length ?? 0, waiting: true });
+    };
+    let g1 = await deps.list(deps.cat64, 1);
+    if (!run.sort_target && adds.length + dels.length) {
+      let ok = 0;
+      for (let i = 0; i < 9 && ok < 2; i++) { if (i) { await pause(2000); g1 = await deps.list(deps.cat64, 1); } ok = settled(g1) ? ok + 1 : 0; }
+      if (ok < 2) return await waitMore();
+    }
+    const cur = g1.map((r) => r.product_no);
     let target = run.sort_target;
     if (!target) {
       if (run.kind === "apply") target = tiered([...cur].sort(bySales(run.sales)), g1);
       else { const old = ((run.info?.order ?? []) as number[]).map(Number); target = tiered([...cur.filter((n) => !old.includes(n)), ...old.filter((n) => cur.includes(n))], g1); }
       await runPatch(deps, id, { sort_target: target });
     }
-    if (!sameSet(target, cur)) return await fail("순서를 세우는 사이 오늘출발의 상품이 바뀌었어요 — 다시 실행해 주세요");
+    if (!sameSet(target, cur)) return !settled(g1) ? await waitMore() : await fail("순서를 세우는 사이 오늘출발의 상품이 바뀌었어요 — 다시 실행해 주세요");
     if (run.sort_done < target.length) {
       let done = run.sort_done, guard: SortGuard;
       try {
         guard = await deps.guard(deps.cat64, user);
+        if (!sameSet(target, [...guard.members])) return await waitMore();   // 확인용으로 다시 읽은 목록이 아직 옛것
         for (let i = run.sort_done; i < Math.min(target.length, run.sort_done + SORT_STEP); i++) { await deps.write(deps.cat64, target[i], i + 1, guard, { name: user.name }); done = i + 1; }
       } catch (e) { return await fail(String((e as Error)?.message ?? e).slice(0, 300), { sort_done: done }); }
       await deps.flush();

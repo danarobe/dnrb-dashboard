@@ -56,7 +56,8 @@ const bare = (v: string) => tidy(v.replace(/\([^()]*\)/g, " "));
 export function shortValues(all: string[]): Map<string, string> {
   const uniq = [...new Set(all)], n = new Map<string, number>();
   for (const v of uniq) n.set(bare(v), (n.get(bare(v)) ?? 0) + 1);
-  return new Map(uniq.map((v) => [v, bare(v) && n.get(bare(v)) === 1 ? bare(v) : tidy(v)]));
+  const clear = uniq.every((v) => bare(v) && n.get(bare(v)) === 1);   // 하나라도 겹치면 모두 그대로('멜란지 / 멜란지 (기모)'가 있는데 '블랙 (기모)'만 '블랙'으로 줄면 헷갈림)
+  return new Map(uniq.map((v) => [v, clear ? bare(v) : tidy(v)]));
 }
 // ['1사이즈','2사이즈'] → '1,2사이즈' · ['숏버전','롱버전'] → '숏,롱버전' · 그 밖은 sep 로 잇기
 export function joinValues(vs: string[], sep: string): string {

@@ -22,6 +22,7 @@ eq('두 번 적힌 문장', L.applySentence(`${S} (블랙) / A / ${S} (차콜)`,
 eq('색상 하나', L.makeSentence([['블랙']], [['블랙'], ['화이트'], ['블루']]), `${S} (블랙)`);
 eq('색상+사이즈', L.makeSentence([['블랙', '1사이즈(55~66)'], ['블랙', '2사이즈(77~)'], ['차콜', '1사이즈(55~66)']], [['블랙', '1사이즈(55~66)'], ['블랙', '2사이즈(77~)'], ['차콜', '1사이즈(55~66)'], ['차콜', '2사이즈(77~)']]), `${S} (블랙 1,2사이즈 / 차콜 1사이즈)`);
 eq('괄호를 떼면 같아지는 옵션은 그대로', L.makeSentence([['크림 (아담녀 ver.)']], [['크림'], ['크림 (아담녀 ver.)']]), `${S} (크림 (아담녀 ver.))`);
+eq('한 옵션이라도 겹치면 모두 그대로', L.makeSentence([['블랙 (기모)'], ['멜란지 (기모)']], [['멜란지'], ['블랙 (기모)'], ['멜란지 (기모)']]), `${S} (블랙 (기모), 멜란지 (기모))`);
 eq('옵션 없는 상품', L.makeSentence([[]], [[]]), S);
 // ── 계획
 const prod = (no, name, opts, extra = {}) => ({ product_no: no, product_name: name, summary_description: '', supply_product_name: '', display: 'T', selling: 'T', sold_out: 'F', img: '', variants: opts.map((v) => ({ display: 'T', selling: 'T', values: Array.isArray(v) ? v : [v] })), ...extra });
@@ -48,13 +49,13 @@ const seed = () => { mall.clear(); inCat.length = 0; runs.length = 0;
   for (let i = 1; i <= 60; i++) mall.set(i, { product_no: i, product_name: `상품${i}`, summary_description: i % 3 ? `문구${i}` : `문구${i} / ${S} (옛것)`, supply_product_name: '', display: 'T', selling: 'T', sold_out: 'F', price: '10000.00', list_image: '', variants: [{ display: 'T', selling: 'T', options: [{ name: '컬러', value: '블랙' }] }] });
   for (let i = 1; i <= 30; i++) inCat.push(i); };
 const cellRows = () => { const a = []; for (let i = 1; i <= 60; i++) a.push(cell(`상품${i}`, '블랙', i >= 11 && i <= 50 ? 20 : 3)); for (let i = 0; i < 1200; i++) a.push(cell(`다른${i}`, '', 0)); return a; };
-let fileAt = new Date().toISOString(), writeHook = null;
+let fileAt = new Date().toISOString(), writeHook = null, lag = 0, stale = [];
 const res = (o, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => structuredClone(o) });
 globalThis.fetch = async (u) => { if (!String(u).includes('action=summary')) throw new Error('예상 밖 요청 ' + u); return res({ rows: [...mall.keys()].map((i) => ({ product_no: i, order_qty: (i * 7) % 23, order_count: 1 })) }); };
 const rowsOf = () => inCat.map((i, k) => ({ product_no: i, sequence_no: k + 1, auto_sort: false, fixed_sort: false, sold_out: mall.get(i).sold_out === 'T', not_for_sale: false }));
 const deps = {
-  cat64: 64, cat: async () => ({ no: 64, name: '오늘출발', full_name: '오늘출발', use_display: true, type: 'U', ok: true }), list: async () => rowsOf(), flush: async () => {}, sign: async () => '',
-  guard: async () => ({ ok: 1 }), write: async (_c, no, seq) => { const i = inCat.indexOf(no); inCat.splice(i, 1); inCat.splice(seq - 1, 0, no); },
+  cat64: 64, cat: async () => ({ no: 64, name: '오늘출발', full_name: '오늘출발', use_display: true, type: 'U', ok: true }), list: async () => { if (lag > 0) { lag--; return stale; } return rowsOf(); }, pause: async () => {}, flush: async () => {}, sign: async () => '',
+  guard: async () => ({ members: new Set(inCat) }), write: async (_c, no, seq) => { const i = inCat.indexOf(no); inCat.splice(i, 1); inCat.splice(seq - 1, 0, no); },
   get: async (p) => { const q = new URLSearchParams(p.split('?')[1]), ids = q.get('product_no')?.split(',').map(Number), off = Number(q.get('offset') || 0); const all = ids ? ids.map((i) => mall.get(i)).filter(Boolean) : [...mall.values()].slice(off, off + 100); return { products: structuredClone(all) }; },
   todayGuard: (ops, before) => ({ ops, before }),
   todayWrite: async (op) => { writeHook?.(op); const p = mall.get(op.no); if (op.summary !== undefined) p.summary_description = op.summary; if (op.member === 'add') inCat.unshift(op.no); if (op.member === 'remove') inCat.splice(inCat.indexOf(op.no), 1); },
@@ -101,6 +102,10 @@ const runAll = async (id) => { let r, k = 0; do { r = await call('today_step', {
 }
 {
   seed(); const st = await call('today_start', { only: [11, 1] }); eq('일부만: 두 상품', st.b.ops, 2); const r = await runAll(st.b.run_id); eq('일부만 확인', [r.b.result?.ok, inCat.includes(1), inCat.includes(2), inCat.length], [true, false, true, 29]);
+}
+for (const [late, name, want] of [[6, '목록이 늦게 바뀌어도 기다렸다가 맞춤', [200, true]], [1000, '끝내 안 바뀌면 멈춤', [500, undefined]]]) {
+  seed(); const st = await call('today_start', { only: [11, 1] }); stale = rowsOf(); await call('today_step', { run_id: st.b.run_id }); lag = late;
+  const r = await runAll(st.b.run_id); lag = 0; eq(name, [r.s, r.b.result?.ok], want);
 }
 console.log(bad ? `✗ ${n}개 중 ${bad}개 틀림` : `✓ 오늘출발 점검 ${n}개 전부 통과`);
 process.exit(bad ? 1 : 0);
