@@ -156,6 +156,11 @@ export function makePlan(products: CProduct[], cell: CellRow[], inCat: Set<numbe
   return { items, unmatched, counts: { current: inCat.size, want: n((x) => x.want), keep: n((x) => x.want && x.in_cat), add: n((x) => x.member === "add"), remove: n((x) => x.member === "remove"), text: n((x) => !x.member && x.before !== x.after), unmatched: unmatched.length } };
 }
 // 안전 멈춤: 재고 파일이 이상하면 아무것도 바꾸지 않는다. hard = 무조건 멈춤, soft = 확인하면 진행
+// 직원 PC 실행(PC가 보낸 재고로 씀)은 한 번에 넣는 수도 막는다(평소 10~20개) — 넘으면 대표님 확인. 강행 없음
+export function pcAddStop(counts: { add: number; current: number }): string | null {
+  const lim = Math.max(30, Math.round(counts.current * 0.5));
+  return counts.add > lim ? `한 번에 넣는 상품이 ${counts.add}개로 평소보다 많아요(기준 ${lim}개) — 아무것도 바꾸지 않았어요. 대표님께 확인을 부탁해 주세요` : null;
+}
 export function planStop(plan: Plan, cellRows: number, products: number): { hard: string | null; soft: string | null } {
   if (cellRows < 1000) return { hard: `셀메이트 재고가 ${cellRows}줄뿐이에요 — 파일이 잘못된 것 같아 멈췄어요`, soft: null };
   if (plan.unmatched.length > products * 0.15) return { hard: `셀메이트와 못 맞춘 상품이 ${plan.unmatched.length}개나 돼요 — 파일이 잘못된 것 같아 멈췄어요`, soft: null };
