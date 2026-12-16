@@ -23,9 +23,10 @@
 //   POST ?action=set_photos    (상품관리) {npm_id, urls[], thumb(data URI gif)} → 상세설명(사진 순서대로) + 대표이미지(gif, 대표이미지등록) — 3단계(2026-11-25)
 //   GET/POST ?action=sort_*    (관리자 로그인만) 카테고리별 진열 — 분류 일반상품 목록 순서를 '신상 → 최근 7일 판매량 순'으로(2026-12-15). 내용은 catsort.ts, 쓰기는 아래 c24pSortWrite
 //   GET/POST ?action=today_*   (관리자 로그인만) 오늘출발 자동화 — 셀메이트 가용재고 기준으로 '오늘출발' 분류 넣기·빼기 + 요약설명의 당일 출고 문장 + 순서(2026-12-16). 내용은 today.ts, 쓰기는 아래 c24pTodayWrite
+//   GET/POST ?action=autod_sub_*  (관리자 로그인만) 중분류 자동 넣기 — 기획 대분류에만 있고 중분류에 없는 상품을 맞는 중분류에 넣고, 대분류에서 빠진 상품은 중분류에서도 뺀다(2026-12-16). 내용은 subcat.ts, 쓰기는 아래 c24pSubWrite
 //   상품관리 서버는 x-sync-secret = **전용 비밀키 CAFE24P_SYNC_SECRET**으로 부른다(다른 연동의 NPM_SYNC_SECRET과 따로 — 보안 검토 2026-11-25) — 이 세 액션과 lookups만
 //
-// 안전장치 (카페24로 값을 보내는 곳은 c24pWrite + 카테고리별 진열의 c24pSortWrite(분류 일반상품 목록·한국몰의 순서 번호만) + 오늘출발의 c24pTodayWrite(요약설명의 당일 출고 문장·오늘출발 분류 소속만) 셋뿐)
+// 안전장치 (카페24로 값을 보내는 곳은 c24pWrite + 카테고리별 진열의 c24pSortWrite(분류 일반상품 목록·한국몰의 순서 번호만) + 오늘출발의 c24pTodayWrite(요약설명의 당일 출고 문장·오늘출발 분류 소속만) + 자동 진열의 c24pRecWrite(분류 추천상품 영역에 넣기·빼기만) + 중분류 자동 넣기의 c24pSubWrite(정해진 대분류 바로 아래 중분류 소속만) 다섯뿐)
 //   ① DELETE는 보내지 않는다 — 허용 목록 WRITE_RULES 에 없음
 //   ② 허용 목록 밖의 주소·메서드는 거부
 //   ③ 상품을 만들 때는 진열·판매를 항상 'F'(숨김·판매 안 함)로 덮어쓴다
@@ -39,6 +40,7 @@ import { handleAutodisp, runDaily, type AdDeps, type AdExcluded, type AdUser, ty
 import { handleCatsort, type SortCat, type SortDeps, type SortGuard, type SortRow, type SortUser } from "./catsort.ts";
 import { handleToday, handleTodayCs, TODAY_CS_ACTIONS, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
 import { MAX_SUMMARY, stripSentence } from "./todaylogic.ts";
+import { handleSubcat, runSubDaily, type SubDeps, type SubGuard, type SubUser } from "./subcat.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID") ?? "";
 const CLIENT_ID = Deno.env.get("CAFE24P_CLIENT_ID") ?? "";
@@ -473,6 +475,63 @@ async function c24pRecWrite(op: "add" | "remove", catNo: number, productNo: numb
   if (!res.ok) throw new Error(`카페24 ${res.status}: ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
 }
 const AD_DEPS: AdDeps = { get: c24Get, sb, recList, recGuard, recWrite: c24pRecWrite, excluded: adExcluded };
+
+// ═══ 중분류 자동 넣기 — 다섯 번째 쓰기 통로: 기획 대분류 바로 아래 중분류의 '분류 소속' (2026-12-16 대표 요청서로 승인) ═══
+//   대분류에는 있는데 중분류에 없는 상품을 맞는 중분류에 넣고, 대분류에서 빠진 상품은 중분류에서도 뺀다. 무엇을 어디에 넣을지는 subcat.ts.
+//   ① 주소는 PUT /admin/products/{상품} 하나, 한 번에 상품 1개, 한국몰(shop_no 1) 고정
+//   ② 보내는 칸은 둘뿐: add_category_no · delete_category_no, 분류 번호는 확인 정보의 중분류 하나 — 이름·가격·진열·판매·요약설명·대분류 소속은 보낼 수 없다
+//   ③ subGuard 가 만든 확인 정보가 있어야만: 관리자(또는 매일 자동 — refresh 의 cron 비밀키 확인 뒤) · 대분류가 SUB_PARENTS 에 있음 · 그 중분류가 카페24에서 그 대분류 바로 아래임(그때 다시 읽음) · 3분 안
+//   ④ 넣기는 '대분류에 있고 그 중분류에 없는 상품'만, 빼기는 '그 중분류에 있고 대분류에 없는 상품'만(둘 다 확인 정보를 만들 때 읽은 목록 기준)
+//   ⑤ 보낼 때마다 c24p_log 에 기록. tools/check_cafe24_product_writes.sh ⑩ 이 이 모양을 배포 전에 검사한다.
+const SUB_PARENTS = [49, 64, 76, 99, 116];   // 임산부 추천 · 오늘출발 · MADE · SIZE PICK · 연말룩 추천
+const SUB_SHOP = 1;
+const SUB_GUARDS = new WeakSet<SubGuard>();
+async function subGuard(parent: number, sub: number, user: SubUser): Promise<SubGuard> {
+  if (user.role !== "admin" || user.id === "npm") throw new Error("관리자만 실행할 수 있습니다");
+  if (!SUB_PARENTS.includes(parent) || !Number.isInteger(sub) || sub <= 0 || SUB_PARENTS.includes(sub)) throw new Error("대상이 아닌 분류");
+  const c = ((await c24Get(`/admin/categories/${sub}?shop_no=${SUB_SHOP}&${sortNonce()}`)).category ?? {}) as Record<string, unknown>;
+  if (Number(c.category_no) !== sub || Number(c.parent_category_no) !== parent) throw new Error("그 대분류 바로 아래 중분류가 아니라 건드리지 않았어요");
+  const [p, s] = await Promise.all([recList(parent, 1), recList(sub, 1)]);
+  if (!p.length) throw new Error("대분류 상품 목록이 비어 있어 건드리지 않았어요");
+  const g: SubGuard = { parent, sub, role: user.role, inParent: new Set(p.map((x) => x.product_no)), inSub: new Set(s.map((x) => x.product_no)), at: Date.now() };
+  SUB_GUARDS.add(g);
+  return g;
+}
+async function c24pSubWrite(op: "add" | "remove", productNo: number, guard: SubGuard, who: { name: string }): Promise<void> {
+  if (!SUB_GUARDS.has(guard) || !SUB_PARENTS.includes(guard.parent) || guard.role !== "admin" || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 중분류 쓰기(확인 정보 없음)");
+  if (!Number.isInteger(productNo) || productNo <= 0) throw new Error("허용되지 않은 중분류 쓰기(번호)");
+  const request: { add_category_no?: { category_no: number; recommend: "F"; new: "F" }[]; delete_category_no?: number[] } = {};
+  if (op === "add") {
+    if (!guard.inParent.has(productNo) || guard.inSub.has(productNo)) throw new Error(`대분류에 없거나 이미 그 중분류에 있는 상품은 넣지 않습니다 (상품번호 ${productNo})`);
+    request.add_category_no = [{ category_no: guard.sub, recommend: "F", new: "F" }];
+  } else if (op === "remove") {
+    if (!guard.inSub.has(productNo) || guard.inParent.has(productNo)) throw new Error(`그 중분류에 없거나 대분류에 아직 있는 상품은 빼지 않습니다 (상품번호 ${productNo})`);
+    request.delete_category_no = [guard.sub];
+  } else throw new Error("허용되지 않은 중분류 쓰기(종류)");
+  const path = `/admin/products/${productNo}`;
+  const payload = JSON.stringify({ shop_no: SUB_SHOP, request });
+  const note = `중분류 자동 넣기 — 대분류 ${guard.parent}의 중분류 ${guard.sub}${op === "add" ? "에 넣기" : "에서 빼기"}`;
+  let tok = await accessToken();
+  let last: Response | null = null;
+  let net = 0;
+  for (let i = 0; i < 8; i++) {
+    try {
+      last = await fetch(`${API_BASE}${path}`, { method: "PUT", headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json", "X-Cafe24-Api-Version": API_VERSION }, body: payload });
+    } catch {
+      if (net++ < 2) { await sleep(1000 * net); i--; continue; }   // 같은 값을 다시 보내는 것이라 안전
+      await writeLog({ by_name: who.name, npm_id: null, method: "PUT", path, status: 0, ok: false, note: `연결 끊김 · ${note}` });
+      throw new Error(NET_MSG);
+    }
+    if (last.status === 401 && i === 0) { tok = await accessToken(true); continue; }
+    if (last.status === 429) { await sleep(Number(last.headers.get("Retry-After")) * 1000 || Math.min(1000 * 2 ** i, 8000)); continue; }
+    break;
+  }
+  const res = last!;
+  const out = await res.json().catch(() => ({})) as Record<string, unknown>;
+  await writeLog({ by_name: who.name, npm_id: null, method: "PUT", path, status: res.status, ok: res.ok, note: res.ok ? note : `${note} : ${JSON.stringify(out.error ?? out)}`.slice(0, 500) });
+  if (!res.ok) throw new Error(`카페24 ${res.status} (상품번호 ${productNo}): ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
+}
+const SUB_DEPS: SubDeps = { get: c24Get, sb, list: recList, parents: SUB_PARENTS, guard: subGuard, write: c24pSubWrite };
 // 응답을 기다리게 하지 않고 뒤에서 끝까지 돌린다(예약 호출은 몇 초 뒤 끊기므로). 그 기능이 없는 환경이면 그냥 기다린다
 async function inBackground(p: Promise<unknown>): Promise<void> {
   const er = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
@@ -777,7 +836,8 @@ Deno.serve(async (req) => {
         const n = await getToken(PROVIDER);
         await stateSet("refresh", { ok: true, refresh_expires_at: n?.refresh_expires_at ?? null });
         // 자동 진열 '매일 자동'(2026-12-16): 이 예약(매일 03:10 KST)이 토큰을 갱신한 뒤 이어서 돌린다 — 고른 분류가 없으면 아무것도 안 함. 결과는 autodisp_config 'daily_last'
-        await inBackground(runDaily(AD_DEPS, req).catch(() => null));
+        // 중분류 자동 넣기(2026-12-16)도 그 뒤에 이어서 — 결과는 autodisp_config 'sub_last'
+        await inBackground(runDaily(AD_DEPS, req).catch(() => null).then(() => runSubDaily(SUB_DEPS).catch(() => null)));
         return json({ ok: true });
       } catch (e) {
         await stateSet("refresh", { ok: false, error: String(e).slice(0, 300) });
@@ -813,6 +873,7 @@ Deno.serve(async (req) => {
     // 자동 진열(2026-12-08, 2026-12-16 되살림) — 관리자 로그인만(상품관리 서버 비밀키로는 못 부른다). 내용은 autodisp.ts
     if (action && action.startsWith("autod_")) {
       if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
+      if (action.startsWith("autod_sub_")) { try { return await handleSubcat(action, req, user, SUB_DEPS); } catch (e) { return json({ error: userMsg(e) }, 500); } }
       return await handleAutodisp(action, req, url, user, AD_DEPS);
     }
     // 오늘출발 자동화(2026-12-16) — 관리자 로그인만. 내용은 today.ts

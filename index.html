@@ -2436,6 +2436,7 @@
         · 아래 상품 목록(일반상품 목록 — '카테고리별 진열'이 다루는 곳), 신상품 영역, 분류의 진열방식, 상품의 진열·판매 상태는 건드리지 않아요. 바뀌기 전 목록은 저장해 두고, 실행이 끝나면 카페24에서 다시 읽어 맞게 바뀌었는지 바로 알려 드려요.
       </div>
       <div id="autod-daily" style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-bottom:16px;"></div>
+      <div id="autod-subcat" style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-bottom:16px;"></div>
       <div class="control-bar">
         <label for="autod-main">대분류</label>
         <select id="autod-main" onchange="autodMainChange()" style="border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.88rem;min-width:170px;"><option value="">불러오는 중…</option></select>
@@ -14983,7 +14984,7 @@ async function autodInit(force) {
   try {
     autodState.st = await autodCall('autod_state');
     autodState.loaded = true;
-    autodFillMain(); autodLastPaint(); autodDailyPaint();
+    autodFillMain(); autodLastPaint(); autodDailyPaint(); autodSubLoad();
   } catch (e) {
     $('autod-catinfo').innerHTML = autodBox('bad', `분류 목록을 불러오지 못했어요 — ${escHtml(e.message)} <button class="toggle-btn" style="display:inline-flex;border:1px solid #fecaca;margin-left:8px;" onclick="autodInit(true)">다시 불러오기</button>`);
   } finally { autodState.loading = false; }
@@ -15238,6 +15239,67 @@ function autodDailyPaint() {
     ${dl && dl.error ? '<div style="margin-top:8px;">' + autodBox('bad', '마지막 자동 실행이 중간에 멈췄어요 — ' + escHtml(dl.error)) + '</div>' : ''}
     <div style="margin-top:8px;color:#6b7280;font-size:.75rem;line-height:1.7;">· 규칙: 추천상품(Best Sellers) · 한국몰 · ${s.rule.count}개 · 주문 수 많은 순 · 최근 ${s.rule.days}일(오늘 포함 ${s.rule.days}일 전부터 — 카페24 자동 진열과 같은 구간)<br>
       · 카페24 자동 진열 중인 분류(${s.auto_live_error ? '<span style="color:#b91c1c;">목록을 읽지 못했어요</span>' : s.auto_live.length + '곳'})는 넣을 수 없어요. 실패하거나 건너뛴 분류는 전날 목록 그대로예요.</div>`;
+}
+// 중분류 자동 넣기(2026-12-16): 기획 대분류에만 있고 중분류에 없는 상품을 서버가 맞는 중분류에 넣고, 대분류에서 빠진 상품은 중분류에서도 뺀다.
+//   매일 새벽(매일 자동 바로 뒤) + [지금 실행]. 화면은 계산하지 않는다 — 무엇을 어디에 넣을지는 서버(subcat.ts)
+const autodSub = { last: null, plan: null, busy: '', err: '' };
+async function autodSubLoad() {
+  try { autodSub.last = (await autodCall('autod_sub_state')).last; autodSub.err = ''; } catch (e) { autodSub.err = e.message; }
+  autodSubPaint();
+}
+function autodSubRows(v, ops, label, color) {
+  if (!ops || !ops.length) return '';
+  const pn = new Map((v.parents || []).map(p => [p.no, p.name]));
+  return `<div style="margin-top:6px;"><b style="color:${color};">${label} ${ops.length}개</b><br>` + ops.map(o =>
+    `· ${escHtml((pn.get(o.parent) || '분류 ' + o.parent) + (o.sub_name ? ' › ' + o.sub_name : ''))} — ${escHtml((v.names || {})[o.no] || '상품')} <span style="color:#9ca3af;">(${o.no})</span>${o.message || o.reason ? ' — ' + escHtml(o.message || o.reason) : ''}`).join('<br>') + '</div>';
+}
+function autodSubErrs(v) {
+  return (v.errors || []).length ? '<div style="margin-top:6px;color:#b91c1c;">' + v.errors.map(e => `· 분류 ${e.parent}: ${escHtml(e.message)}`).join('<br>') + '</div>' : '';
+}
+function autodSubPaint() {
+  const el = $('autod-subcat'), a = autodSub, p = a.plan, l = a.last;
+  if (!el) return;
+  let plan = '';
+  if (p) {
+    const add = p.ops.filter(o => o.op === 'add'), rem = p.ops.filter(o => o.op === 'remove');
+    plan = '<div style="margin-top:8px;">' + autodBox(p.ops.length || p.unplaced.length || p.errors.length ? 'warn' : 'ok',
+      `<b>미리보기 (지금 기준)</b> — 넣을 상품 ${add.length}개 · 뺄 상품 ${rem.length}개${p.ops.length ? '' : ' · 중분류가 모두 맞아요'}`
+      + autodSubRows(p, add, '넣을 상품', '#065f46') + autodSubRows(p, rem, '뺄 상품', '#92400e') + autodSubRows(p, p.unplaced, '직접 넣어야 할 상품', '#b91c1c') + autodSubErrs(p)) + '</div>';
+  }
+  let last = '<div style="margin-top:8px;color:#9ca3af;font-size:.8rem;">아직 실행한 적이 없어요.</div>';
+  if (l) {
+    last = '<div style="margin-top:8px;">' + autodBox(l.error || (l.failed || []).length || (l.errors || []).length ? 'bad' : (l.unplaced || []).length ? 'warn' : 'ok',
+      `<b>마지막 실행</b> ${escHtml(autodWhen(l.at))} · ${escHtml(l.by || '')}` + (l.error ? ' — 중간에 멈췄어요: ' + escHtml(l.error)
+        : ` — 넣음 ${(l.added || []).length}개 · 뺌 ${(l.removed || []).length}개${(l.failed || []).length ? ' · 실패 ' + l.failed.length + '개' : ''}`
+          + autodSubRows(l, l.added, '넣은 상품', '#065f46') + autodSubRows(l, l.removed, '뺀 상품', '#92400e') + autodSubRows(l, l.failed, '못 한 것', '#b91c1c')
+          + autodSubRows(l, l.unplaced, '직접 넣어야 할 상품', '#b91c1c') + autodSubErrs(l))) + '</div>';
+  }
+  el.innerHTML = `
+    <div style="font-size:.88rem;font-weight:700;color:#374151;">중분류 자동 넣기 <span style="font-weight:400;color:#6b7280;font-size:.75rem;">— 매일 새벽 3시 10분쯤 한 번, 알아서 맞춰요</span></div>
+    <div style="margin-top:6px;color:#6b7280;font-size:.75rem;line-height:1.7;">· 대상: 임산부 추천 · 오늘출발 · MADE · SIZE PICK · 연말룩 추천. 대분류에는 있는데 중분류에는 없는 상품을 그 상품의 종류(OUTER·TOP·ONE-PIECE·BOTTOM·ACC)와 같은 이름의 중분류에 넣어요(두 종류면 양쪽, 이름이 [SET]으로 시작하면 SET 중분류가 있는 곳은 SET).<br>
+      · 대분류에서 빠진 상품은 중분류에서도 빼요. 이미 중분류에 들어 있는 상품과 순서, 대분류, Best Sellers 줄은 건드리지 않아요. 새로 들어간 상품은 중분류 맨 위에 놓여요.<br>
+      · 맞는 중분류가 없는 상품은 넣지 않고 <b>직접 넣어야 할 상품</b>으로 알려 드려요. 쇼핑몰 화면에는 1분쯤 뒤에 보여요.</div>
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button class="toggle-btn" style="display:inline-flex;border:1px solid #d1d5db;" onclick="autodSubPreview()" ${a.busy ? 'disabled' : ''}>${a.busy === 'preview' ? '확인하는 중…' : '미리보기'}</button>
+      <button class="toggle-btn" style="display:inline-flex;border:1px solid #d1d5db;" onclick="autodSubRun()" ${a.busy ? 'disabled' : ''}>${a.busy === 'run' ? '실행하는 중… (1~2분)' : '지금 실행'}</button>
+    </div>
+    ${a.err ? '<div style="margin-top:8px;">' + autodBox('bad', escHtml(a.err)) + '</div>' : ''}${plan}${last}`;
+}
+async function autodSubPreview() {
+  if (autodSub.busy) return;
+  autodSub.busy = 'preview'; autodSub.err = ''; autodSubPaint();
+  try { autodSub.plan = await autodCall('autod_sub_preview'); } catch (e) { autodSub.err = '미리보기를 불러오지 못했어요 — ' + e.message; }
+  autodSub.busy = ''; autodSubPaint();
+}
+async function autodSubRun() {
+  if (autodSub.busy) return;
+  if (!confirm('지금 중분류를 맞출까요?\n(대분류에만 있는 상품을 맞는 중분류에 넣고, 대분류에서 빠진 상품은 중분류에서 빼요 — 쇼핑몰에 바로 반영돼요)')) return;
+  autodSub.busy = 'run'; autodSub.err = ''; autodSub.plan = null; autodSubPaint();
+  try {
+    const v = autodSub.last = await autodCall('autod_sub_run', {});
+    showToast(v.error ? '실행이 중간에 멈췄어요' : `넣음 ${(v.added || []).length}개 · 뺌 ${(v.removed || []).length}개`);
+  } catch (e) { autodSub.err = '실행하지 못했어요 — ' + e.message; }
+  autodSub.busy = ''; autodSubPaint();
 }
 async function autodDailySet(no, on) {
   const s = autodState.st;
