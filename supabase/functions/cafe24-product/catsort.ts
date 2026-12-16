@@ -102,7 +102,9 @@ async function loadRule(deps: SortDeps): Promise<Rule> {
   return { fresh_days: int(v.fresh_days, 7, 1, 30), days: int(v.days, 7, 1, 30), page_size: int(v.page_size, 12, 4, 100), best_skip: int(v.best_skip, 4, 0, 10) };
 }
 
-type Why = { type: "new" | "sales" | "none" | "season" | "best"; days?: number; best_rank?: number; qty: number; orders: number };
+type Why = { type: "new" | "sales" | "none" | "season" | "best"; days?: number; best_rank?: number; qty: number; orders: number; qty30?: number };
+// 시즌 제외 묶음 안에서 7일 판매가 같으면(대부분 0개) 최근 30일 판매량으로 한 번 더 줄 세운다 (2026-12-16 대표 결정)
+const SEASON_DAYS = 30;
 type Item = { no: number; name: string; img: string; rank: number; cur_rank: number; why: Why; tier: number };
 type Plan = {
   category: SortCat;
@@ -127,6 +129,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
   if (!seasonRes.ok) throw new Error("시즌 제외 목록을 읽지 못했어요");
   const season = new Set((await seasonRes.json() as { product_no: number }[]).map((r) => Number(r.product_no)));
   const members = nos(g1);
+  const counts30 = members.some((n) => season.has(n)) ? await salesCounts(req, addDays(today, -SEASON_DAYS), today) : new Map<number, { orders: number; qty: number }>();
   const info = await productInfo(deps, members);
   // 판매 개시 기록(product_live — cafe24-analytics live_scan 이 1시간마다 적음): 처음 진열·판매로 보인 시각, 판매 재개 여부
   const live = new Map<number, { since: number; resumed: boolean }>();
@@ -140,7 +143,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
   const now = Date.now();
   const why = (n: number): Why => {
     const c = counts.get(n) ?? { orders: 0, qty: 0 };
-    if (season.has(n)) return { type: "season", qty: c.qty, orders: c.orders };
+    if (season.has(n)) return { type: "season", qty: c.qty, orders: c.orders, qty30: counts30.get(n)?.qty ?? 0 };
     const l = live.get(n);
     if (l && !l.resumed && now - l.since <= rule.fresh_days * 86400e3) return { type: "new", days: Math.floor((now - l.since) / 86400e3) + 1, qty: c.qty, orders: c.orders };
     return { type: c.qty > 0 ? "sales" : "none", qty: c.qty, orders: c.orders };
@@ -152,6 +155,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
     if (G[x.type] !== G[y.type]) return G[x.type] - G[y.type];
     if (x.type === "new") return (live.get(b)?.since ?? 0) - (live.get(a)?.since ?? 0) || b - a;
     if (x.type === "none") return b - a;
+    if (x.type === "season") return y.qty - x.qty || (y.qty30 ?? 0) - (x.qty30 ?? 0) || b - a;
     return y.qty - x.qty || y.orders - x.orders || b - a;
   });
   const tier = new Map(g1.map((r) => [r.product_no, tierOf(r)]));
