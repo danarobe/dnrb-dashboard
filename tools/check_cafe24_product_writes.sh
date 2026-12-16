@@ -1,7 +1,9 @@
 #!/bin/bash
 # 배포 전 검사 (2026-11-25): 상품 등록 전용 카페24 앱(cafe24-product)의 안전장치가 그대로인지 본다.
 #   - 상품 쓰기 권한(mall.write_product)과 그 토큰(api_tokens provider='cafe24p')은 cafe24-product 함수 안에서만 쓴다
-#   - 카페24로 값을 보내는 곳은 c24pWrite(상품 등록) + c24pSortWrite(카테고리별 진열 — 2026-12-15 대표 승인) + c24pTodayWrite(오늘출발 자동화 — 2026-12-16 대표 승인) 셋(+ 토큰 교환), DELETE·PATCH 없음
+#   - 카페24로 값을 보내는 곳은 c24pWrite(상품 등록) + c24pSortWrite(카테고리별 진열 — 2026-12-15 대표 승인) + c24pTodayWrite(오늘출발 자동화 — 2026-12-16 대표 승인) + c24pRecWrite(자동 진열 — 2026-12-08 승인, 12-16 되살림) 넷(+ 토큰 교환), PATCH 없음
+#   - c24pRecWrite 는 분류의 추천상품 영역(display_group 2)·한국몰(shop_no 1)에 상품 1개 넣기(POST)·빼기(DELETE)만.
+#     DELETE 는 여기 한 곳뿐이고 주소는 /admin/categories/{분류}/products/{상품}?display_group=2&shop_no=1 로 고정 — 상품이나 분류 소속을 지우지 않는다
 #   - c24pSortWrite 는 분류 일반상품 목록(display_group 1)·한국몰(shop_no 1)의 순서 번호(sequence)만, 한 번에 상품 1개, PUT 하나
 #   - 상품 만들기는 진열·판매 'F' 고정, 상품번호가 든 쓰기는 이 시스템이 만든 상품(c24p_registry)만
 # 사용: bash tools/check_cafe24_product_writes.sh   (check_cafe24_writes.sh 가 끝에서 같이 부른다)
@@ -10,14 +12,20 @@ F=supabase/functions/cafe24-product/index.ts
 bad=0
 [ -f "$F" ] || { echo "위반: $F 없음"; exit 1; }
 code=$(grep -v '^\s*//' "$F")
-# ① DELETE·PATCH 를 보내지 않는다
-#    (우리 DB로 가는 sb(…) 줄의 PATCH 는 기록 갱신이라 제외 — 카페24로 가는 쓰기는 c24pWrite 의 POST/PUT 뿐)
-echo "$code" | grep -n -E '"(DELETE|PATCH)"|method: *"(DELETE|PATCH)"' | grep -v 'await sb(`c24p_' | grep -q . && { echo "위반: cafe24-product 에 카페24용 DELETE/PATCH 가 있습니다"; bad=1; }
+# ① PATCH 를 보내지 않는다. DELETE 는 c24pRecWrite(추천 영역에서 빼기) 안에만
+#    (우리 DB로 가는 sb(…) 줄의 PATCH 는 기록 갱신이라 제외)
+echo "$code" | grep -n -E '"PATCH"|method: *"PATCH"' | grep -v 'await sb(`c24p_' | grep -q . && { echo "위반: cafe24-product 에 카페24용 PATCH 가 있습니다"; bad=1; }
+rs=$(grep -n "^async function c24pRecWrite" "$F" | cut -d: -f1); re=$(awk -v s="$rs" 'NR>s && /^}/ {print NR; exit}' "$F")
+[ -n "$rs" ] && [ -n "$re" ] || { echo "위반: c24pRecWrite 함수가 없습니다"; bad=1; rs=0; re=0; }
+while IFS=: read -r ln _; do
+  [ -z "$ln" ] && continue
+  [ "$ln" -ge "$rs" ] && [ "$ln" -le "$re" ] || { echo "위반: c24pRecWrite 밖에 DELETE 가 있습니다 ($F:$ln)"; bad=1; }
+done < <(grep -n -E '"DELETE"' "$F" | grep -v '^[0-9]*:\s*//' | grep -v 'await sb(`c24p_')
 grep -n 'await sb(`c24p_' "$F" | grep -q 'API_BASE' && { echo "위반: sb() 가 카페24 주소를 씁니다"; bad=1; }
-# ② 카페24 주소로 fetch 하는 곳 = tokenRequest(토큰)·c24Get(읽기)·c24pWrite(상품 등록 쓰기)·c24pSortWrite(진열 순서 쓰기)·c24pTodayWrite(오늘출발 쓰기) 다섯 군데뿐
-n=$(grep -c 'fetch(`${API_BASE}' "$F"); [ "$n" = 5 ] || { echo "위반: 카페24 주소 fetch 가 $n 곳입니다(허용 5: 토큰·읽기·상품 등록 쓰기·진열 순서 쓰기·오늘출발 쓰기)"; bad=1; }
-[ "$(grep -c 'fetch(' "$F")" = 6 ] || { echo "위반: fetch 가 6곳이 아닙니다(카페24 5 + 우리 DB sb 1)"; bad=1; }
-for fn in tokenRequest c24Get c24pWrite c24pSortWrite c24pTodayWrite; do
+# ② 카페24 주소로 fetch 하는 곳 = tokenRequest(토큰)·c24Get(읽기)·c24pWrite(상품 등록 쓰기)·c24pSortWrite(진열 순서 쓰기)·c24pTodayWrite(오늘출발 쓰기)·c24pRecWrite(추천 영역 쓰기) 여섯 군데뿐
+n=$(grep -c 'fetch(`${API_BASE}' "$F"); [ "$n" = 6 ] || { echo "위반: 카페24 주소 fetch 가 $n 곳입니다(허용 6: 토큰·읽기·상품 등록 쓰기·진열 순서 쓰기·오늘출발 쓰기·추천 영역 쓰기)"; bad=1; }
+[ "$(grep -c 'fetch(' "$F")" = 7 ] || { echo "위반: fetch 가 7곳이 아닙니다(카페24 6 + 우리 DB sb 1)"; bad=1; }
+for fn in tokenRequest c24Get c24pWrite c24pSortWrite c24pTodayWrite c24pRecWrite; do
   s=$(grep -n "^async function $fn" "$F" | cut -d: -f1); e=$(awk -v s="$s" 'NR>s && /^}/ {print NR; exit}' "$F")
   [ -n "$s" ] || { echo "위반: $fn 함수가 없습니다"; bad=1; continue; }
   c=$(sed -n "${s},${e}p" "$F" | grep -c 'fetch(`${API_BASE}'); [ "$c" = 1 ] || { echo "위반: $fn 안의 카페24 fetch 가 $c 곳"; bad=1; }
@@ -86,7 +94,7 @@ echo "$td" | grep -q 'request.add_category_no = \[{ category_no: TODAY_CAT, reco
 hs=$(grep -n "^function todayGuard" "$F" | cut -d: -f1); he=$(awk -v s="$hs" 'NR>s && /^}/ {print NR; exit}' "$F"); h=$(sed -n "${hs},${he}p" "$F")
 echo "$h" | grep -q 'TODAY_GUARDS.add(g);' && echo "$h" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: todayGuard 의 관리자 검사가 없습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'c24pTodayWrite')" = 2 ] || { echo "위반: c24pTodayWrite 를 쓰는 곳이 정의 + TODAY_DEPS 한 곳이 아닙니다"; bad=1; }
-[ "$(grep -c 'if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);' "$F")" = 2 ] || { echo "위반: 진열·오늘출발을 상품관리 비밀키로 못 부르게 하는 검사가 둘이 아닙니다"; bad=1; }
+[ "$(grep -c 'if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);' "$F")" = 3 ] || { echo "위반: 진열·오늘출발·자동 진열을 상품관리 비밀키로 못 부르게 하는 검사가 셋이 아닙니다"; bad=1; }
 for A in supabase/functions/cafe24-product/today.ts supabase/functions/cafe24-product/todaylogic.ts; do
   [ -f "$A" ] || { echo "위반: $A 없음"; bad=1; continue; }
   grep -v '^\s*//' "$A" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: $A 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }
@@ -95,4 +103,36 @@ tcode=$(grep -v '^\s*//' supabase/functions/cafe24-product/today.ts)
 [ "$(echo "$tcode" | grep -c 'fetch(')" = 1 ] && echo "$tcode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: today.ts 의 fetch 가 판매 수량 집계 한 곳이 아닙니다"; bad=1; }
 grep -q 'fetch(' supabase/functions/cafe24-product/todaylogic.ts && { echo "위반: todaylogic.ts 는 계산만 해야 합니다"; bad=1; }
 echo "$tcode" | grep -q 'if (user.role !== "admin") return json' || { echo "위반: today.ts 의 관리자 검사가 없습니다"; bad=1; }
-[ "$bad" = 0 ] && echo "OK — 상품 등록용 앱: 상품 등록 쓰기(숨김 고정·내 상품만) + 진열 순서 쓰기(분류 일반상품 목록·한국몰의 순서 번호만) + 오늘출발 쓰기(요약설명의 당일 출고 문장·오늘출발 분류만) · DELETE 없음" || exit 1
+# ⑨ 자동 진열(2026-12-08, 2026-12-16 되살림 + 매일 자동): 추천 영역 쓰기 통로 c24pRecWrite 의 고정값·확인 절차가 그대로인지
+rec=$(sed -n "${rs},${re}p" "$F")
+grep -q '^const REC_GROUP = 2;$' "$F" || { echo "위반: REC_GROUP 이 2(추천상품 영역)가 아닙니다"; bad=1; }
+grep -q '^const REC_SHOP = 1;$' "$F" || { echo "위반: REC_SHOP 이 1(한국몰)이 아닙니다"; bad=1; }
+echo "$rec" | grep -q 'if (!REC_GUARDS.has(guard) || guard.catNo !== catNo || guard.role !== "admin" || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pRecWrite 의 확인 정보(recGuard) 검사가 바뀌었습니다"; bad=1; }
+echo "$rec" | grep -q 'path = `/admin/categories/${catNo}/products`; method = "POST";' || { echo "위반: c24pRecWrite 넣기 주소가 바뀌었습니다"; bad=1; }
+echo "$rec" | grep -q 'payload = JSON.stringify({ shop_no: REC_SHOP, request: { display_group: REC_GROUP, product_no: \[productNo\] } });' || { echo "위반: c24pRecWrite 넣기 본문이 바뀌었습니다(추천 영역·한국몰·상품 1개 고정)"; bad=1; }
+echo "$rec" | grep -q 'path = `/admin/categories/${catNo}/products/${productNo}?display_group=${REC_GROUP}&shop_no=${REC_SHOP}`; method = "DELETE";' || { echo "위반: c24pRecWrite 빼기 주소가 바뀌었습니다"; bad=1; }
+echo "$rec" | grep -q 'if (!guard.members.has(productNo)) throw' || { echo "위반: 넣는 상품이 그 분류 일반상품 목록에 있는지 검사가 없습니다"; bad=1; }
+echo "$rec" | grep -q 'if (!guard.current.has(productNo)) throw' || { echo "위반: 빼는 상품이 지금 추천 영역에 있는지 검사가 없습니다"; bad=1; }
+[ "$(echo "$rec" | grep -c 'path = ')" = 2 ] || { echo "위반: c24pRecWrite 의 주소가 두 가지가 아닙니다"; bad=1; }
+[ "$(echo "$rec" | grep -c 'method = ')" = 2 ] || { echo "위반: c24pRecWrite 의 메서드 지정이 두 곳이 아닙니다"; bad=1; }
+echo "$rec" | grep -q '"PUT"' && { echo "위반: c24pRecWrite 에 PUT 이 있습니다"; bad=1; }
+[ "$(grep -c 'REC_GUARDS.add(' "$F")" = 1 ] || { echo "위반: 확인 정보(REC_GUARDS)를 만드는 곳이 한 군데가 아닙니다"; bad=1; }
+gs=$(grep -n "^async function recGuard" "$F" | cut -d: -f1); ge=$(awk -v s="$gs" 'NR>s && /^}/ {print NR; exit}' "$F")
+g=$(sed -n "${gs},${ge}p" "$F")
+echo "$g" | grep -q 'REC_GUARDS.add(g);' || { echo "위반: recGuard 밖에서 확인 정보를 만듭니다"; bad=1; }
+echo "$g" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: recGuard 의 관리자 검사가 없습니다"; bad=1; }
+echo "$g" | grep -q 'if (ex.liveError) throw' || { echo "위반: 카페24 자동 진열 목록을 못 읽었을 때 막는 검사가 없습니다"; bad=1; }
+echo "$g" | grep -q 'if (ex.live.includes(catNo)) throw' || { echo "위반: recGuard 의 '카페24 자동 진열 중인 분류' 검사가 없습니다"; bad=1; }
+[ "$(echo "$code" | grep -c 'c24pRecWrite')" = 2 ] || { echo "위반: c24pRecWrite 를 쓰는 곳이 정의 + AD_DEPS 한 곳이 아닙니다"; bad=1; }
+# 매일 자동(runDaily)은 refresh(cron 비밀키 확인 뒤) 한 곳에서만 부른다
+[ "$(echo "$code" | grep -c 'runDaily(')" = 1 ] || { echo "위반: runDaily 를 부르는 곳이 한 군데가 아닙니다"; bad=1; }
+rf=$(grep -n 'if (action === "refresh") {' "$F" | cut -d: -f1); rl=$(grep -n 'runDaily(AD_DEPS, req)' "$F" | cut -d: -f1); rc=$(grep -n 'if (!secret || !safeEqual(req.headers.get("x-cron-secret") ?? "", secret)) return json({ error: "권한 없음" }, 403);' "$F" | cut -d: -f1)
+[ -n "$rf" ] && [ -n "$rl" ] && [ -n "$rc" ] && [ "$rc" -gt "$rf" ] && [ "$rl" -gt "$rc" ] && [ "$((rl - rf))" -lt 15 ] || { echo "위반: runDaily 가 refresh 의 cron 비밀키 확인 뒤에 있지 않습니다"; bad=1; }
+# autodisp.ts 는 카페24에 직접 요청하지 않는다(읽기·쓰기는 index.ts 가 넘긴 함수로만) — fetch 는 주문 수 집계(cafe24-analytics summary) 한 곳
+A=supabase/functions/cafe24-product/autodisp.ts
+[ -f "$A" ] || { echo "위반: $A 없음"; bad=1; }
+acode=$(grep -v '^\s*//' "$A")
+echo "$acode" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: autodisp.ts 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }
+[ "$(echo "$acode" | grep -c 'fetch(')" = 1 ] && echo "$acode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: autodisp.ts 의 fetch 가 주문 수 집계 한 곳이 아닙니다"; bad=1; }
+echo "$acode" | grep -q 'if (user.role !== "admin") return json' || { echo "위반: autodisp.ts 의 관리자 검사가 없습니다"; bad=1; }
+[ "$bad" = 0 ] && echo "OK — 상품 등록용 앱: 상품 등록 쓰기(숨김 고정·내 상품만) + 진열 순서 쓰기(분류 일반상품 목록·한국몰의 순서 번호만) + 오늘출발 쓰기(요약설명의 당일 출고 문장·오늘출발 분류만) + 자동 진열 쓰기(분류 추천상품 영역·한국몰에 넣기·빼기만) · DELETE 는 추천 영역에서 빼기 하나" || exit 1

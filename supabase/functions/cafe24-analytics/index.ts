@@ -1534,8 +1534,9 @@ Deno.serve(async (req) => {
     const agentSecret = Deno.env.get("AGENT_SECRET") ?? "";
     const viaAgent = !!agentSecret && safeEqual(req.headers.get("x-agent-secret") ?? "", agentSecret);
     // 반품 스캔 목록 자동 갱신(2026-09-22): pg_cron 잡 rscan-index-15min 이 x-cron-secret(CRON_SECRET)으로 rscan_build만 호출
+    //   summary 는 자동 진열 '매일 자동'(cafe24-product 의 runDaily, 2026-12-16)이 같은 비밀키로 읽는다 — 읽기만
     const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
-    const viaCron = (action === "rscan_build" || action === "codi_scan" || action === "live_scan") && !!cronSecret && safeEqual(req.headers.get("x-cron-secret") ?? "", cronSecret);
+    const viaCron = (action === "rscan_build" || action === "codi_scan" || action === "live_scan" || action === "summary") && !!cronSecret && safeEqual(req.headers.get("x-cron-secret") ?? "", cronSecret);
     const authed = viaSecret
       ? { id: "npm-sync", name: "상품관리 연동", role: "staff", exp: 0 }
       : viaAgent ? { id: "sales-agent", name: "매출 분석 에이전트", role: "admin", exp: 0 }

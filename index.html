@@ -939,6 +939,7 @@
     <div class="menu-sec-body">
       <button class="menu-item" data-menu="perf" onclick="showMenu('perf')"><i class="fa-solid fa-chart-column" style="width:18px;text-align:center;color:#818cf8;"></i>종합 판매 데이터</button>
       <button class="menu-item" data-menu="an"   onclick="showMenu('an')"><i class="fa-solid fa-magnifying-glass-chart" style="width:18px;text-align:center;color:#818cf8;"></i>상품 분석</button>
+      <button class="menu-item" data-menu="autodisp" id="menu-autodisp" onclick="showMenu('autodisp')"><i class="fa-solid fa-ranking-star" style="width:18px;text-align:center;color:#818cf8;"></i>자동 진열</button>
       <button class="menu-item" data-menu="disp" id="menu-disp" onclick="showMenu('disp')"><i class="fa-solid fa-table-cells-large" style="width:18px;text-align:center;color:#818cf8;"></i>카테고리별 진열</button>
       <button class="menu-item" data-menu="gmall" id="menu-gmall" onclick="showMenu('gmall')"><i class="fa-solid fa-earth-asia" style="width:18px;text-align:center;color:#818cf8;"></i>해외몰 관리</button>
       <button class="menu-item" id="menu-npm" title="상품 관리 시스템 — 같은 계정으로 자동 로그인, 새 탭으로 열립니다" onclick="npmOpen()"><i class="fa-solid fa-box-open" style="width:18px;text-align:center;color:#818cf8;"></i>상품 관리<i class="fa-solid fa-arrow-up-right-from-square" style="font-size:.66rem;color:#6b7280;margin-left:auto;"></i></button>
@@ -2418,6 +2419,42 @@
         </div>
         <div id="gd-list"><div class="empty-state"><p>불러오는 중…</p></div></div>
       </div>
+    </div>
+  </div>
+
+  <!-- 자동 진열 (#autodisp, 2026-12-08 대표 요청서 — 관리자만): 카페24 '상품 자동 진열'(계정 전체 30개 한도)에 못 넣은 분류의
+       추천상품(Best Sellers)을 '최근 7일 주문 수 상위 10개'로 바꾼다 — 버튼 + 매일 자동(고른 분류만). 서버 = cafe24-product 의 autod_* (쓰기는 c24pRecWrite 하나).
+       12-14에 걷어냈다가 2026-12-16 대표 요청으로 '카테고리별 진열'(#disp) 위에 별개 메뉴로 되살렸다 — 저쪽은 아래 일반상품 목록 순서, 이쪽은 위 Best Sellers 줄. -->
+  <div class="section-card page-sec" id="sec-autodisp">
+    <div class="section-header" style="cursor:default;">
+      <h2><span><i class="fa-solid fa-ranking-star" style="color:#4f46e5;font-size:.9em;"></i></span> 자동 진열</h2>
+    </div>
+    <div class="section-body">
+      <div style="font-size:.8rem;color:#6b7280;margin-bottom:14px;line-height:1.7;">
+        · 고른 분류의 <b>추천상품(Best Sellers)</b>을 <b>최근 7일 주문 수가 많은 순서로 10개</b>로 바꿔요. 카페24 자동 진열(계정 전체 30개까지)에 못 넣은 분류에 써요. <b>매일 자동 분류</b>에 넣어 두면 매일 새벽 알아서 바뀌어요.<br>
+        · 대상은 그 분류에 등록된 상품 가운데 <b>진열함·판매함</b>이면서 그 기간에 주문이 있는 상품이에요. <b>한국몰만</b> 바꿔요.<br>
+        · 아래 상품 목록(일반상품 목록 — '카테고리별 진열'이 다루는 곳), 신상품 영역, 분류의 진열방식, 상품의 진열·판매 상태는 건드리지 않아요. 바뀌기 전 목록은 저장해 두고, 실행이 끝나면 카페24에서 다시 읽어 맞게 바뀌었는지 바로 알려 드려요.
+      </div>
+      <div id="autod-daily" style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-bottom:16px;"></div>
+      <div class="control-bar">
+        <label for="autod-main">대분류</label>
+        <select id="autod-main" onchange="autodMainChange()" style="border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.88rem;min-width:170px;"><option value="">불러오는 중…</option></select>
+        <label for="autod-sub">중분류</label>
+        <select id="autod-sub" onchange="autodTargetChanged()" disabled style="border:1.5px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:.88rem;min-width:190px;"><option value="">대분류를 먼저 골라 주세요</option></select>
+        <button class="btn-analyze" id="autod-btn-preview" onclick="autodPreview()"><i class="fa-solid fa-eye"></i> 미리보기</button>
+      </div>
+      <div id="autod-catinfo" style="margin:12px 0;font-size:.82rem;line-height:1.7;"></div>
+      <div id="autod-preview"></div>
+      <div id="autod-result" style="margin-top:12px;"></div>
+
+      <details id="autod-lastbox" open style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-top:18px;">
+        <summary style="font-size:.88rem;font-weight:700;color:#374151;cursor:pointer;">분류별 마지막 실행</summary>
+        <div id="autod-last" style="margin-top:10px;"></div>
+      </details>
+      <details id="autod-logbox" ontoggle="if(this.open)autodLogLoad()" style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-top:10px;">
+        <summary style="font-size:.88rem;font-weight:700;color:#374151;cursor:pointer;">실행 기록 <span style="font-weight:400;color:#6b7280;font-size:.75rem;">— 분류 번호 · 시각 · 실행한 사람 · 바뀌기 전 / 바뀐 뒤 목록</span></summary>
+        <div id="autod-log" style="margin-top:10px;"></div>
+      </details>
     </div>
   </div>
 
@@ -4281,6 +4318,7 @@ function applyRole() {
   $('menu-proj').style.display = isAdmin() ? '' : 'none';    // 프로젝트 관리 = 관리자 전용 (사용자 결정 2026-08-19)
   $('menu-cr').style.display = isAdmin() && !isCS() ? '' : 'none';
   $('menu-disp').style.display = isAdmin() && !isCS() ? '' : 'none';
+  $('menu-autodisp').style.display = isAdmin() && !isCS() ? '' : 'none';   // 자동 진열(2026-12-16 되살림) = 관리자만
   $('menu-today').style.display = isAdmin() ? '' : 'none';   // 오늘출발 자동화(2026-12-16) = 관리자만(제대로 도는 게 확인되면 CS팀에도)
   $('menu-gmall').style.display = isAdmin() ? '' : 'none';   // 해외몰 관리(2026-12-03) = 관리자만
   $('menu-stable').style.display = isAdmin() && !isCS() ? '' : 'none';
@@ -14909,6 +14947,309 @@ async function csortCfgSave() {
 }
 
 /* ──────────────────────────────
+   자동 진열 (#autodisp, 2026-12-08 대표 요청서 — 관리자만 · 12-14 걷어냄 · 2026-12-16 되살림 + 매일 자동)
+   분류의 추천상품(Best Sellers, display_group 2·한국몰)을 '최근 7일 주문 수 상위 10개'로 바꾸는 버튼 + '매일 자동 분류'(서버가 매일 새벽 한 번).
+   · 서버 = cafe24-product 함수의 autod_state / autod_preview / autod_run / autod_revert / autod_log / autod_config
+     (상품 등록 전용 카페24 앱의 권한으로 — 분류 상품 넣기·빼기는 카페24 문서상 '상품 쓰기'라 워크스페이스 앱으로는 못 한다)
+   · 화면은 계산하지 않는다: 순위·대상·제외 분류 판단은 모두 서버. 화면은 미리보기에서 본 목록(expect)을 그대로 보내고,
+     서버가 다시 계산한 목록과 다르면 실행하지 않고 새 목록을 돌려준다.
+   · 실행 결과의 ✓/✗ 는 서버가 실행 뒤 카페24에서 다시 읽어 비교한 값(checks)이다.
+────────────────────────────── */
+const autodState = { loaded: false, loading: false, st: null, plan: null, busy: false };
+async function autodCall(action, body) {
+  const res = await fetch(fnUrl('cafe24-product', { action }), body ? { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) } : { headers: sbHeaders() });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(d.error || ('오류 ' + res.status)); e.data = d; e.status = res.status; throw e; }
+  return d;
+}
+const autodWhen = (at) => at ? new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const autodKind = (k) => k === 'revert' ? '되돌리기' : '진열 실행';
+const autodBox = (kind, html) => {
+  const c = { ok: ['#ecfdf5', '#a7f3d0', '#065f46'], warn: ['#fffbeb', '#fde68a', '#78350f'], bad: ['#fef2f2', '#fecaca', '#991b1b'], info: ['#f9fafb', '#e5e7eb', '#374151'] }[kind] || ['#f9fafb', '#e5e7eb', '#374151'];
+  return `<div style="background:${c[0]};border:1.5px solid ${c[1]};color:${c[2]};border-radius:10px;padding:10px 14px;font-size:.82rem;line-height:1.7;">${html}</div>`;
+};
+function autodCats() { return (autodState.st && autodState.st.categories) || []; }
+function autodCat(no) { return autodCats().find(c => c.no === Number(no)) || null; }
+function autodIsAuto(no) { const s = autodState.st; return !!s && s.auto_live.includes(Number(no)); }
+function autodName(no) { const c = autodCat(no); if (!c) return '분류 ' + no; const p = c.depth > 1 ? autodCat(c.parent) : null; return (p ? p.name + ' › ' : '') + c.name; }
+function autodOpt(c) { return `<option value="${c.no}">${escHtml(c.name + (autodIsAuto(c.no) ? ' · 자동 진열 중' : ''))}</option>`; }
+
+async function autodInit(force) {
+  if (!isAdmin()) return;
+  if (autodState.loading || (autodState.loaded && !force)) return;
+  autodState.loading = true;
+  try {
+    autodState.st = await autodCall('autod_state');
+    autodState.loaded = true;
+    autodFillMain(); autodLastPaint(); autodDailyPaint();
+  } catch (e) {
+    $('autod-catinfo').innerHTML = autodBox('bad', `분류 목록을 불러오지 못했어요 — ${escHtml(e.message)} <button class="toggle-btn" style="display:inline-flex;border:1px solid #fecaca;margin-left:8px;" onclick="autodInit(true)">다시 불러오기</button>`);
+  } finally { autodState.loading = false; }
+}
+function autodFillMain() {
+  const sel = $('autod-main'), keepMain = sel.value, keepSub = $('autod-sub').value;
+  const mains = autodCats().filter(c => c.depth === 1);
+  const on = mains.filter(c => c.use_display), off = mains.filter(c => !c.use_display);
+  sel.innerHTML = '<option value="">선택</option>' + on.map(autodOpt).join('')
+    + (off.length ? `<optgroup label="진열 안 함 분류">${off.map(autodOpt).join('')}</optgroup>` : '');
+  if (keepMain && autodCat(keepMain)) sel.value = keepMain;
+  autodMainChange(keepSub);
+}
+function autodMainChange(keepSub) {
+  const main = Number($('autod-main').value) || 0, sub = $('autod-sub');
+  const subs = main ? autodCats().filter(c => c.depth === 2 && c.parent === main) : [];
+  sub.innerHTML = `<option value="">${!main ? '대분류를 먼저 골라 주세요' : subs.length ? '고르지 않음 (대분류 전체)' : '중분류 없음'}</option>` + subs.map(autodOpt).join('');
+  sub.disabled = !subs.length;
+  if (keepSub && subs.some(c => String(c.no) === String(keepSub))) sub.value = keepSub;
+  autodTargetChanged();
+}
+function autodTarget() { return Number($('autod-sub').value) || Number($('autod-main').value) || 0; }
+function autodTargetChanged() {
+  autodState.plan = null;
+  $('autod-preview').innerHTML = ''; $('autod-result').innerHTML = '';
+  autodCatInfoPaint();
+}
+function autodCatInfoPaint() {
+  const el = $('autod-catinfo'), no = autodTarget(), s = autodState.st;
+  if (!s || !no) { el.innerHTML = s ? '<span style="color:#6b7280;">분류를 고르고 <b>미리보기</b>를 눌러 주세요.</span>' : ''; return; }
+  const last = s.last[String(no)];
+  const lastTxt = last
+    ? `마지막 실행 <b>${escHtml(autodWhen(last.at))}</b> · ${escHtml(last.by_name || '')} · ${autodKind(last.kind)}${last.ok ? '' : ' <span style="color:#b91c1c;font-weight:700;">(확인 필요)</span>'}`
+    : '아직 실행한 적 없음';
+  let html = `<b style="color:#111827;">${escHtml(autodName(no))}</b> <span style="color:#6b7280;">(분류 번호 ${no})</span> — ${lastTxt}`;
+  if (!autodIsAuto(no)) html += s.targets.includes(no)
+    ? ` <span style="font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;">매일 자동</span>`
+    : ` <button class="toggle-btn" style="display:inline-block;margin-left:6px;" onclick="autodDailySet(${no}, true)">매일 자동에 넣기</button>`;
+  if (autodIsAuto(no)) html += '<div style="margin-top:8px;">' + autodBox('warn', '<b>카페24 자동 진열 중</b>인 분류예요. 카페24가 2시간마다 알아서 바꾸고 있어서 여기서는 실행하지 않아요. (미리보기로 지금 목록은 볼 수 있어요)') + '</div>';
+  el.innerHTML = html;
+}
+function autodBusy(on) {
+  autodState.busy = on;
+  ['autod-btn-preview', 'autod-btn-run', 'autod-btn-revert'].forEach(id => { const b = $(id); if (b) { b.disabled = on || b.dataset.off === '1'; b.style.opacity = b.disabled ? '.5' : ''; b.style.cursor = b.disabled ? 'not-allowed' : ''; } });
+}
+
+async function autodPreview(quiet) {
+  const no = autodTarget();
+  if (!no) { showToast('분류를 먼저 골라 주세요'); return; }
+  if (autodState.busy) return;
+  autodBusy(true);
+  if (!quiet) $('autod-result').innerHTML = '';
+  $('autod-preview').innerHTML = autodBox('info', '<i class="fa-solid fa-spinner fa-spin"></i> 카페24에서 지금 목록과 최근 7일 주문 수를 읽는 중이에요…');
+  try {
+    const p = await autodCall('autod_preview', { category_no: no });
+    if (autodTarget() !== no) return;
+    autodState.plan = p;
+    autodPreviewPaint();
+  } catch (e) {
+    $('autod-preview').innerHTML = autodBox('bad', '미리보기를 만들지 못했어요 — ' + escHtml(e.message));
+  } finally { autodBusy(false); }
+}
+function autodItem(r, i, tag) {
+  const img = r.img && /^https:\/\//.test(r.img) ? `<img src="${escHtml(r.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:40px;height:50px;object-fit:cover;border-radius:6px;background:#f3f4f6;flex:none;">` : '<div style="width:40px;height:50px;border-radius:6px;background:#f3f4f6;flex:none;"></div>';
+  return `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #f3f4f6;">
+    <div style="width:22px;text-align:center;font-weight:800;color:#4f46e5;flex:none;font-variant-numeric:tabular-nums;">${i + 1}</div>${img}
+    <div style="flex:1;min-width:0;"><div style="font-size:.8rem;color:#111827;line-height:1.4;word-break:keep-all;">${escHtml(r.name || ('상품 ' + r.no))}</div>
+      <div style="font-size:.72rem;color:#6b7280;margin-top:2px;">주문 ${fmt(r.orders || 0)}건 · 상품번호 ${r.no}</div></div>
+    ${tag || ''}</div>`;
+}
+const autodTag = (txt, bg, fg) => `<span style="flex:none;font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;">${txt}</span>`;
+function autodPreviewPaint() {
+  const p = autodState.plan, el = $('autod-preview');
+  if (!p) { el.innerHTML = ''; return; }
+  const nextSet = new Set(p.next.map(r => r.no));
+  const curIdx = new Map(p.current.map((r, i) => [r.no, i]));
+  const curHtml = p.current.length
+    ? p.current.map((r, i) => autodItem(r, i, nextSet.has(r.no) ? '' : autodTag(!r.in_general ? '분류에 없음' : !r.on_sale ? '진열·판매 꺼짐' : '빠짐', '#fee2e2', '#991b1b'))).join('')
+    : '<div style="color:#6b7280;font-size:.8rem;padding:14px 0;">지금 추천상품이 비어 있어요.</div>';
+  const nextHtml = p.next.length
+    ? p.next.map((r, i) => {
+        const was = curIdx.get(r.no);
+        const tag = was === undefined ? autodTag('새로 들어옴', '#dcfce7', '#166534') : was === i ? autodTag('그대로', '#f3f4f6', '#6b7280') : autodTag(`${was + 1}위 → ${i + 1}위`, '#e0e7ff', '#3730a3');
+        return autodItem(r, i, tag);
+      }).join('')
+    : '<div style="color:#6b7280;font-size:.8rem;padding:14px 0;">조건에 맞는 상품이 없어요.</div>';
+  const col = (title, sub, body) => `<div style="flex:1;min-width:280px;border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;"><div style="font-weight:700;color:#111827;font-size:.9rem;">${title} <span style="font-weight:400;color:#6b7280;font-size:.75rem;">${sub}</span></div><div style="margin-top:6px;">${body}</div></div>`;
+  let note = '';
+  if (p.blocked) note = autodBox('warn', '<b>실행할 수 없어요</b> — ' + escHtml(p.blocked.message));
+  else if (!p.next.length) note = autodBox('warn', '조건에 맞는 상품이 없어서 실행하지 않아요. (진열함·판매함이면서 이 기간에 주문이 있는 상품 0개)');
+  else if (p.same) note = autodBox('ok', '지금 추천상품과 새 목록이 <b>순서까지 같아요</b>. 실행해도 바뀌는 것은 없고, 실행한 시각만 기록돼요.');
+  else if (p.next.length < p.rule.count) note = autodBox('info', `조건에 맞는 상품이 ${p.next.length}개라서 ${p.next.length}개만 진열해요.`);
+  const canRun = !p.blocked && p.next.length > 0;
+  const last = p.last, canRevert = !p.blocked && !!last;
+  const prev = last ? (last.before_list || []) : [];
+  const revertInfo = last
+    ? `직전 목록 = <b>${escHtml(autodWhen(last.at))}</b> ${escHtml(last.by_name || '')}님이 ${autodKind(last.kind)} 하기 전의 목록 (${prev.length}개${prev.length ? ': ' + prev.map(x => escHtml(x.name || String(x.no))).join(' · ') : ' — 비어 있었음'})`
+    : '이 분류는 아직 실행한 적이 없어 되돌릴 목록이 없어요.';
+  el.innerHTML = `
+    <div style="font-size:.8rem;color:#4b5563;margin-bottom:10px;line-height:1.7;">
+      <b style="color:#111827;">${escHtml(p.category.full_name)}</b> (분류 번호 ${p.category.no}${p.category.use_display ? '' : ' · 진열 안 함 분류'}) ·
+      집계 기간 <b>${escHtml(p.period.start)} ~ ${escHtml(p.period.end)}</b> ·
+      일반상품 ${fmt(p.general_count)}개 중 진열·판매 ${fmt(p.eligible_count)}개, 그중 주문 있는 상품 ${fmt(p.with_orders_count)}개
+    </div>
+    ${note ? `<div style="margin-bottom:10px;">${note}</div>` : ''}
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;">
+      ${col('지금 추천상품', `${p.current.length}개`, curHtml)}
+      ${col('새로 진열될 상품', `${p.next.length}개 · 주문 수 많은 순`, nextHtml)}
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px;">
+      <button class="btn-analyze" id="autod-btn-run" data-off="${canRun ? '0' : '1'}" onclick="autodRun()" style="background:#059669;"><i class="fa-solid fa-check"></i> 진열 실행</button>
+      <button id="autod-btn-revert" data-off="${canRevert ? '0' : '1'}" onclick="autodRevert()" style="background:#f3f4f6;border:1.5px solid #d1d5db;border-radius:9px;padding:9px 16px;font-size:.85rem;cursor:pointer;font-weight:700;color:#374151;"><i class="fa-solid fa-rotate-left"></i> 직전 목록으로 되돌리기</button>
+    </div>
+    <div style="font-size:.74rem;color:#6b7280;margin-top:8px;line-height:1.6;">${revertInfo}</div>`;
+  autodBusy(autodState.busy);
+}
+/* 적용 전 / 후 비교 (2026-12-09 대표 요청 — "실행하면 전/후 비교를 한 눈에"): 왼쪽 = 바뀌기 전, 오른쪽 = 바뀐 뒤.
+   오른쪽은 순위 변화(그대로·▲·▼·NEW), 왼쪽은 빠진 상품을 빨갛게. 목록은 서버가 실행 앞뒤로 카페24에서 읽은 그대로(사진·주문 수 포함). */
+function autodCompareHtml(before, after, opt) {
+  before = before || []; after = after || []; opt = opt || {};
+  const bIdx = new Map(before.map((x, i) => [Number(x.no), i])), aIdx = new Map(after.map((x, i) => [Number(x.no), i]));
+  const row = (x, i, side) => {
+    const no = Number(x.no), gone = side === 'b' && !aIdx.has(no), isNew = side === 'a' && !bIdx.has(no);
+    let tag = '';
+    if (gone) tag = autodTag('빠짐', '#fee2e2', '#b91c1c');
+    else if (side === 'a') {
+      const was = bIdx.get(no);
+      tag = isNew ? autodTag('NEW 새로 들어옴', '#dcfce7', '#15803d') : was === i ? autodTag('그대로', '#f3f4f6', '#6b7280')
+        : was > i ? autodTag(`▲ ${was + 1}위 → ${i + 1}위`, '#e0e7ff', '#3730a3') : autodTag(`▼ ${was + 1}위 → ${i + 1}위`, '#fef3c7', '#92400e');
+    }
+    const img = x.img && /^https:\/\//.test(x.img) ? `<img src="${escHtml(x.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:44px;height:54px;object-fit:cover;border-radius:7px;background:#f3f4f6;flex:none;${gone ? 'opacity:.55;' : ''}">` : '<div style="width:44px;height:54px;border-radius:7px;background:#f3f4f6;flex:none;"></div>';
+    const ord = x.orders === null || x.orders === undefined ? '' : `<div style="font-size:.72rem;color:#6b7280;margin-top:2px;">최근 7일 주문 ${fmt(x.orders)}건</div>`;
+    return `<div style="display:flex;gap:10px;align-items:center;padding:6px 8px;border-bottom:1px solid #f3f4f6;${gone ? 'background:#fff5f5;border-radius:8px;' : isNew ? 'background:#f0fdf4;border-radius:8px;' : ''}">
+      <div style="width:20px;text-align:center;font-weight:800;color:#4f46e5;flex:none;font-variant-numeric:tabular-nums;">${i + 1}</div>${img}
+      <div style="flex:1;min-width:0;${gone ? 'opacity:.6;' : ''}"><div style="font-size:.8rem;color:#111827;line-height:1.4;word-break:keep-all;">${escHtml(x.name || ('상품 ' + no))}</div>${ord}</div>${tag}</div>`;
+  };
+  const empty = (t) => `<div style="color:#6b7280;font-size:.8rem;padding:12px 8px;">${t}</div>`;
+  const col = (title, pill, body) => `<div style="flex:1;min-width:280px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;"><div style="font-weight:800;color:#111827;font-size:.9rem;margin:2px 4px 6px;">${title} ${pill}</div>${body}</div>`;
+  const moved = after.filter((x, i) => bIdx.has(Number(x.no)) && bIdx.get(Number(x.no)) !== i).length;
+  const added = after.filter(x => !bIdx.has(Number(x.no))).length, removed = before.filter(x => !aIdx.has(Number(x.no))).length;
+  const sum = !moved && !added && !removed ? '바뀐 상품·순위 없음'
+    : [added ? `새로 들어옴 <b>${added}</b>` : '', removed ? `빠짐 <b>${removed}</b>` : '', moved ? `순위 바뀜 <b>${moved}</b>` : '', `그대로 <b>${after.length - added - moved}</b>`].filter(Boolean).join(' · ');
+  return `<div style="background:#f8f9fb;border:1px solid #eceef2;border-radius:12px;padding:12px;margin-top:10px;">
+    <div style="font-size:.82rem;color:#374151;margin:0 4px 10px;"><b>${opt.title || '적용 전 / 후'}</b> — ${sum}</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;">
+      ${col('적용 전', autodTag(`${before.length}개`, '#f3f4f6', '#6b7280'), before.length ? before.map((x, i) => row(x, i, 'b')).join('') : empty('비어 있었어요'))}
+      ${col('적용 후', autodTag(`${after.length}개`, '#eef2ff', '#4338ca'), after.length ? after.map((x, i) => row(x, i, 'a')).join('') : empty('비웠어요'))}
+    </div></div>`;
+}
+function autodResultHtml(r) {
+  const c = r.checks || {}, line = (ok, t) => `<div>${ok ? '✅' : '❌'} ${t}</div>`;
+  const what = r.kind === 'revert' ? '직전 목록' : '새 목록';
+  const lines = [
+    line(c.rec_match || (c.rec_set_match && c.auto_sorted), c.rec_match
+      ? (!c.changed ? `추천상품이 이미 ${what}과 같아서 바꾼 것이 없어요`
+        : r.after.length ? `추천상품이 ${what} <b>${r.after.length}개 · 순서 그대로</b> 바뀌었어요 (카페24에서 다시 읽어 확인)` : '추천상품을 직전처럼 <b>비웠어요</b> (카페24에서 다시 읽어 확인)')
+      : c.rec_set_match
+        ? (c.auto_sorted ? `추천상품 <b>${r.after.length}개가 맞게</b> 들어갔어요. 이 분류는 카페24 진열방식이 '자동정렬'이라 순서는 카페24 설정대로 보여요` : '추천상품의 상품은 맞지만 <b>순서가 예정과 달라요</b>')
+        : `추천상품이 예정한 목록과 <b>달라요</b> (지금 ${r.after.length}개 / 예정 ${r.planned.length}개)`),
+    line(c.general_same, c.general_same
+      ? `일반상품 목록 그대로 (${fmt(c.general_before)}개 → ${fmt(c.general_after)}개, 상품·순서 같음)`
+      : `일반상품 목록이 실행 전과 달라요 (${fmt(c.general_before)}개 → ${fmt(c.general_after)}개${(c.general_added || []).length ? ', 늘어난 상품 ' + c.general_added.join(',') : ''}${(c.general_removed || []).length ? ', 빠진 상품 ' + c.general_removed.join(',') : ''}) — 같은 시각에 카페24에서 누가 바꿨을 수 있어요`),
+    line(c.new_same, c.new_same ? `신상품 영역 그대로 (${fmt(c.new_before)}개)` : `신상품 영역이 실행 전과 달라요 (${fmt(c.new_before)}개 → ${fmt(c.new_after)}개)`),
+  ];
+  if (r.error) lines.push(`<div>⚠️ 중간에 오류가 있었어요: ${escHtml(r.error)}</div>`);
+  if (r.dropped && r.dropped.length) lines.push(`<div>ℹ️ 지금은 이 분류에 없는 상품 ${r.dropped.length}개는 되돌리지 못했어요: ${r.dropped.map(x => escHtml(x.name || String(x.no))).join(' · ')}</div>`);
+  if (r.logged === false) lines.push('<div>⚠️ 실행 기록을 저장하지 못했어요(진열 자체는 위 결과대로예요).</div>');
+  const tail = r.ok
+    ? '<div style="margin-top:6px;color:#047857;">쇼핑몰 분류 화면의 Best Sellers에는 몇 분 뒤에 보일 수 있어요(카페24가 화면을 잠깐 저장해 둬요).</div>'
+    : '<div style="margin-top:6px;">예정대로 되지 않았어요. 아래 <b>미리보기</b>에 지금 실제 목록이 나와요 — 다시 <b>진열 실행</b>을 누르거나 <b>직전 목록으로 되돌리기</b>를 눌러 주세요.</div>';
+  return autodBox(r.ok ? 'ok' : 'bad', `<b>${escHtml(r.category.name)} — ${autodKind(r.kind)} ${r.ok ? '완료' : '확인 필요'}</b>` + lines.join('') + tail)
+    + autodCompareHtml(r.before, r.after, { title: `${escHtml(r.category.name)} 추천상품(Best Sellers) 적용 전 / 후` });
+}
+async function autodAfter(html) {
+  $('autod-result').innerHTML = html;
+  autodState.loaded = false;
+  try { await autodInit(true); } catch (_) {}
+  $('autod-result').innerHTML = html;   // autodInit → autodTargetChanged 가 결과 칸을 비우므로 다시 그림
+  await autodPreview(true);
+  if ($('autod-logbox').open) autodLogLoad();
+}
+async function autodRun() {
+  const p = autodState.plan;
+  if (!p || p.blocked || !p.next.length || autodState.busy) return;
+  if (!confirm(`[${p.category.full_name}] 추천상품을 아래 ${p.next.length}개로 바꿀까요?\n\n${p.next.map(r => `${r.rank}. ${r.name} (주문 ${r.orders}건)`).join('\n')}\n\n바뀌기 전 목록은 저장해 두고, [직전 목록으로 되돌리기]로 되돌릴 수 있어요.`)) return;
+  autodBusy(true);
+  $('autod-result').innerHTML = autodBox('info', '<i class="fa-solid fa-spinner fa-spin"></i> 진열을 바꾸는 중이에요… 끝나면 카페24에서 다시 읽어 확인해요 (10~30초). 이 화면을 닫지 말아 주세요.');
+  let html;
+  try {
+    html = autodResultHtml(await autodCall('autod_run', { category_no: p.category.no, expect: p.next.map(r => r.no) }));
+  } catch (e) {
+    html = autodBox(e.data && e.data.changed ? 'warn' : 'bad', (e.data && e.data.changed ? '' : '실행하지 못했어요 — ') + escHtml(e.message));
+  } finally { autodBusy(false); }
+  await autodAfter(html);
+}
+async function autodRevert() {
+  const p = autodState.plan;
+  if (!p || p.blocked || !p.last || autodState.busy) return;
+  const prev = p.last.before_list || [];
+  if (!confirm(`[${p.category.full_name}] 추천상품을 직전 목록(${autodWhen(p.last.at)} 실행 전)으로 되돌릴까요?\n\n${prev.length ? prev.map((x, i) => `${i + 1}. ${x.name || x.no}`).join('\n') : '(직전에는 추천상품이 비어 있었어요 — 되돌리면 추천상품이 비워져요)'}`)) return;
+  autodBusy(true);
+  $('autod-result').innerHTML = autodBox('info', '<i class="fa-solid fa-spinner fa-spin"></i> 직전 목록으로 되돌리는 중이에요… (10~30초)');
+  let html;
+  try {
+    html = autodResultHtml(await autodCall('autod_revert', { category_no: p.category.no, run_id: p.last.id }));
+  } catch (e) {
+    html = autodBox(e.data && e.data.changed ? 'warn' : 'bad', (e.data && e.data.changed ? '' : '되돌리지 못했어요 — ') + escHtml(e.message));
+  } finally { autodBusy(false); }
+  await autodAfter(html);
+}
+
+function autodLastPaint() {
+  const s = autodState.st, el = $('autod-last');
+  if (!s) { el.innerHTML = ''; return; }
+  const rows = Object.values(s.last).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!rows.length) { el.innerHTML = '<div style="color:#6b7280;font-size:.8rem;">아직 실행한 분류가 없어요.</div>'; return; }
+  el.innerHTML = `<div class="table-wrap"><table><thead><tr><th style="text-align:left;">분류</th><th>분류 번호</th><th>마지막 실행</th><th>실행한 사람</th><th>종류</th><th>결과</th></tr></thead><tbody>${rows.map(r =>
+    `<tr><td style="text-align:left;">${escHtml(r.category_name || autodName(r.category_no))}</td><td>${r.category_no}</td><td>${escHtml(autodWhen(r.at))}</td><td>${escHtml(r.by_name || '')}</td><td>${autodKind(r.kind)}</td><td>${r.ok ? '정상' : '<b style="color:#b91c1c;">확인 필요</b>'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function autodLogLoad() {
+  const el = $('autod-log');
+  el.innerHTML = '<div style="color:#6b7280;font-size:.8rem;">불러오는 중…</div>';
+  try {
+    const d = await autodCall('autod_log');
+    el.innerHTML = d.rows.length ? d.rows.map(r => `
+      <details style="border-bottom:1px solid #f3f4f6;padding:8px 0;font-size:.8rem;">
+        <summary style="cursor:pointer;color:#374151;">${escHtml(autodWhen(r.at))} · <b>${escHtml(r.category_name || '')}</b> (분류 번호 ${r.category_no}) · ${escHtml(r.by_name || '')} · ${autodKind(r.kind)} · ${r.ok ? '정상' : '<b style="color:#b91c1c;">확인 필요</b>'}</summary>
+        ${autodCompareHtml(r.before_list, r.after_list, { title: `${autodKind(r.kind)} 적용 전 / 후` })}
+        ${r.period_start ? `<div style="color:#6b7280;margin-top:6px;">집계 기간 ${escHtml(r.period_start)} ~ ${escHtml(r.period_end)}</div>` : ''}
+        ${r.note ? `<div style="color:#6b7280;margin-top:4px;">${escHtml(r.note)}</div>` : ''}
+      </details>`).join('') + '<div style="color:#9ca3af;font-size:.72rem;margin-top:8px;">최근 30건까지 보여요.</div>'
+      : '<div style="color:#6b7280;font-size:.8rem;">아직 실행 기록이 없어요.</div>';
+  } catch (e) { el.innerHTML = autodBox('bad', '실행 기록을 불러오지 못했어요 — ' + escHtml(e.message)); }
+}
+// 매일 자동(2026-12-16): 고른 분류를 서버가 매일 새벽(03:10쯤, 카페24 토큰 갱신 예약에 이어서) 한 번 바꾼다. 결과는 st.daily_last
+function autodDailyPaint() {
+  const s = autodState.st, el = $('autod-daily');
+  if (!s) { el.innerHTML = ''; return; }
+  const dl = s.daily_last, res = new Map(((dl && dl.results) || []).map(r => [Number(r.category_no), r]));
+  const lab = { done: ['바꿨어요', '#065f46'], same: ['그대로 (이미 같은 목록)', '#6b7280'], skipped: ['건너뜀', '#92400e'], failed: ['실패', '#b91c1c'] };
+  const rows = s.targets.map(no => {
+    const r = res.get(no), l = r ? (lab[r.status] || [r.status, '#374151']) : null;
+    return `<tr><td style="text-align:left;">${escHtml(autodName(no))} <span style="color:#9ca3af;">(${no})</span></td>
+      <td style="text-align:left;">${r ? `<b style="color:${l[1]};">${l[0]}</b>${r.status === 'done' || r.status === 'same' ? '' : ' — ' + escHtml(r.message || '')}` : '<span style="color:#9ca3af;">아직 자동 실행 전</span>'}</td>
+      <td><button class="toggle-btn" onclick="autodDailySet(${no}, false)">빼기</button></td></tr>`;
+  }).join('');
+  el.innerHTML = `
+    <div style="font-size:.88rem;font-weight:700;color:#374151;">매일 자동 분류 <span style="font-weight:400;color:#6b7280;font-size:.75rem;">— 아래 분류는 매일 새벽 3시 10분쯤 한 번, 알아서 바뀌어요</span></div>
+    ${s.targets.length
+      ? `<div class="table-wrap" style="margin-top:8px;"><table><thead><tr><th style="text-align:left;">분류</th><th style="text-align:left;">마지막 자동 실행${dl ? ' (' + escHtml(autodWhen(dl.at)) + ')' : ''}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<div style="color:#6b7280;font-size:.8rem;margin-top:8px;">아직 고른 분류가 없어요. 아래에서 분류를 고르면 이름 옆에 <b>매일 자동에 넣기</b> 버튼이 나와요.</div>'}
+    ${dl && dl.error ? '<div style="margin-top:8px;">' + autodBox('bad', '마지막 자동 실행이 중간에 멈췄어요 — ' + escHtml(dl.error)) + '</div>' : ''}
+    <div style="margin-top:8px;color:#6b7280;font-size:.75rem;line-height:1.7;">· 규칙: 추천상품(Best Sellers) · 한국몰 · ${s.rule.count}개 · 주문 수 많은 순 · 최근 ${s.rule.days}일(오늘 포함 ${s.rule.days}일 전부터 — 카페24 자동 진열과 같은 구간)<br>
+      · 카페24 자동 진열 중인 분류(${s.auto_live_error ? '<span style="color:#b91c1c;">목록을 읽지 못했어요</span>' : s.auto_live.length + '곳'})는 넣을 수 없어요. 실패하거나 건너뛴 분류는 전날 목록 그대로예요.</div>`;
+}
+async function autodDailySet(no, on) {
+  const s = autodState.st;
+  if (!s || autodState.busy) return;
+  if (!confirm(on ? `'${autodName(no)}' 분류의 Best Sellers를 매일 새벽 자동으로 바꿀까요?\n(최근 ${s.rule.days}일 주문 수 상위 ${s.rule.count}개 — 손으로 넣은 목록은 그때 바뀌어요)` : `'${autodName(no)}' 분류를 매일 자동에서 뺄까요?\n(지금 목록은 그대로 남아요)`)) return;
+  try {
+    await autodCall('autod_config', { targets: on ? [...s.targets, Number(no)] : s.targets.filter(n => n !== Number(no)) });
+    showToast(on ? '매일 자동에 넣었어요' : '매일 자동에서 뺐어요');
+    await autodInit(true);
+    autodCatInfoPaint();
+  } catch (e) { showToast('저장 실패: ' + e.message); }
+}
+
+/* ──────────────────────────────
    셀메이트 CSV 공용 헬퍼 — 안정재고 편성(#stable)에서 사용
    (재고 대조 메뉴는 2026-08-20 제거됨 — 이 4개 함수는 stable이 계속 쓰므로 유지)
 ────────────────────────────── */
@@ -22615,7 +22956,7 @@ async function myChangePw() {
   } catch (e) { showToast('변경 실패 — ' + e.message); }
 }
 
-const MENU_KEYS = ['home', 'today', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
+const MENU_KEYS = ['home', 'today', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'autodisp', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
 
 /* 모바일 메뉴 서랍 (2026-08-27) — 열기/닫기. 데스크톱에선 ☰ 버튼이 숨겨져 호출되지 않는다. */
 /* ── 홈 접기 (2026-08-27 UI 정리) ──
@@ -22697,7 +23038,7 @@ function showMenu(key) {
     || (key === 'cxl' && !cxlAllowed())                   // 취소·반품 접수 = 관리자 + 허용 목록 (2026-10-08)
     || (key === 'upcal' && !upcalAllowed())               // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23)
     || (key === 'gif' && !gifAllowed())                   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26) + 허용 목록 (2026-12-04)
-    || (['users', 'disp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall', 'today'].includes(key) && !isAdmin());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
+    || (['users', 'autodisp', 'disp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall', 'today'].includes(key) && !isAdmin());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
   if (denied) { showToast('접근 권한이 없습니다'); key = 'home'; }
   document.querySelectorAll('.page-sec').forEach(el => { el.style.display = 'none'; });
   const target = $('sec-' + key);
@@ -22727,6 +23068,7 @@ function showMenu(key) {
   if (key === 'gmall') gmallInit();
   if (key === 'today') todayInit();
   if (key === 'disp') csortInit();
+  if (key === 'autodisp') autodInit();
   if (key === 'board') boardLoad();
   if (key === 'proj') projLoad();
   if (key === 'admgr' && !admgrLegacyAllowed()) { showMenu('home'); return; }
@@ -22771,6 +23113,7 @@ function renderHomeShortcuts() {
   const el = $('home-shortcuts'); if (!el) return;
   const tiles = [
     { key: 'rwatch', icon: 'fa-arrows-rotate', name: '순반품률 파악', desc: '반품률 높은 상품 점검', show: isAdmin() || isStaff() },
+    { key: 'autodisp', icon: 'fa-ranking-star', name: '자동 진열', desc: 'Best Sellers 매일 자동 갱신', show: isAdmin() },
     { key: 'disp',   icon: 'fa-table-cells-large', name: '카테고리별 진열', desc: '신상·판매량 순으로 진열 적용', show: isAdmin() },
     { key: 'adv',    icon: 'fa-bullhorn', name: '광고 효율', desc: 'Meta 광고 성과·소재', show: isAdmin() || isStaff() },
     { key: 'profit', icon: 'fa-coins', name: '순익 시나리오', desc: '기간 순이익 계산', show: isAdmin() },

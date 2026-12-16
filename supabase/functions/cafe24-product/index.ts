@@ -35,6 +35,7 @@
 // 필요 secrets: CAFE24_MALL_ID(공용), CAFE24P_CLIENT_ID, CAFE24P_CLIENT_SECRET, CAFE24P_SYNC_SECRET, AUTH_SECRET, CRON_SECRET, DASHBOARD_URL
 // ═══════════════════════════════════════════════
 import { handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
+import { handleAutodisp, runDaily, type AdDeps, type AdExcluded, type AdUser, type RecGuard, type RecRow } from "./autodisp.ts";
 import { handleCatsort, type SortCat, type SortDeps, type SortGuard, type SortRow, type SortUser } from "./catsort.ts";
 import { handleToday, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
 import { MAX_SUMMARY, stripSentence } from "./todaylogic.ts";
@@ -390,6 +391,88 @@ async function c24pTodayWrite(op: TodayOp, guard: TodayGuard, who: { name: strin
 }
 const TODAY_DEPS: TodayDeps = { ...SORT_DEPS, cat64: TODAY_CAT, todayGuard, todayWrite: c24pTodayWrite };
 
+// ═══ 자동 진열 — 네 번째 쓰기 통로: 분류의 '추천상품 영역'(Best Sellers)에 넣기·빼기 (2026-12-08 대표 요청서로 승인 → 12-14 걷어냄 → 2026-12-16 대표 요청으로 되살림 + 매일 자동) ═══
+//   카페24 '상품 자동 진열'(계정 전체 30개 한도)에 못 넣은 분류의 추천상품 영역을 '최근 7일 주문 수 상위 10개'로. 내용은 autodisp.ts.
+//   ① 주소는 /admin/categories/{분류}/products 두 가지 꼴뿐 — 넣기 POST(상품 1개), 빼기 DELETE(상품 1개)
+//   ② display_group = 2(추천상품), shop_no = 1(한국몰) 고정 — 일반상품 목록(1)·신상품 영역(3)·다른 몰에는 값을 보낼 수 없다
+//   ③ recGuard 가 만든 확인 정보가 있어야만 보낸다: 관리자(또는 매일 자동 — refresh 의 cron 비밀키 확인 뒤) · 카페24 자동 진열 중인 분류 아님(그때 다시 읽음, 못 읽으면 안 보냄) ·
+//      넣는 상품은 그 분류의 일반상품 목록에 이미 있는 것 · 빼는 상품은 지금 추천 영역에 있는 것 · 3분 안
+//   ④ 보낼 때마다 c24p_log 에 기록. tools/check_cafe24_product_writes.sh ⑨ 가 이 모양을 배포 전에 검사한다.
+//   DELETE 는 이 통로의 '추천 영역에서 빼기' 하나뿐 — 상품도 분류 소속도 지우지 않는다.
+const REC_GROUP = 2;
+const REC_SHOP = 1;
+const REC_GUARDS = new WeakSet<RecGuard>();
+async function recList(catNo: number, group: 1 | 2 | 3): Promise<RecRow[]> {
+  if (!Number.isInteger(catNo) || catNo <= 0 || ![1, 2, 3].includes(group)) throw new Error("분류 번호 오류");
+  const b = await c24Get(`/admin/categories/${catNo}/products?shop_no=${REC_SHOP}&display_group=${group}&limit=1000&${sortNonce()}`);
+  const rows = (b.products ?? []) as Record<string, unknown>[];
+  if (rows.length >= 1000) throw new Error("상품이 1000개 이상인 분류는 다루지 않아요");
+  return rows.map((p) => ({ product_no: Number(p.product_no), sequence_no: Number(p.sequence_no) || 0, auto_sort: p.auto_sort === true, fixed_sort: p.fixed_sort === true, sold_out: p.sold_out === true, not_for_sale: p.not_for_sale === true }));
+}
+// 막을 분류 = 카페24 자동 진열 목록(분류의 추천상품 영역에 걸린 것)을 지금 읽은 것. 상품 수·집계 일수는 autodisp_config 'rule'
+async function adExcluded(): Promise<AdExcluded> {
+  const r = await sb(`autodisp_config?k=eq.rule&select=v`);
+  if (!r.ok) throw new Error("자동 진열 설정을 읽지 못했어요");
+  const v = ((await r.json())[0]?.v ?? {}) as Record<string, unknown>;
+  const count = Math.min(20, Math.max(1, Math.round(Number(v.count)) || 10));
+  const days = Math.min(30, Math.max(1, Math.round(Number(v.days)) || 7));
+  let live: number[] = [], liveError: string | null = null;
+  try {
+    const b = await c24Get(`/admin/autodisplay?shop_no=${REC_SHOP}&limit=100&${sortNonce()}`);
+    live = ((b.autodisplay ?? []) as Record<string, unknown>[])
+      .filter((x) => Number(x.display_group) === REC_GROUP && x.use_main !== "T")
+      .map((x) => Number(x.category_no)).filter((n) => Number.isInteger(n) && n > 0);
+  } catch (e) { liveError = userMsg(e).slice(0, 200); }
+  return { live, liveError, count, days };
+}
+async function recGuard(catNo: number, user: AdUser): Promise<RecGuard> {
+  if (user.role !== "admin" || user.id === "npm") throw new Error("관리자만 실행할 수 있습니다");
+  if (!Number.isInteger(catNo) || catNo <= 0) throw new Error("분류 번호 오류");
+  const ex = await adExcluded();
+  if (ex.liveError) throw new Error("카페24 자동 진열 목록을 읽지 못해 실행하지 않았어요");
+  if (ex.live.includes(catNo)) throw new Error("카페24 자동 진열 중인 분류라 바꾸지 않습니다");
+  const [g1, g2] = await Promise.all([recList(catNo, 1), recList(catNo, REC_GROUP)]);
+  const g: RecGuard = { catNo, role: user.role, members: new Set(g1.map((p) => p.product_no)), current: new Set(g2.map((p) => p.product_no)), at: Date.now() };
+  REC_GUARDS.add(g);
+  return g;
+}
+async function c24pRecWrite(op: "add" | "remove", catNo: number, productNo: number, guard: RecGuard, who: { name: string }): Promise<void> {
+  if (!REC_GUARDS.has(guard) || guard.catNo !== catNo || guard.role !== "admin" || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 추천상품 쓰기(확인 정보 없음)");
+  if (!Number.isInteger(catNo) || catNo <= 0 || !Number.isInteger(productNo) || productNo <= 0) throw new Error("허용되지 않은 추천상품 쓰기(번호)");
+  let path: string, method: "POST" | "DELETE", payload: string | undefined;
+  if (op === "add") {
+    if (!guard.members.has(productNo)) throw new Error(`이 분류의 일반상품 목록에 없는 상품은 추천 영역에 넣지 않습니다 (상품번호 ${productNo})`);
+    path = `/admin/categories/${catNo}/products`; method = "POST";
+    payload = JSON.stringify({ shop_no: REC_SHOP, request: { display_group: REC_GROUP, product_no: [productNo] } });
+  } else if (op === "remove") {
+    if (!guard.current.has(productNo)) throw new Error(`지금 추천 영역에 없는 상품은 빼지 않습니다 (상품번호 ${productNo})`);
+    path = `/admin/categories/${catNo}/products/${productNo}?display_group=${REC_GROUP}&shop_no=${REC_SHOP}`; method = "DELETE";
+  } else throw new Error("허용되지 않은 추천상품 쓰기(종류)");
+  let tok = await accessToken();
+  let last: Response | null = null;
+  for (let i = 0; i < 6; i++) {
+    try {
+      last = await fetch(`${API_BASE}${path}`, { method, headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json", "X-Cafe24-Api-Version": API_VERSION }, body: payload });
+    } catch {
+      await writeLog({ by_name: who.name, npm_id: null, method, path, status: 0, ok: false, note: "자동 진열 — 연결 끊김(응답 없음)" });
+      throw new Error(NET_MSG);
+    }
+    if (last.status === 401 && i === 0) { tok = await accessToken(true); continue; }
+    if (last.status === 429) { await sleep(Number(last.headers.get("Retry-After")) * 1000 || 1000 * 2 ** i); continue; }
+    break;
+  }
+  const res = last!;
+  const out = await res.json().catch(() => ({})) as Record<string, unknown>;
+  await writeLog({ by_name: who.name, npm_id: null, method, path, status: res.status, ok: res.ok, note: res.ok ? "자동 진열" : "자동 진열 — " + JSON.stringify(out.error ?? out).slice(0, 460) });
+  if (!res.ok) throw new Error(`카페24 ${res.status}: ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
+}
+const AD_DEPS: AdDeps = { get: c24Get, sb, recList, recGuard, recWrite: c24pRecWrite, excluded: adExcluded };
+// 응답을 기다리게 하지 않고 뒤에서 끝까지 돌린다(예약 호출은 몇 초 뒤 끊기므로). 그 기능이 없는 환경이면 그냥 기다린다
+async function inBackground(p: Promise<unknown>): Promise<void> {
+  const er = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (er?.waitUntil) er.waitUntil(p); else await p;
+}
+
 // ═══ 3단계: 구글 드라이브 사진 → 상세설명·대표이미지 (2026-11-25) ═══
 // 드라이브 읽기는 상품관리 서버가 한다(구글 서비스 계정 키가 그쪽 Vercel에 있음) — 여기는 받은 사진을 카페24에 넣기만.
 // 허용 형식(Map — 객체 프로토타입 키로 우회되지 않게, 보안 검토 2026-11-25) + 앞 바이트 + 카페24가 돌려준 확장자
@@ -687,6 +770,8 @@ Deno.serve(async (req) => {
         await accessToken(true);
         const n = await getToken(PROVIDER);
         await stateSet("refresh", { ok: true, refresh_expires_at: n?.refresh_expires_at ?? null });
+        // 자동 진열 '매일 자동'(2026-12-16): 이 예약(매일 03:10 KST)이 토큰을 갱신한 뒤 이어서 돌린다 — 고른 분류가 없으면 아무것도 안 함. 결과는 autodisp_config 'daily_last'
+        await inBackground(runDaily(AD_DEPS, req).catch(() => null));
         return json({ ok: true });
       } catch (e) {
         await stateSet("refresh", { ok: false, error: String(e).slice(0, 300) });
@@ -712,6 +797,11 @@ Deno.serve(async (req) => {
     if (action && action.startsWith("sort_")) {
       if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
       return await handleCatsort(action, req, url, user, SORT_DEPS);
+    }
+    // 자동 진열(2026-12-08, 2026-12-16 되살림) — 관리자 로그인만(상품관리 서버 비밀키로는 못 부른다). 내용은 autodisp.ts
+    if (action && action.startsWith("autod_")) {
+      if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
+      return await handleAutodisp(action, req, url, user, AD_DEPS);
     }
     // 오늘출발 자동화(2026-12-16) — 관리자 로그인만. 내용은 today.ts
     if (action && action.startsWith("today_")) {
