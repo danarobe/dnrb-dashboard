@@ -37,7 +37,7 @@
 import { handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
 import { handleAutodisp, runDaily, type AdDeps, type AdExcluded, type AdUser, type RecGuard, type RecRow } from "./autodisp.ts";
 import { handleCatsort, type SortCat, type SortDeps, type SortGuard, type SortRow, type SortUser } from "./catsort.ts";
-import { handleToday, handleTodayCs, TODAY_CS_ACTIONS, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
+import { handleToday, handleTodayCs, handleTodayPc, TODAY_CS_ACTIONS, TODAY_PC_ACTIONS, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
 import { MAX_SUMMARY, stripSentence } from "./todaylogic.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID") ?? "";
@@ -294,8 +294,9 @@ async function sortCat(catNo: number): Promise<SortCat | null> {
   const type = String((c.product_display_scope === "G" ? c.normal_product_display_type : c.product_display_type) ?? "");
   return { no: catNo, name: String(c.category_name ?? "").trim(), full_name: parts.length ? parts.join(" › ") : String(c.category_name ?? "").trim(), use_display: c.use_display === "T", type, ok: type === "U" };
 }
+const sortRoleOk = (role: string, catNo: number) => role === "admin" || (role === "cs-today" && catNo === TODAY_CAT);   // cs-today = CS팀이 자기 PC에서 오늘출발 실행(64번만)
 async function sortGuard(catNo: number, user: SortUser): Promise<SortGuard> {
-  if (user.role !== "admin" || user.id === "npm") throw new Error("관리자만 적용할 수 있습니다");
+  if (!sortRoleOk(user.role, catNo) || user.id === "npm") throw new Error("관리자만 적용할 수 있습니다");
   const cat = await sortCat(catNo);
   if (!cat) throw new Error("카페24에 없는 분류예요");
   if (!cat.ok) throw new Error("이 분류는 카페24 진열방식이 '사용자지정'이 아니라서 순서를 바꾸지 않습니다");
@@ -310,7 +311,7 @@ async function sortLogFlush(): Promise<void> {
   try { await sb(`c24p_log`, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) }); } catch { /* 기록 실패는 쓰기 결과를 바꾸지 않음 */ }
 }
 async function c24pSortWrite(catNo: number, productNo: number, sequence: number, guard: SortGuard, who: { name: string }): Promise<void> {
-  if (!SORT_GUARDS.has(guard) || guard.catNo !== catNo || guard.role !== "admin" || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 진열 순서 쓰기(확인 정보 없음)");
+  if (!SORT_GUARDS.has(guard) || guard.catNo !== catNo || !sortRoleOk(guard.role, catNo) || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 진열 순서 쓰기(확인 정보 없음)");
   if (!Number.isInteger(catNo) || catNo <= 0 || !Number.isInteger(productNo) || productNo <= 0) throw new Error("허용되지 않은 진열 순서 쓰기(번호)");
   if (!guard.members.has(productNo)) throw new Error(`이 분류의 일반상품 목록에 없는 상품은 순서를 바꾸지 않습니다 (상품번호 ${productNo})`);
   if (!Number.isInteger(sequence) || sequence < 1 || sequence > guard.members.size) throw new Error("허용되지 않은 진열 순서 쓰기(순서 번호)");
@@ -347,13 +348,13 @@ const TODAY_CAT = 64;
 const TODAY_SHOP = 1;
 const TODAY_GUARDS = new WeakSet<TodayGuard>();
 function todayGuard(ops: TodayOp[], before: Map<number, string>, user: SortUser): TodayGuard {
-  if (user.role !== "admin" || user.id === "npm") throw new Error("관리자만 적용할 수 있습니다");
+  if (!sortRoleOk(user.role, TODAY_CAT) || user.id === "npm") throw new Error("관리자만 적용할 수 있습니다");
   const g: TodayGuard = { role: user.role, ops: new Map(ops.map((o) => [o.no, o])), before: new Map(before), at: Date.now() };
   TODAY_GUARDS.add(g);
   return g;
 }
 async function c24pTodayWrite(op: TodayOp, guard: TodayGuard, who: { name: string }): Promise<void> {
-  if (!TODAY_GUARDS.has(guard) || guard.role !== "admin" || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 오늘출발 쓰기(확인 정보 없음)");
+  if (!TODAY_GUARDS.has(guard) || !sortRoleOk(guard.role, TODAY_CAT) || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 오늘출발 쓰기(확인 정보 없음)");
   if (!Number.isInteger(op.no) || op.no <= 0 || guard.ops.get(op.no) !== op) throw new Error("허용되지 않은 오늘출발 쓰기(계획에 없는 상품)");
   const before = guard.before.get(op.no);
   if (before === undefined) throw new Error("허용되지 않은 오늘출발 쓰기(지금 값을 모름)");
@@ -800,6 +801,10 @@ Deno.serve(async (req) => {
         if (action && TODAY_CS_ACTIONS.includes(action) && await isCsTeam(u)) {
           try { return await handleTodayCs(action, req, u, TODAY_DEPS); } catch (e) { return json({ error: userMsg(e) }, 500); }
         }
+        // 예외 둘: CS팀이 자기 PC에서 직접 실행(대표 맥 없이) — 역할 이름 'cs-today' 는 여기서만 붙고, 쓰기 통로는 이 역할에 오늘출발(64)만 허용한다
+        if (action && TODAY_PC_ACTIONS.includes(action) && await isCsTeam(u)) {
+          try { return await handleTodayPc(action, req, { id: u.id, name: u.name, role: "cs-today" }, TODAY_DEPS); } catch (e) { return json({ error: userMsg(e) }, 500); }
+        }
         return json({ error: "관리자만 쓸 수 있습니다" }, 403);
       }
       user = u;
@@ -818,7 +823,7 @@ Deno.serve(async (req) => {
     // 오늘출발 자동화(2026-12-16) — 관리자 로그인만. 내용은 today.ts
     if (action && action.startsWith("today_")) {
       if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
-      try { return await handleToday(action, req, url, user, TODAY_DEPS); }
+      try { return TODAY_PC_ACTIONS.includes(action) ? await handleTodayPc(action, req, user, TODAY_DEPS) : await handleToday(action, req, url, user, TODAY_DEPS); }
       catch (e) { return json({ error: userMsg(e) }, 500); }
     }
 
