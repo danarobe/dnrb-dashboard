@@ -239,13 +239,13 @@ export async function handleToday(action: string, req: Request, url: URL, user: 
 
     // 2단계: 순서 — 최근 7일 주문수량 많은 순(되돌리기는 예전 순서)
     //   카페24는 상품을 넣고 뺀 것이 분류 목록에 조금 늦게 나타난다(2026-12-16 첫 시험: 방금 뺀 상품이 목록에 남아 있어 순서 쓰기가 422로 멈춤)
-    //   → 넣은 것은 있고 뺀 것은 없는 목록이 **두 번 이어서** 나올 때까지 기다린다(한 요청에 약 20초, 여섯 번까지)
+    //   → 넣은 것은 있고 뺀 것은 없는 목록이 **두 번 이어서** 나올 때까지 기다린다(한 요청에 약 20초, 열두 번까지 — 실측 30~60초)
     const pause = deps.pause ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const adds = run.ops.filter((o) => o.member === "add").map((o) => o.no), dels = run.ops.filter((o) => o.member === "remove").map((o) => o.no);
     const settled = (rows: SortRow[]) => { const s = new Set(rows.map((r) => r.product_no)); return adds.every((n) => s.has(n)) && dels.every((n) => !s.has(n)); };
     const waitMore = async () => {
       const w = (Number(run.info?.waits) || 0) + 1;
-      if (w > 6) return await fail("카페24 분류 목록에 넣고 뺀 상품이 2분 넘게 반영되지 않았어요 — 잠시 뒤 다시 실행해 주세요");
+      if (w > 12) return await fail("카페24 분류 목록에 넣고 뺀 상품이 4분 넘게 반영되지 않았어요 — 잠시 뒤 다시 실행해 주세요");
       await runPatch(deps, id, { info: { ...(run.info ?? {}), waits: w } });
       return json({ done: false, phase: "order", progress: run.sort_done, total: run.sort_target?.length ?? 0, waiting: true });
     };

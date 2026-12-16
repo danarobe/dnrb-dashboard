@@ -15200,7 +15200,7 @@ function todayPrevPaint() {
       <td style="min-width:170px;"><span style="display:flex;gap:8px;align-items:center;">${x.img ? `<img src="${escHtml(x.img)}" alt="" loading="lazy" style="width:38px;height:48px;object-fit:cover;border-radius:6px;">` : ''}<span><b>${escHtml(x.name)}</b>${x.reason ? `<br><span style="color:#b91c1c;font-size:.72rem;">${escHtml(x.reason)}</span>` : ''}</span></span></td>
       <td style="min-width:150px;">${x.opts.map(o => `<span class="td-opt${o.ok ? ' on' : ''}">${escHtml(o.label)} <b>${fmt(o.avail)}</b></span>`).join('') || '—'}</td><td style="text-align:right;">${fmt(x.qty)}</td>
       <td style="min-width:200px;">${x.before !== x.after ? `<span style="color:#6b7280;text-decoration:line-through;">${escHtml(x.before || '(비어 있음)')}</span><br>` : ''}<span>${escHtml(x.after || '(비움)')}</span></td>
-      <td><button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;" onclick="todayExclude(${x.no}, true)" title="오늘출발에 넣지 않을 상품으로 정해요">제외</button></td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:.8rem;color:#6b7280;padding:8px 0;">해당하는 상품이 없어요.</div>'}`;
+      <td><button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;white-space:nowrap;" onclick="todayExclude(${x.no}, true)" title="오늘출발에 넣지 않을 상품으로 정해요">제외</button></td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:.8rem;color:#6b7280;padding:8px 0;">해당하는 상품이 없어요.</div>'}`;
 }
 function todayUnHtml(list) {
   if (!list.length) return '<div style="font-size:.8rem;color:#6b7280;">모두 맞았어요.</div>';
