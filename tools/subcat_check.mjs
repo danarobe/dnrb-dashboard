@@ -11,6 +11,8 @@ const cats = new Map([[24, 'OUTER', 1], [25, 'TOP', 1], [55, 'knit', 25], [32, '
 eq('아래 분류에만 있어도 종류를 찾음', [...S.typesOf([55, 116], cats)], ['TOP']);
 eq('두 종류에 걸친 상품', [...S.typesOf([24, 55], cats)].sort(), ['OUTER', 'TOP']);
 eq('종류가 없는 상품', [...S.typesOf([116, 49], cats)], []);
+eq('종류 대분류에 없으면 다른 기획 분류의 중분류 이름으로', [...S.typesOf([116, 49, 111], cats)], ['BOTTOM']);
+eq('종류 대분류에 있으면 그쪽만', [...S.typesOf([55, 111], cats)], ['TOP']);
 
 const subs116 = () => [{ no: 130, name: 'SET', members: [1] }, { no: 131, name: 'OUTER', members: [2] }, { no: 132, name: 'TOP', members: [3, 9] }, { no: 135, name: 'ACC', members: [] }];
 const info = new Map([[4, { name: '니트', cats: [55] }], [5, { name: '[SET] 니트 스커트', cats: [55, 26] }], [6, { name: '코트 겸 니트', cats: [24, 55] }], [7, { name: '원피스', cats: [32] }], [8, { name: '이상한 상품', cats: [116] }]]);
