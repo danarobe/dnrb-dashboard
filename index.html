@@ -15498,7 +15498,7 @@ function todayPaintRun() {
   const btn = $('today-run-btn'), box = $('today-status'), wb = $('today-worker'); if (!btn) return;
   const can = autoCanRun(), alive = todayAlive(), r = todayState.runs[0], busy = gmallBusy(r), other = (todayState.all || []).some(x => x.kind !== 'today_ship' && gmallBusy(x));
   btn.disabled = !can || !alive || busy || other || !!todayState.busy; btn.style.opacity = btn.disabled ? '.6' : '1';
-  btn.title = !can ? '지금은 대표 계정만 누를 수 있어요' : !alive ? '대표 맥이 꺼져 있어요' : other ? '다른 자동화가 도는 중이에요 — 끝나면 누를 수 있어요' : '셀메이트 주문 처리부터 쇼핑몰 적용까지 한 번에 (약 4~6분)';
+  btn.title = !can ? '지금은 대표 계정만 누를 수 있어요' : !alive ? '대표 맥이 꺼져 있어요' : other ? '다른 자동화가 도는 중이에요 — 끝나면 누를 수 있어요' : '셀메이트 주문 처리부터 쇼핑몰 적용까지 한 번에 (약 6~10분)';
   btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : '<i class="fa-solid fa-play"></i> 오늘출발 자동화';
   wb.style.display = can && todayState.worker && !alive ? '' : 'none'; wb.innerHTML = '<b style="color:#b91c1c;">대표 맥이 꺼져 있어요</b> — 맥을 켜면 1분 안에 버튼이 살아나요.';
   box.className = 'td-box' + (busy ? ' run' : r && r.status === 'failed' ? ' bad' : r ? ' ok' : '');
@@ -15510,7 +15510,7 @@ function todayPaintRun() {
 }
 async function todayRun() {
   if (!autoCanRun()) { showToast('지금은 대표 계정만 누를 수 있어요'); return; }
-  if (!confirm('오늘출발 자동화를 시작할까요?\n\n셀메이트에서 카페24 주문을 가져와 STEP 1 ~ 2를 처리한 뒤,\n오늘출발 분류·요약설명·순서를 쇼핑몰에 바로 적용해요. (약 4~6분)')) return;
+  if (!confirm('오늘출발 자동화를 시작할까요?\n\n셀메이트에서 카페24 주문을 가져와 STEP 1 ~ 2를 처리한 뒤,\n오늘출발 분류·요약설명·순서를 쇼핑몰에 바로 적용해요. (약 6~10분)')) return;
   try { await dbProxy('automation_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind: 'today_ship', status: 'requested', requested_by: SESSION.id, requested_by_name: SESSION.name }) }); showToast('요청했어요 — 맥이 10초 안에 시작해요'); }
   catch (e) { showToast('요청 실패: ' + e.message); }
   await todayRefresh();
