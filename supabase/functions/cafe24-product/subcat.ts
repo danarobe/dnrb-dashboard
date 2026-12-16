@@ -41,11 +41,14 @@ const MAX_READ = 80;   // 한 번에 분류를 읽어 볼 상품 수 — 넘으�
 const nonce = () => `_=${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
 // 상품이 속한 분류들 → 종류 이름들(그 분류나 윗분류가 OUTER·TOP·ONE-PIECE·BOTTOM·ACC 대분류인 것)
+//   종류 대분류에 아예 없는 상품(실측 2026-12-16: MADE·SIZE PICK 에만 등록된 원피스)은 이미 들어 있는 다른 기획 분류의 중분류 이름(예: MADE › ONE-PIECE)으로 본다
+const BASE_NAMES = new Set(Object.values(BASE));
 export function typesOf(catNos: number[], cats: Map<number, Cat>): Set<string> {
   const out = new Set<string>();
   for (let c of catNos) {
     for (let i = 0; i < 5 && c > 1; i++) { if (BASE[c]) { out.add(BASE[c]); break; } c = cats.get(c)?.parent ?? 0; }
   }
+  if (!out.size) for (const c of catNos) { const nm = (cats.get(c)?.name ?? "").trim().toUpperCase(); if (BASE_NAMES.has(nm)) out.add(nm); }
   return out;
 }
 // 대분류에는 있는데 어느 중분류에도 없는 상품
