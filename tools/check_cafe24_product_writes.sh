@@ -1,7 +1,7 @@
 #!/bin/bash
 # 배포 전 검사 (2026-11-25): 상품 등록 전용 카페24 앱(cafe24-product)의 안전장치가 그대로인지 본다.
 #   - 상품 쓰기 권한(mall.write_product)과 그 토큰(api_tokens provider='cafe24p')은 cafe24-product 함수 안에서만 쓴다
-#   - 카페24로 값을 보내는 곳은 c24pWrite(상품 등록) + c24pSortWrite(카테고리별 진열 — 2026-12-15 대표 승인) 둘(+ 토큰 교환), DELETE·PATCH 없음
+#   - 카페24로 값을 보내는 곳은 c24pWrite(상품 등록) + c24pSortWrite(카테고리별 진열 — 2026-12-15 대표 승인) + c24pTodayWrite(오늘출발 자동화 — 2026-12-16 대표 승인) 셋(+ 토큰 교환), DELETE·PATCH 없음
 #   - c24pSortWrite 는 분류 일반상품 목록(display_group 1)·한국몰(shop_no 1)의 순서 번호(sequence)만, 한 번에 상품 1개, PUT 하나
 #   - 상품 만들기는 진열·판매 'F' 고정, 상품번호가 든 쓰기는 이 시스템이 만든 상품(c24p_registry)만
 # 사용: bash tools/check_cafe24_product_writes.sh   (check_cafe24_writes.sh 가 끝에서 같이 부른다)
@@ -14,10 +14,10 @@ code=$(grep -v '^\s*//' "$F")
 #    (우리 DB로 가는 sb(…) 줄의 PATCH 는 기록 갱신이라 제외 — 카페24로 가는 쓰기는 c24pWrite 의 POST/PUT 뿐)
 echo "$code" | grep -n -E '"(DELETE|PATCH)"|method: *"(DELETE|PATCH)"' | grep -v 'await sb(`c24p_' | grep -q . && { echo "위반: cafe24-product 에 카페24용 DELETE/PATCH 가 있습니다"; bad=1; }
 grep -n 'await sb(`c24p_' "$F" | grep -q 'API_BASE' && { echo "위반: sb() 가 카페24 주소를 씁니다"; bad=1; }
-# ② 카페24 주소로 fetch 하는 곳 = tokenRequest(토큰)·c24Get(읽기)·c24pWrite(상품 등록 쓰기)·c24pSortWrite(진열 순서 쓰기) 네 군데뿐
-n=$(grep -c 'fetch(`${API_BASE}' "$F"); [ "$n" = 4 ] || { echo "위반: 카페24 주소 fetch 가 $n 곳입니다(허용 4: 토큰·읽기·상품 등록 쓰기·진열 순서 쓰기)"; bad=1; }
-[ "$(grep -c 'fetch(' "$F")" = 5 ] || { echo "위반: fetch 가 5곳이 아닙니다(카페24 4 + 우리 DB sb 1)"; bad=1; }
-for fn in tokenRequest c24Get c24pWrite c24pSortWrite; do
+# ② 카페24 주소로 fetch 하는 곳 = tokenRequest(토큰)·c24Get(읽기)·c24pWrite(상품 등록 쓰기)·c24pSortWrite(진열 순서 쓰기)·c24pTodayWrite(오늘출발 쓰기) 다섯 군데뿐
+n=$(grep -c 'fetch(`${API_BASE}' "$F"); [ "$n" = 5 ] || { echo "위반: 카페24 주소 fetch 가 $n 곳입니다(허용 5: 토큰·읽기·상품 등록 쓰기·진열 순서 쓰기·오늘출발 쓰기)"; bad=1; }
+[ "$(grep -c 'fetch(' "$F")" = 6 ] || { echo "위반: fetch 가 6곳이 아닙니다(카페24 5 + 우리 DB sb 1)"; bad=1; }
+for fn in tokenRequest c24Get c24pWrite c24pSortWrite c24pTodayWrite; do
   s=$(grep -n "^async function $fn" "$F" | cut -d: -f1); e=$(awk -v s="$s" 'NR>s && /^}/ {print NR; exit}' "$F")
   [ -n "$s" ] || { echo "위반: $fn 함수가 없습니다"; bad=1; continue; }
   c=$(sed -n "${s},${e}p" "$F" | grep -c 'fetch(`${API_BASE}'); [ "$c" = 1 ] || { echo "위반: $fn 안의 카페24 fetch 가 $c 곳"; bad=1; }
@@ -68,4 +68,31 @@ acode=$(grep -v '^\s*//' "$A")
 echo "$acode" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: catsort.ts 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }
 [ "$(echo "$acode" | grep -c 'fetch(')" = 1 ] && echo "$acode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: catsort.ts 의 fetch 가 판매 수량 집계 한 곳이 아닙니다"; bad=1; }
 echo "$acode" | grep -q 'if (user.role !== "admin") return json' || { echo "위반: catsort.ts 의 관리자 검사가 없습니다"; bad=1; }
-[ "$bad" = 0 ] && echo "OK — 상품 등록용 앱: 상품 등록 쓰기(숨김 고정·내 상품만) + 진열 순서 쓰기(분류 일반상품 목록·한국몰의 순서 번호만) · DELETE 없음" || exit 1
+# ⑧ 오늘출발 자동화(2026-12-16): 쓰기 통로 c24pTodayWrite 의 고정값·확인 절차가 그대로인지
+ts=$(grep -n "^async function c24pTodayWrite" "$F" | cut -d: -f1); te=$(awk -v s="$ts" 'NR>s && /^}/ {print NR; exit}' "$F")
+[ -n "$ts" ] && [ -n "$te" ] || { echo "위반: c24pTodayWrite 함수가 없습니다"; bad=1; ts=1; te=1; }
+td=$(sed -n "${ts},${te}p" "$F")
+grep -q '^const TODAY_CAT = 64;$' "$F" || { echo "위반: TODAY_CAT 이 64(오늘출발)가 아닙니다"; bad=1; }
+grep -q '^const TODAY_SHOP = 1;$' "$F" || { echo "위반: TODAY_SHOP 이 1(한국몰)이 아닙니다"; bad=1; }
+echo "$td" | grep -q 'if (!TODAY_GUARDS.has(guard) || guard.role !== "admin" || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pTodayWrite 의 확인 정보 검사가 바뀌었습니다"; bad=1; }
+echo "$td" | grep -q 'guard.ops.get(op.no) !== op) throw' || { echo "위반: 계획에 든 상품인지 검사가 없습니다"; bad=1; }
+echo "$td" | grep -q 'stripSentence(op.summary).trim() !== stripSentence(before).trim()) throw' || { echo "위반: 요약설명의 다른 문구를 지키는 검사가 없습니다"; bad=1; }
+echo "$td" | grep -q 'const path = `/admin/products/${op.no}`;' || { echo "위반: c24pTodayWrite 주소가 바뀌었습니다"; bad=1; }
+echo "$td" | grep -q 'const payload = JSON.stringify({ shop_no: TODAY_SHOP, request });' || { echo "위반: c24pTodayWrite 본문이 바뀌었습니다"; bad=1; }
+[ "$(echo "$td" | grep -o 'request\.[a-z_]*' | sort -u | tr '\n' ' ')" = 'request.add_category_no request.delete_category_no request.summary_description ' ] || { echo "위반: c24pTodayWrite 가 정해진 세 칸 말고 다른 칸을 보냅니다"; bad=1; }
+echo "$td" | grep -q 'request.add_category_no = \[{ category_no: TODAY_CAT, recommend: "F", new: "F" }\];' && echo "$td" | grep -q 'request.delete_category_no = \[TODAY_CAT\];' || { echo "위반: 넣고 빼는 분류가 오늘출발로 고정돼 있지 않습니다"; bad=1; }
+[ "$(echo "$td" | grep -o 'method: *"[A-Z]*"' | sort -u | tr -d ' ')" = 'method:"PUT"' ] || { echo "위반: c24pTodayWrite 안에 PUT 말고 다른 메서드가 있습니다"; bad=1; }
+[ "$(grep -c 'TODAY_GUARDS.add(' "$F")" = 1 ] || { echo "위반: 확인 정보(TODAY_GUARDS)를 만드는 곳이 한 군데가 아닙니다"; bad=1; }
+hs=$(grep -n "^function todayGuard" "$F" | cut -d: -f1); he=$(awk -v s="$hs" 'NR>s && /^}/ {print NR; exit}' "$F"); h=$(sed -n "${hs},${he}p" "$F")
+echo "$h" | grep -q 'TODAY_GUARDS.add(g);' && echo "$h" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: todayGuard 의 관리자 검사가 없습니다"; bad=1; }
+[ "$(echo "$code" | grep -c 'c24pTodayWrite')" = 2 ] || { echo "위반: c24pTodayWrite 를 쓰는 곳이 정의 + TODAY_DEPS 한 곳이 아닙니다"; bad=1; }
+[ "$(grep -c 'if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);' "$F")" = 2 ] || { echo "위반: 진열·오늘출발을 상품관리 비밀키로 못 부르게 하는 검사가 둘이 아닙니다"; bad=1; }
+for A in supabase/functions/cafe24-product/today.ts supabase/functions/cafe24-product/todaylogic.ts; do
+  [ -f "$A" ] || { echo "위반: $A 없음"; bad=1; continue; }
+  grep -v '^\s*//' "$A" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: $A 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }
+done
+tcode=$(grep -v '^\s*//' supabase/functions/cafe24-product/today.ts)
+[ "$(echo "$tcode" | grep -c 'fetch(')" = 1 ] && echo "$tcode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: today.ts 의 fetch 가 판매 수량 집계 한 곳이 아닙니다"; bad=1; }
+grep -q 'fetch(' supabase/functions/cafe24-product/todaylogic.ts && { echo "위반: todaylogic.ts 는 계산만 해야 합니다"; bad=1; }
+echo "$tcode" | grep -q 'if (user.role !== "admin") return json' || { echo "위반: today.ts 의 관리자 검사가 없습니다"; bad=1; }
+[ "$bad" = 0 ] && echo "OK — 상품 등록용 앱: 상품 등록 쓰기(숨김 고정·내 상품만) + 진열 순서 쓰기(분류 일반상품 목록·한국몰의 순서 번호만) + 오늘출발 쓰기(요약설명의 당일 출고 문장·오늘출발 분류만) · DELETE 없음" || exit 1

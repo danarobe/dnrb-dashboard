@@ -1,0 +1,310 @@
+// ═══════════════════════════════════════════════
+// 오늘출발 자동화 (2026-12-16 대표 요청 — CS팀 오전 업무)
+//   ① 셀메이트 가용재고(현재재고 − 미발송)가 기준(기본 7개) 이상인 옵션이 있는 상품을 '오늘출발'(64) 분류에 넣고,
+//      요약설명에 '15시 이전 단독 주문 시 당일 출고 (그 옵션들)'을 적는다. 다른 문구("1+1할인 /" 등)는 글자 그대로 둔다
+//   ② 기준 아래로 떨어진 상품은 분류에서 빼고 그 문장만 지운다
+//   ③ 마지막에 오늘출발 목록을 최근 7일(오늘 포함 7일 전 ~ 오늘) 주문수량 많은 순으로 세운다
+//   국문몰(shop 1)만. 재고는 대표 맥(~/daily-ops)이 셀메이트 주문관리 STEP1~2 를 끝낸 뒤 받아 올린 made_check_files(kind=cell).
+//
+// 계산은 todaylogic.ts(네트워크 없음), 이 파일은 카페24에 직접 요청하지 않는다 — 읽기·쓰기는 index.ts 가 넘겨준 함수(deps)로만.
+//   쓰기 통로 = index.ts 의 c24pTodayWrite(요약설명의 그 문장 + 오늘출발 분류 소속만) 와 카테고리별 진열의 c24pSortWrite(순서 번호만).
+//
+// 액션 (모두 관리자 로그인만)
+//   GET  ?action=today_state                        설정·최근 기록·재고 파일 정보
+//   GET  ?action=today_preview                      지금 올라와 있는 재고로 계산만 (카페24 읽기만)
+//   POST ?action=today_start {file_name?, force?, only?[]}   계산해서 실행 시작 → {run_id,…}. 재고 파일이 3시간 넘었거나 이상하면 409
+//   POST ?action=today_revert_start {run_id}        가장 최근 실행을 되돌리기 시작(문장·분류 소속·순서)
+//   POST ?action=today_step {run_id}                다음 몇 개 보내기 → {done, phase, progress, total[, result]}
+//   POST ?action=today_config {min_qty?, excluded?, links?}
+//   GET  ?action=today_find&q=                      셀메이트 상품 이름 찾기(직접 연결용)
+//   GET  ?action=today_detail&run_id=               기록 하나 자세히
+// ═══════════════════════════════════════════════
+import { json } from "../_shared/util.ts";
+import type { SortDeps, SortGuard, SortRow, SortUser } from "./catsort.ts";
+import { applySentence, type CellRow, type CProduct, extractSentence, makePlan, type Plan, planStop, stripSentence } from "./todaylogic.ts";
+
+export type TodayOp = { no: number; summary?: string; member?: "add" | "remove" };
+export type TodayGuard = { role: string; ops: Map<number, TodayOp>; before: Map<number, string>; at: number };
+export type TodayDeps = SortDeps & {
+  cat64: number;
+  todayGuard(ops: TodayOp[], before: Map<number, string>, user: SortUser): TodayGuard;
+  todayWrite(op: TodayOp, guard: TodayGuard, who: { name: string }): Promise<void>;
+};
+type Rule = { min_qty: number; excluded: number[]; links: Record<string, string> };
+type Snap = { name: string; price: string; display: string; selling: string; sold_out: string };
+type RunOp = { no: number; name: string; member: "add" | "remove" | null; sentence: string | null; before: string; after: string; snap: Snap | null; restore?: string };
+type Run = Record<string, unknown> & { id: number; kind: "apply" | "revert"; by_id: string; status: string; ops: RunOp[]; before_order: number[]; sales: Record<string, [number, number]>; sort_target: number[] | null; op_done: number; sort_done: number; note: string | null; info: Record<string, unknown> | null };
+
+const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const OP_STEP = 25, SORT_STEP = 40, STALE = 3 * 60e3, FILE_MAX = 3 * 3600e3, SALES_DAYS = 7;
+const FIELDS = "product_no,product_name,summary_description,supply_product_name,display,selling,sold_out,price,list_image";
+const nonce = () => `_=${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const kstToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+const addDays = (d: string, n: number) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const tierOf = (r: SortRow) => r.sold_out ? (r.not_for_sale ? 3 : 2) : r.not_for_sale ? 1 : 0;   // 카페24가 화면에서 다시 세우는 묶음(catsort.ts 와 같음)
+const tiered = (order: number[], rows: SortRow[]) => { const t = new Map(rows.map((r) => [r.product_no, tierOf(r)])); return order.map((n, i) => ({ n, i })).sort((a, b) => (t.get(a.n) ?? 0) - (t.get(b.n) ?? 0) || a.i - b.i).map((x) => x.n); };
+const sameSet = (a: number[], b: number[]) => a.length === b.length && new Set([...a, ...b]).size === a.length;
+const snapOf = (p: Record<string, unknown>): Snap => ({ name: String(p.product_name ?? ""), price: String(p.price ?? ""), display: String(p.display ?? ""), selling: String(p.selling ?? ""), sold_out: String(p.sold_out ?? "") });
+
+async function loadRule(deps: TodayDeps): Promise<Rule> {
+  const r = await deps.sb(`today_config?k=eq.rule&select=v`);
+  if (!r.ok) throw new Error("오늘출발 설정을 읽지 못했어요");
+  const v = ((await r.json())[0]?.v ?? {}) as Record<string, unknown>;
+  const q = Number(v.min_qty);
+  return { min_qty: Number.isInteger(q) && q >= 1 ? q : 7, excluded: (Array.isArray(v.excluded) ? v.excluded : []).map(Number).filter((n) => Number.isInteger(n) && n > 0), links: (v.links && typeof v.links === "object" ? v.links : {}) as Record<string, string> };
+}
+async function loadCell(deps: TodayDeps): Promise<{ file_name: string; uploaded_at: string; rows: CellRow[] }> {
+  const r = await deps.sb(`made_check_files?kind=eq.cell&select=file_name,uploaded_at,rows`);
+  const x = r.ok ? (await r.json())[0] : null;
+  if (!x || !Array.isArray(x.rows)) throw new Error("셀메이트 재고 파일이 없어요 — 자동화를 실행하거나 주문 점검에 재고 파일을 올려 주세요");
+  return x;
+}
+const toProduct = (p: Record<string, unknown>): CProduct => ({
+  product_no: Number(p.product_no), product_name: String(p.product_name ?? ""), summary_description: String(p.summary_description ?? ""), supply_product_name: String(p.supply_product_name ?? ""),
+  display: String(p.display ?? ""), selling: String(p.selling ?? ""), sold_out: String(p.sold_out ?? ""), img: String(p.list_image ?? ""),
+  variants: ((p.variants ?? []) as Record<string, unknown>[]).map((v) => ({ display: String(v.display ?? ""), selling: String(v.selling ?? ""), values: ((v.options ?? []) as Record<string, unknown>[]).map((o) => String(o.value ?? "")) })),
+});
+// 진열·판매 중인 상품 전부(옵션 포함) + 오늘출발에 있는데 그 목록에 없는 상품(진열·판매를 끈 것)
+async function loadProducts(deps: TodayDeps, inCat: number[]): Promise<{ list: CProduct[]; raw: Map<number, Record<string, unknown>> }> {
+  const raw = new Map<number, Record<string, unknown>>();
+  for (let off = 0; off < 5000; off += 100) {
+    const b = await deps.get(`/admin/products?shop_no=1&display=T&selling=T&limit=100&offset=${off}&embed=variants&fields=${FIELDS},variants&${nonce()}`);
+    const L = (b.products ?? []) as Record<string, unknown>[];
+    for (const p of L) raw.set(Number(p.product_no), p);
+    if (L.length < 100) break;
+  }
+  const rest = inCat.filter((n) => !raw.has(n));
+  for (let i = 0; i < rest.length; i += 100) {
+    const b = await deps.get(`/admin/products?shop_no=1&product_no=${rest.slice(i, i + 100).join(",")}&limit=100&embed=variants&fields=${FIELDS},variants&${nonce()}`);
+    for (const p of (b.products ?? []) as Record<string, unknown>[]) raw.set(Number(p.product_no), p);
+  }
+  return { list: [...raw.values()].map(toProduct), raw };
+}
+async function readNow(deps: TodayDeps, list: number[]): Promise<Map<number, Record<string, unknown>>> {
+  const m = new Map<number, Record<string, unknown>>();
+  for (let i = 0; i < list.length; i += 100) {
+    const b = await deps.get(`/admin/products?shop_no=1&product_no=${list.slice(i, i + 100).join(",")}&limit=100&fields=${FIELDS}&${nonce()}`);
+    for (const p of (b.products ?? []) as Record<string, unknown>[]) m.set(Number(p.product_no), p);
+  }
+  return m;
+}
+async function sales(req: Request): Promise<{ map: Record<string, [number, number]>; start: string; end: string }> {
+  const end = kstToday(), start = addDays(end, -SALES_DAYS);
+  let res: Response;
+  try {
+    res = await fetch(`${SB_URL}/functions/v1/cafe24-analytics?action=summary&start_date=${start}&end_date=${end}`, { headers: { apikey: req.headers.get("apikey") ?? "", Authorization: req.headers.get("authorization") ?? "", "x-auth-token": req.headers.get("x-auth-token") ?? "" } });
+  } catch { throw new Error("최근 7일 주문수량을 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요"); }
+  const b = await res.json().catch(() => ({})) as Record<string, unknown>;
+  if (!res.ok || !Array.isArray(b.rows)) throw new Error("최근 7일 주문수량을 읽지 못했어요 — " + String(b.error ?? res.status).slice(0, 160));
+  const map: Record<string, [number, number]> = {};
+  for (const r of b.rows as Record<string, unknown>[]) map[String(r.product_no)] = [Number(r.order_qty) || 0, Number(r.order_count) || 0];
+  return { map, start, end };
+}
+const bySales = (s: Record<string, [number, number]>) => (a: number, b: number) => (s[b]?.[0] ?? 0) - (s[a]?.[0] ?? 0) || (s[b]?.[1] ?? 0) - (s[a]?.[1] ?? 0) || b - a;
+
+type Calc = { rule: Rule; cell: { file_name: string; uploaded_at: string; rows: CellRow[] }; g1: SortRow[]; plan: Plan; raw: Map<number, Record<string, unknown>>; sales: { map: Record<string, [number, number]>; start: string; end: string }; stop: { hard: string | null; soft: string | null }; products: number };
+async function calc(deps: TodayDeps, req: Request): Promise<Calc> {
+  const cat = await deps.cat(deps.cat64);
+  if (!cat || !/오늘\s*출발/.test(cat.name)) throw new Error("카페24에서 '오늘출발' 분류를 찾지 못했어요 — 분류 번호나 이름이 바뀐 것 같아요");
+  const [rule, cell, g1, sl] = await Promise.all([loadRule(deps), loadCell(deps), deps.list(deps.cat64, 1), sales(req)]);
+  const inCat = g1.map((r) => r.product_no), { list, raw } = await loadProducts(deps, inCat);
+  const plan = makePlan(list, cell.rows, new Set(inCat), rule);
+  const stop = planStop(plan, cell.rows.length, list.length);
+  if (!cat.ok) stop.hard = "오늘출발 분류의 진열방식이 '사용자지정'이 아니라서 순서를 세울 수 없어요 — 카페24에서 바꿔 주세요";
+  return { rule, cell, g1, plan, raw, sales: sl, stop, products: list.length };
+}
+async function runPatch(deps: TodayDeps, id: number, patch: Record<string, unknown>): Promise<void> {
+  const r = await deps.sb(`today_runs?id=eq.${id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }) });
+  if (!r.ok) throw new Error("오늘출발 기록을 저장하지 못했어요");
+}
+async function busy(deps: TodayDeps): Promise<string | null> {
+  const r = await deps.sb(`today_runs?status=eq.running&select=id,updated_at,by_name`);
+  if (!r.ok) throw new Error("오늘출발 기록을 읽지 못했어요");
+  for (const x of await r.json() as { id: number; updated_at: string; by_name: string }[]) {
+    if (Date.now() - new Date(x.updated_at).getTime() < STALE) return x.by_name || "다른 사람";
+    await runPatch(deps, x.id, { status: "failed", ok: false, done_at: new Date().toISOString(), note: "중간에 끊김 — 일부만 바뀌었을 수 있어요. 다시 실행하면 이어서 맞춰져요" });
+  }
+  return null;
+}
+const LAST = `today_runs?or=(op_done.gt.0,sort_done.gt.0)&order=id.desc&limit=1`;   // 카페24로 한 번이라도 보낸 가장 최근 기록
+const fileInfo = (c: { file_name: string; uploaded_at: string }) => ({ name: c.file_name, at: c.uploaded_at, age_min: Math.round((Date.now() - new Date(c.uploaded_at).getTime()) / 60e3), fresh: Date.now() - new Date(c.uploaded_at).getTime() <= FILE_MAX });
+
+export async function handleToday(action: string, req: Request, url: URL, user: SortUser, deps: TodayDeps): Promise<Response> {
+  if (user.role !== "admin") return json({ error: "관리자만 쓸 수 있습니다" }, 403);
+  const body = req.method === "POST" ? await req.json().catch(() => ({})) as Record<string, unknown> : {};
+
+  if (action === "today_state") {
+    const [rule, fr, rr, lr] = await Promise.all([loadRule(deps), deps.sb(`made_check_files?kind=eq.cell&select=file_name,uploaded_at,row_count`),
+      deps.sb(`today_runs?select=id,kind,by_name,at,done_at,status,file_name,file_at,min_qty,op_done,sort_done,ok,checks,info,note&order=id.desc&limit=20`), deps.sb(`${LAST}&select=id,kind,at,by_name`)]);
+    const f = fr.ok ? (await fr.json())[0] : null;
+    let names: Record<string, string> = {};
+    const ids = [...new Set([...rule.excluded, ...Object.keys(rule.links).map(Number)])];
+    if (ids.length) names = Object.fromEntries([...(await readNow(deps, ids))].map(([n, p]) => [String(n), String(p.product_name ?? "")]));
+    return json({ rule, names, file: f ? fileInfo(f) : null, runs: rr.ok ? await rr.json() : [], last: lr.ok ? ((await lr.json())[0] ?? null) : null });
+  }
+
+  if (action === "today_preview") {
+    const c = await calc(deps, req);
+    return json({
+      rule: c.rule, file: fileInfo(c.cell), counts: c.plan.counts, stop: c.stop, products: c.products, period: { start: c.sales.start, end: c.sales.end },
+      items: c.plan.items.map((x) => ({ ...x, qty: c.sales.map[x.no]?.[0] ?? 0 })).sort((a, b) => Number(b.want) - Number(a.want) || bySales(c.sales.map)(a.no, b.no)), unmatched: c.plan.unmatched,
+    });
+  }
+
+  if (action === "today_start") {
+    if (req.method !== "POST") return json({ error: "POST만" }, 405);
+    const who = await busy(deps);
+    if (who) return json({ error: `지금 ${who}님이 오늘출발을 맞추는 중이에요 — 끝난 뒤 다시 눌러 주세요` }, 409);
+    const c = await calc(deps, req);
+    const fi = fileInfo(c.cell);
+    if (!fi.fresh) return json({ error: `셀메이트 재고가 ${Math.floor(fi.age_min / 60)}시간 전 것이라 쓰지 않았어요 — [오늘출발 자동화]로 최신 재고를 받아 주세요`, stale: true }, 409);
+    if (body.file_name && String(body.file_name) !== c.cell.file_name) return json({ error: "방금 받은 재고 파일이 아닌 다른 파일이 올라와 있어요 — 다시 실행해 주세요" }, 409);
+    if (c.stop.hard) return json({ error: c.stop.hard }, 409);
+    if (c.stop.soft && body.force !== true) return json({ error: c.stop.soft + " — 아무것도 바꾸지 않았어요. 미리보기에서 확인한 뒤 적용해 주세요", need_force: true }, 409);
+    const only = Array.isArray(body.only) ? new Set(body.only.map(Number)) : null;   // 일부 상품만(처음 시험용)
+    const ops: RunOp[] = c.plan.items.filter((x) => (x.member || x.before !== x.after) && (!only || only.has(x.no)))
+      .map((x) => ({ no: x.no, name: x.name, member: x.member, sentence: x.sentence, before: x.before, after: x.after, snap: snapOf(c.raw.get(x.no) ?? {}) }));
+    const row = {
+      kind: "apply", by_id: user.id, by_name: user.name, file_name: c.cell.file_name, file_at: c.cell.uploaded_at, min_qty: c.rule.min_qty, ops, before_order: c.g1.map((r) => r.product_no), sales: c.sales.map,
+      info: { counts: c.plan.counts, unmatched: c.plan.unmatched, only: only ? [...only] : null, period: { start: c.sales.start, end: c.sales.end } },
+    };
+    const r = await deps.sb(`today_runs`, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
+    if (!r.ok) throw new Error("기록을 만들지 못해 시작하지 않았어요");
+    return json({ run_id: Number((await r.json())[0].id), ops: ops.length, counts: c.plan.counts, unmatched: c.plan.unmatched });
+  }
+
+  if (action === "today_revert_start") {
+    if (req.method !== "POST") return json({ error: "POST만" }, 405);
+    const who = await busy(deps);
+    if (who) return json({ error: `지금 ${who}님이 오늘출발을 맞추는 중이에요 — 끝난 뒤 다시 눌러 주세요` }, 409);
+    const lr = await deps.sb(`${LAST}&select=*`), last = lr.ok ? (await lr.json())[0] as Run | undefined : undefined;
+    if (!last) return json({ error: "되돌릴 실행 기록이 없어요" }, 409);
+    if (Number(body.run_id) !== Number(last.id)) return json({ error: "그 사이 다른 실행이 있었어요 — 화면을 새로 고친 뒤 다시 눌러 주세요" }, 409);
+    const done = last.ops.slice(0, last.op_done), now = await readNow(deps, done.map((o) => o.no)), g1 = await deps.list(deps.cat64, 1), inNow = new Set(g1.map((r) => r.product_no));
+    const ops: RunOp[] = [];
+    for (const o of done) {
+      const p = now.get(o.no); if (!p) continue;   // 그 사이 지워진 상품
+      const cur = String(p.summary_description ?? ""), was = last.before_order.includes(o.no);
+      // 다른 문구가 그대로면 그때 글자 그대로, 사람이 그 사이 고쳤으면 당일 출고 문장만 예전 것으로
+      const back = stripSentence(cur) === stripSentence(o.before) ? o.before : applySentence(cur, extractSentence(o.before));
+      const member = was && !inNow.has(o.no) ? "add" : !was && inNow.has(o.no) ? "remove" : null;
+      if (member || back !== cur) ops.push({ no: o.no, name: o.name, member, sentence: extractSentence(o.before), before: cur, after: back, restore: back, snap: snapOf(p) });
+    }
+    const row = { kind: "revert", by_id: user.id, by_name: user.name, ops, before_order: g1.map((r) => r.product_no), sales: {}, info: { of: last.id, order: last.before_order }, note: `기록 #${last.id} 되돌리기` };
+    const r = await deps.sb(`today_runs`, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
+    if (!r.ok) throw new Error("기록을 만들지 못해 시작하지 않았어요");
+    return json({ run_id: Number((await r.json())[0].id), ops: ops.length });
+  }
+
+  if (action === "today_step") {
+    if (req.method !== "POST") return json({ error: "POST만" }, 405);
+    const id = Number(body.run_id);
+    if (!Number.isInteger(id) || id <= 0) return json({ error: "기록 번호 오류" }, 400);
+    const rr = await deps.sb(`today_runs?id=eq.${id}&select=*`), run = rr.ok ? (await rr.json())[0] as Run | undefined : undefined;
+    if (!run) return json({ error: "없는 기록이에요" }, 404);
+    if (run.by_id !== user.id) return json({ error: "다른 사람이 시작한 실행이에요" }, 403);
+    if (run.status !== "running") return json({ error: "이미 끝났거나 멈춘 실행이에요" }, 409);
+    const fail = async (msg: string, patch: Record<string, unknown> = {}) => {
+      await deps.flush();
+      await runPatch(deps, id, { ...patch, status: "failed", ok: false, done_at: new Date().toISOString(), note: [run.note, `중간에 멈춤: ${msg}`].filter(Boolean).join(" · ").slice(0, 600) });
+      return json({ error: msg, failed: true }, 500);
+    };
+
+    // 1단계: 상품마다 요약설명·분류 소속 (한 상품 = 요청 한 번)
+    if (run.op_done < run.ops.length) {
+      const part = run.ops.slice(run.op_done, run.op_done + OP_STEP);
+      let done = run.op_done;
+      try {
+        // 보내기 직전에 다시 읽어 그 사이 사람이 고친 문구를 덮지 않는다
+        const [now, g1] = await Promise.all([readNow(deps, part.map((o) => o.no)), deps.list(deps.cat64, 1)]);
+        const inNow = new Set(g1.map((r) => r.product_no)), before = new Map<number, string>(), send: (TodayOp | null)[] = [];
+        for (const o of part) {
+          const p = now.get(o.no); if (!p) { send.push(null); continue; }
+          const cur = String(p.summary_description ?? ""); before.set(o.no, cur);
+          const next = o.restore !== undefined && stripSentence(cur) === stripSentence(o.restore) ? o.restore : applySentence(cur, o.sentence);
+          const op: TodayOp = { no: o.no };
+          if (next !== cur) op.summary = next;
+          if (o.member === "add" && !inNow.has(o.no)) op.member = "add";
+          if (o.member === "remove" && inNow.has(o.no)) op.member = "remove";
+          send.push(op.summary !== undefined || op.member ? op : null);
+        }
+        const guard = deps.todayGuard(send.filter((x): x is TodayOp => !!x), before, user);
+        for (const op of send) { if (op) await deps.todayWrite(op, guard, { name: user.name }); done++; }
+      } catch (e) { return await fail(String((e as Error)?.message ?? e).slice(0, 300), { op_done: done }); }
+      await deps.flush();
+      await runPatch(deps, id, { op_done: done });
+      return json({ done: false, phase: "products", progress: done, total: run.ops.length });
+    }
+
+    // 2단계: 순서 — 최근 7일 주문수량 많은 순(되돌리기는 예전 순서)
+    const g1 = await deps.list(deps.cat64, 1), cur = g1.map((r) => r.product_no);
+    let target = run.sort_target;
+    if (!target) {
+      if (run.kind === "apply") target = tiered([...cur].sort(bySales(run.sales)), g1);
+      else { const old = ((run.info?.order ?? []) as number[]).map(Number); target = tiered([...cur.filter((n) => !old.includes(n)), ...old.filter((n) => cur.includes(n))], g1); }
+      await runPatch(deps, id, { sort_target: target });
+    }
+    if (!sameSet(target, cur)) return await fail("순서를 세우는 사이 오늘출발의 상품이 바뀌었어요 — 다시 실행해 주세요");
+    if (run.sort_done < target.length) {
+      let done = run.sort_done, guard: SortGuard;
+      try {
+        guard = await deps.guard(deps.cat64, user);
+        for (let i = run.sort_done; i < Math.min(target.length, run.sort_done + SORT_STEP); i++) { await deps.write(deps.cat64, target[i], i + 1, guard, { name: user.name }); done = i + 1; }
+      } catch (e) { return await fail(String((e as Error)?.message ?? e).slice(0, 300), { sort_done: done }); }
+      await deps.flush();
+      await runPatch(deps, id, { sort_done: done });
+      return json({ done: false, phase: "order", progress: done, total: target.length });
+    }
+
+    // 3단계: 카페24에서 다시 읽어 확인
+    const now = await readNow(deps, run.ops.map((o) => o.no)), inNow = new Set(cur), bad: { no: number; name: string; why: string }[] = [];
+    for (const o of run.ops) {
+      const p = now.get(o.no); if (!p) { bad.push({ no: o.no, name: o.name, why: "상품을 읽지 못함" }); continue; }
+      const got = String(p.summary_description ?? "");
+      if (o.restore !== undefined ? extractSentence(got) !== extractSentence(o.restore) : extractSentence(got) !== o.sentence) bad.push({ no: o.no, name: o.name, why: "요약설명이 다름" });
+      if (o.member === "add" && !inNow.has(o.no)) bad.push({ no: o.no, name: o.name, why: "분류에 안 들어감" });
+      if (o.member === "remove" && inNow.has(o.no)) bad.push({ no: o.no, name: o.name, why: "분류에서 안 빠짐" });
+      const s = snapOf(p); if (o.snap && (s.name !== o.snap.name || s.price !== o.snap.price || s.display !== o.snap.display || s.selling !== o.snap.selling)) bad.push({ no: o.no, name: o.name, why: "이름·가격·진열·판매 상태가 시작할 때와 다름(그 사이 바뀌었을 수 있음)" });
+    }
+    const expect = tiered(target, g1), untouched = run.before_order.filter((n) => !run.ops.some((o) => o.no === n && o.member === "remove") && !inNow.has(n));
+    const checks = { texts_members_ok: !bad.length, bad: bad.slice(0, 30), order_ok: expect.every((n, i) => cur[i] === n), others_kept: !untouched.length, lost: untouched.slice(0, 20), count: cur.length };
+    const ok = checks.texts_members_ok && checks.order_ok && checks.others_kept;
+    await runPatch(deps, id, { status: "done", ok, done_at: new Date().toISOString(), checks });
+    const n = (f: (o: RunOp) => boolean) => run.ops.filter(f).length;
+    return json({ done: true, result: { ok, run_id: id, kind: run.kind, checks, added: n((o) => o.member === "add"), removed: n((o) => o.member === "remove"), texts: n((o) => o.before !== o.after), count: cur.length, unmatched: (run.info?.unmatched ?? []) as unknown[] } });
+  }
+
+  if (action === "today_config") {
+    if (req.method !== "POST") return json({ error: "POST만" }, 405);
+    const rule = await loadRule(deps);
+    if (body.min_qty !== undefined) { const n = Number(body.min_qty); if (!Number.isInteger(n) || n < 1 || n > 1000) return json({ error: "기준 수량은 1~1000으로 적어 주세요" }, 400); rule.min_qty = n; }
+    if (body.excluded !== undefined) { const a = Array.isArray(body.excluded) ? body.excluded.map(Number) : []; if (a.length > 500 || a.some((n) => !Number.isInteger(n) || n <= 0)) return json({ error: "제외 상품 번호가 올바르지 않아요" }, 400); rule.excluded = [...new Set(a)]; }
+    if (body.link !== undefined) {
+      const l = (body.link ?? {}) as Record<string, unknown>, no = Number(l.no), cell = String(l.cell ?? "").trim().slice(0, 200);
+      if (!Number.isInteger(no) || no <= 0) return json({ error: "상품 번호가 올바르지 않아요" }, 400);
+      if (!cell) delete rule.links[String(no)];
+      else { if (!(await loadCell(deps)).rows.some((r) => r.name === cell)) return json({ error: "셀메이트 재고 파일에 없는 이름이에요" }, 400); rule.links[String(no)] = cell; }
+    }
+    const r = await deps.sb(`today_config?on_conflict=k`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ k: "rule", v: rule, at: new Date().toISOString(), by_name: user.name }) });
+    if (!r.ok) return json({ error: "설정을 저장하지 못했어요" }, 500);
+    return json({ ok: true, rule });
+  }
+  if (action === "today_find") {
+    const q = (url.searchParams.get("q") ?? "").replace(/\s+/g, "").toLowerCase();
+    if (q.length < 2) return json({ rows: [] });
+    const m = new Map<string, { opts: number; avail: number; sname: string }>();
+    for (const r of (await loadCell(deps)).rows) {
+      if (!`${r.name}${r.sname ?? ""}`.replace(/\s+/g, "").toLowerCase().includes(q)) continue;
+      const x = m.get(r.name) ?? { opts: 0, avail: 0, sname: r.sname ?? "" }; x.opts++; x.avail += (Number(r.stock) || 0) - (Number(r.unshipped) || 0); m.set(r.name, x);
+    }
+    return json({ rows: [...m].slice(0, 30).map(([name, x]) => ({ name, ...x })) });
+  }
+  if (action === "today_detail") {
+    const id = Number(url.searchParams.get("run_id"));
+    if (!Number.isInteger(id) || id <= 0) return json({ error: "기록 번호 오류" }, 400);
+    const r = await deps.sb(`today_runs?id=eq.${id}&select=id,kind,ops,op_done,checks,info,note`), row = r.ok ? (await r.json())[0] : null;
+    if (!row) return json({ error: "없는 기록이에요" }, 404);
+    return json(row);
+  }
+  return json({ error: "unknown action" }, 400);
+}
