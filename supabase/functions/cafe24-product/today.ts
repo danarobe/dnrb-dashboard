@@ -24,7 +24,7 @@
 // ═══════════════════════════════════════════════
 import { json } from "../_shared/util.ts";
 import type { SortDeps, SortGuard, SortRow, SortUser } from "./catsort.ts";
-import { applySentence, type CellRow, type CProduct, extractSentence, makePlan, type Plan, planStop, stripSentence } from "./todaylogic.ts";
+import { pcAddStop, applySentence, type CellRow, type CProduct, extractSentence, makePlan, type Plan, planStop, stripSentence } from "./todaylogic.ts";
 
 export type TodayOp = { no: number; summary?: string; member?: "add" | "remove" };
 export type TodayGuard = { role: string; ops: Map<number, TodayOp>; before: Map<number, string>; at: number };
@@ -134,7 +134,7 @@ const LAST = `today_runs?or=(op_done.gt.0,sort_done.gt.0)&order=id.desc&limit=1`
 const fileInfo = (c: { file_name: string; uploaded_at: string }) => ({ name: c.file_name, at: c.uploaded_at, age_min: Math.round((Date.now() - new Date(c.uploaded_at).getTime()) / 60e3), fresh: Date.now() - new Date(c.uploaded_at).getTime() <= FILE_MAX });
 
 // ── 관리자와 CS팀이 같이 쓰는 것: 보기(today_state·today_status·today_preview)와 실행 요청(today_request). 쇼핑몰에 쓰는 것·설정은 여기 없다
-const WORKER_ALIVE = 2 * 60e3, RUN_STUCK = 60 * 60e3, REQ_STUCK = 10 * 60e3, PC_STUCK = 3 * 60e3;
+const WORKER_ALIVE = 2 * 60e3, RUN_STUCK = 60 * 60e3, REQ_STUCK = 10 * 60e3, PC_STUCK = 5 * 60e3;
 // 아직 도는 중인 실행이 있으면 안내, 오래 멈춘 것이면 '실패'로 정리하고 null
 async function clearStuck(deps: TodayDeps, r: Record<string, unknown> | null): Promise<string | null> {
   if (!r || (r.status !== "requested" && r.status !== "running")) return null;
@@ -191,6 +191,9 @@ async function startApply(deps: TodayDeps, req: Request, user: SortUser, body: R
   if (body.file_name && String(body.file_name) !== c.cell.file_name) return json({ error: "방금 받은 재고 파일이 아닌 다른 파일이 올라와 있어요 — 다시 실행해 주세요" }, 409);
   if (c.stop.hard) return json({ error: c.stop.hard }, 409);
   if (c.stop.soft && body.force !== true) return json({ error: c.stop.soft + " — 아무것도 바꾸지 않았어요. 미리보기에서 확인한 뒤 적용해 주세요", need_force: true }, 409);
+  // 직원 PC 실행은 PC가 보낸 재고로 쓰므로 한 번에 넣는 수도 막는다(평소 10~20개) — 넘으면 대표님 확인
+  const pcStop = user.role === "cs-today" ? pcAddStop(c.plan.counts) : null;
+  if (pcStop) return json({ error: pcStop }, 409);
   const only = Array.isArray(body.only) ? new Set(body.only.map(Number)) : null;   // 일부 상품만(처음 시험용)
   const ops: RunOp[] = c.plan.items.filter((x) => (x.member || x.before !== x.after) && (!only || only.has(x.no)))
     .map((x) => ({ no: x.no, name: x.name, member: x.member, sentence: x.sentence, before: x.before, after: x.after, snap: snapOf(c.raw.get(x.no) ?? {}) }));
