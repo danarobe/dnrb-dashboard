@@ -22,9 +22,10 @@
 //   POST ?action=upload_image  (상품관리) {npm_id, data(base64), mime} → 상세 본문용 사진을 카페24에 올리고 주소 — 이 시스템이 만든 상품만
 //   POST ?action=set_photos    (상품관리) {npm_id, urls[], thumb(data URI gif)} → 상세설명(사진 순서대로) + 대표이미지(gif, 대표이미지등록) — 3단계(2026-11-25)
 //   GET/POST ?action=sort_*    (관리자 로그인만) 카테고리별 진열 — 분류 일반상품 목록 순서를 '신상 → 최근 7일 판매량 순'으로(2026-12-15). 내용은 catsort.ts, 쓰기는 아래 c24pSortWrite
+//   GET/POST ?action=today_*   (관리자 로그인만) 오늘출발 자동화 — 셀메이트 가용재고 기준으로 '오늘출발' 분류 넣기·빼기 + 요약설명의 당일 출고 문장 + 순서(2026-12-16). 내용은 today.ts, 쓰기는 아래 c24pTodayWrite
 //   상품관리 서버는 x-sync-secret = **전용 비밀키 CAFE24P_SYNC_SECRET**으로 부른다(다른 연동의 NPM_SYNC_SECRET과 따로 — 보안 검토 2026-11-25) — 이 세 액션과 lookups만
 //
-// 안전장치 (카페24로 값을 보내는 곳은 c24pWrite + 카테고리별 진열의 c24pSortWrite 둘뿐 — 뒤쪽은 분류 일반상품 목록(display_group 1·한국몰)의 순서 번호만)
+// 안전장치 (카페24로 값을 보내는 곳은 c24pWrite + 카테고리별 진열의 c24pSortWrite(분류 일반상품 목록·한국몰의 순서 번호만) + 오늘출발의 c24pTodayWrite(요약설명의 당일 출고 문장·오늘출발 분류 소속만) 셋뿐)
 //   ① DELETE는 보내지 않는다 — 허용 목록 WRITE_RULES 에 없음
 //   ② 허용 목록 밖의 주소·메서드는 거부
 //   ③ 상품을 만들 때는 진열·판매를 항상 'F'(숨김·판매 안 함)로 덮어쓴다
@@ -35,6 +36,8 @@
 // ═══════════════════════════════════════════════
 import { handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
 import { handleCatsort, type SortCat, type SortDeps, type SortGuard, type SortRow, type SortUser } from "./catsort.ts";
+import { handleToday, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
+import { MAX_SUMMARY, stripSentence } from "./todaylogic.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID") ?? "";
 const CLIENT_ID = Deno.env.get("CAFE24P_CLIENT_ID") ?? "";
@@ -332,6 +335,60 @@ async function c24pSortWrite(catNo: number, productNo: number, sequence: number,
   throw new Error(`카페24 ${res.status}: ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
 }
 const SORT_DEPS: SortDeps = { get: c24Get, sb, list: sortList, cat: sortCat, guard: sortGuard, write: c24pSortWrite, flush: sortLogFlush, sign: (d: string) => hmac("catsort|" + d) };
+
+// ═══ 오늘출발 자동화 — 세 번째 쓰기 통로: 요약설명의 '당일 출고' 문장 + '오늘출발' 분류 소속 (2026-12-16 대표 승인) ═══
+//   ① 주소는 PUT /admin/products/{상품} 하나, 한 번에 상품 1개, 한국몰(shop_no 1) 고정
+//   ② 보내는 칸은 셋뿐: summary_description · add_category_no · delete_category_no, 분류 번호는 64(오늘출발) 고정 — 가격·이름·진열·판매·다른 분류는 보낼 수 없다
+//   ③ 요약설명은 **당일 출고 문장을 뺀 나머지가 보내기 직전 값과 같을 때만**(사람이 적은 다른 문구를 못 바꿈), 250자까지
+//   ④ todayGuard 가 만든 확인 정보가 있어야만: 관리자 · 그 계획에 든 상품·내용 그대로 · 3분 안
+//   ⑤ 보낸 것은 c24p_log 에 기록. tools/check_cafe24_product_writes.sh ⑧ 이 이 모양을 배포 전에 검사한다.
+const TODAY_CAT = 64;
+const TODAY_SHOP = 1;
+const TODAY_GUARDS = new WeakSet<TodayGuard>();
+function todayGuard(ops: TodayOp[], before: Map<number, string>, user: SortUser): TodayGuard {
+  if (user.role !== "admin" || user.id === "npm") throw new Error("관리자만 적용할 수 있습니다");
+  const g: TodayGuard = { role: user.role, ops: new Map(ops.map((o) => [o.no, o])), before: new Map(before), at: Date.now() };
+  TODAY_GUARDS.add(g);
+  return g;
+}
+async function c24pTodayWrite(op: TodayOp, guard: TodayGuard, who: { name: string }): Promise<void> {
+  if (!TODAY_GUARDS.has(guard) || guard.role !== "admin" || Date.now() - guard.at > 3 * 60e3) throw new Error("허용되지 않은 오늘출발 쓰기(확인 정보 없음)");
+  if (!Number.isInteger(op.no) || op.no <= 0 || guard.ops.get(op.no) !== op) throw new Error("허용되지 않은 오늘출발 쓰기(계획에 없는 상품)");
+  const before = guard.before.get(op.no);
+  if (before === undefined) throw new Error("허용되지 않은 오늘출발 쓰기(지금 값을 모름)");
+  const request: { summary_description?: string; add_category_no?: { category_no: number; recommend: "F"; new: "F" }[]; delete_category_no?: number[] } = {};
+  if (op.summary !== undefined) {
+    if (op.summary.length > MAX_SUMMARY || stripSentence(op.summary).trim() !== stripSentence(before).trim()) throw new Error(`요약설명의 다른 문구까지 바뀌게 돼서 보내지 않았습니다 (상품번호 ${op.no})`);
+    request.summary_description = op.summary;
+  }
+  if (op.member === "add") request.add_category_no = [{ category_no: TODAY_CAT, recommend: "F", new: "F" }];
+  if (op.member === "remove") request.delete_category_no = [TODAY_CAT];
+  if (!Object.keys(request).length) return;
+  const path = `/admin/products/${op.no}`;
+  const payload = JSON.stringify({ shop_no: TODAY_SHOP, request });
+  const note = `오늘출발 — ${op.member === "add" ? "분류에 넣기 " : op.member === "remove" ? "분류에서 빼기 " : ""}${op.summary !== undefined ? `요약설명 '${before}' → '${op.summary}'` : ""}`.slice(0, 480);
+  let tok = await accessToken();
+  let last: Response | null = null;
+  let net = 0;
+  for (let i = 0; i < 8; i++) {
+    try {
+      last = await fetch(`${API_BASE}${path}`, { method: "PUT", headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json", "X-Cafe24-Api-Version": API_VERSION }, body: payload });
+    } catch {
+      if (net++ < 2) { await sleep(1000 * net); i--; continue; }   // 같은 값을 다시 보내는 것이라 안전
+      await writeLog({ by_name: who.name, npm_id: null, method: "PUT", path, status: 0, ok: false, note: `연결 끊김 · ${note}`.slice(0, 500) });
+      throw new Error(NET_MSG);
+    }
+    if (last.status === 401 && i === 0) { tok = await accessToken(true); continue; }
+    if (last.status === 429) { await sleep(Number(last.headers.get("Retry-After")) * 1000 || Math.min(1000 * 2 ** i, 8000)); continue; }
+    break;
+  }
+  const res = last!;
+  if (res.ok) { await res.body?.cancel(); SORT_LOG.push({ by_name: who.name, npm_id: null, method: "PUT", path, status: res.status, ok: true, note }); return; }
+  const out = await res.json().catch(() => ({})) as Record<string, unknown>;
+  await writeLog({ by_name: who.name, npm_id: null, method: "PUT", path, status: res.status, ok: false, note: `${note} : ${JSON.stringify(out.error ?? out)}`.slice(0, 800) });
+  throw new Error(`카페24 ${res.status} (상품번호 ${op.no}): ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
+}
+const TODAY_DEPS: TodayDeps = { ...SORT_DEPS, cat64: TODAY_CAT, todayGuard, todayWrite: c24pTodayWrite };
 
 // ═══ 3단계: 구글 드라이브 사진 → 상세설명·대표이미지 (2026-11-25) ═══
 // 드라이브 읽기는 상품관리 서버가 한다(구글 서비스 계정 키가 그쪽 Vercel에 있음) — 여기는 받은 사진을 카페24에 넣기만.
@@ -655,6 +712,12 @@ Deno.serve(async (req) => {
     if (action && action.startsWith("sort_")) {
       if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
       return await handleCatsort(action, req, url, user, SORT_DEPS);
+    }
+    // 오늘출발 자동화(2026-12-16) — 관리자 로그인만. 내용은 today.ts
+    if (action && action.startsWith("today_")) {
+      if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
+      try { return await handleToday(action, req, url, user, TODAY_DEPS); }
+      catch (e) { return json({ error: userMsg(e) }, 500); }
     }
 
     if (action === "start_url") {
