@@ -15580,7 +15580,7 @@ async function todayRun() {
 // ── 이 PC에서 직접 실행(2026-12-16 대표 요청 — 대표 맥이 꺼져 있어도 되게)
 //   연결 프로그램(window.SELLMATE_TODAY — danarobe-sellmate-today.user.js, 공개 저장소에 없음)이 셀메이트 창 하나를 열어 주문관리 STEP 1~2와 재고 엑셀을 하고,
 //   이 화면은 진행 상황을 서버에 알리고(today_pc_beat) 받은 재고를 넘겨(today_pc_apply) 쇼핑몰 적용을 끝까지 민다(today_pc_step). 쇼핑몰에는 서버만 보낸다.
-const TODAY_PC_VER = '1.0.0';   // 이 화면이 쓰는 연결 프로그램 버전(낮으면 새로 설치 안내)
+const TODAY_PC_VER = '1.0.1';   // 이 화면이 쓰는 연결 프로그램 버전(낮으면 새로 설치 안내)
 const todayPcBridge = () => window.SELLMATE_TODAY && typeof window.SELLMATE_TODAY.start === 'function' ? window.SELLMATE_TODAY : null;
 const todayPcOld = b => { const n = v => String(v || '0').split('.').reduce((t, x) => t * 1000 + (Number(x) || 0), 0); return n(b.version) < n(TODAY_PC_VER); };
 function todayPcPaint() {
