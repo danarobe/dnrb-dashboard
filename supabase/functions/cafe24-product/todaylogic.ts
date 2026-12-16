@@ -157,8 +157,10 @@ export function makePlan(products: CProduct[], cell: CellRow[], inCat: Set<numbe
 }
 // 안전 멈춤: 재고 파일이 이상하면 아무것도 바꾸지 않는다. hard = 무조건 멈춤, soft = 확인하면 진행
 // 직원 PC 실행(PC가 보낸 재고로 씀)은 한 번에 넣는 수도 막는다(평소 10~20개) — 넘으면 대표님 확인. 강행 없음
+//   기준은 고정 40개 — 지금 분류 크기에 비례하면 여러 번 눌러 조금씩 늘릴 수 있어서(2026-12-16 보안 검토)
+export const PC_ADD_LIMIT = 40;
 export function pcAddStop(counts: { add: number; current: number }): string | null {
-  const lim = Math.max(30, Math.round(counts.current * 0.5));
+  const lim = PC_ADD_LIMIT;
   return counts.add > lim ? `한 번에 넣는 상품이 ${counts.add}개로 평소보다 많아요(기준 ${lim}개) — 아무것도 바꾸지 않았어요. 대표님께 확인을 부탁해 주세요` : null;
 }
 export function planStop(plan: Plan, cellRows: number, products: number): { hard: string | null; soft: string | null } {

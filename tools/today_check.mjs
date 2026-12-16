@@ -133,7 +133,7 @@ const runAll = async (id) => { let r, k = 0; do { r = await call('today_step', {
   eq('남의 실행은 못 이음', (await cp('today_pc_beat', { id: st.b.id }, { ...cs, id: 'd' })).s, 409);
   eq('신호', [(await cp('today_pc_beat', { id: st.b.id, step: '자동매칭', steps: [{ name: '주문입력 완료', x: 1 }] })).s, reqs[0].step, reqs[0].steps], [200, '자동매칭', [{ name: '주문입력 완료', at: '' }]]);
   eq('이상한 재고는 거절', [(await cp('today_pc_apply', { id: st.b.id, file_name: 'stk_stockList_1.csv', rows: [] })).s, (await cp('today_pc_apply', { id: st.b.id, file_name: 'x.csv', rows: cellRows() })).s, (await cp('today_pc_apply', { id: st.b.id, file_name: 'stk_stockList_1.csv', rows: cellRows().map((r, i) => i ? r : { ...r, stock: 'a' }) })).s, pcFile], [400, 400, 400, null]);
-  eq('PC 실행 넣기 상한', [L.pcAddStop({ add: 30, current: 20 }), /31개/.test(L.pcAddStop({ add: 31, current: 20 })), L.pcAddStop({ add: 50, current: 100 }), /51개.*기준 50개/.test(L.pcAddStop({ add: 51, current: 100 }))], [null, true, null, true]);
+  eq('PC 실행 넣기 상한', [L.pcAddStop({ add: 40, current: 20 }), /41개.*기준 40개/.test(L.pcAddStop({ add: 41, current: 20 })), /41개.*기준 40개/.test(L.pcAddStop({ add: 41, current: 1000 }))], [null, true, true]);
   const ap = await cp('today_pc_apply', { id: st.b.id, file_name: 'stk_stockList_20261216_1.csv', rows: cellRows(), force: true, only: [1] }); eq('재고 저장 후 적용 시작', [ap.s, ap.b.counts?.add, pcFile.uploaded_by], [200, 20, 'CS직원']);
   let r, k = 0; do { r = await cp('today_pc_step', { id: st.b.id, run_id: ap.b.run_id, note: '중복주문체크 4건' }); } while (r.s === 200 && !r.b.done && k++ < 50);
   eq('끝까지 적용하고 기록을 닫음', [r.b.result?.ok, inCat.length, reqs[0].status, /CS직원님 PC에서 실행 · 중복주문체크 4건/.test(reqs[0].result)], [true, 40, 'done', true]);
