@@ -37,7 +37,7 @@
 import { handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
 import { handleAutodisp, runDaily, type AdDeps, type AdExcluded, type AdUser, type RecGuard, type RecRow } from "./autodisp.ts";
 import { handleCatsort, type SortCat, type SortDeps, type SortGuard, type SortRow, type SortUser } from "./catsort.ts";
-import { handleToday, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
+import { handleToday, handleTodayCs, TODAY_CS_ACTIONS, type TodayDeps, type TodayGuard, type TodayOp } from "./today.ts";
 import { MAX_SUMMARY, stripSentence } from "./todaylogic.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID") ?? "";
@@ -388,6 +388,12 @@ async function c24pTodayWrite(op: TodayOp, guard: TodayGuard, who: { name: strin
   const out = await res.json().catch(() => ({})) as Record<string, unknown>;
   await writeLog({ by_name: who.name, npm_id: null, method: "PUT", path, status: res.status, ok: false, note: `${note} : ${JSON.stringify(out.error ?? out)}`.slice(0, 800) });
   throw new Error(`카페24 ${res.status} (상품번호 ${op.no}): ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
+}
+// CS팀인지 — 로그인 토큰의 역할은 물류팀도 cs 로 합쳐져 있어 원래 역할을 다시 읽는다(못 읽으면 아님)
+async function isCsTeam(u: { id: string; role: string }): Promise<boolean> {
+  if (u.role !== "cs") return false;
+  const r = await sb(`app_users?id=eq.${encodeURIComponent(u.id)}&select=role`);
+  return r.ok && String((await r.json())[0]?.role ?? "") === "cs";
 }
 const TODAY_DEPS: TodayDeps = { ...SORT_DEPS, cat64: TODAY_CAT, todayGuard, todayWrite: c24pTodayWrite };
 
@@ -789,7 +795,13 @@ Deno.serve(async (req) => {
     } else {
       const u = await verifyAuthToken(req);
       if (!u) return json({ error: "로그인이 필요합니다" }, 401);
-      if (u.role !== "admin") return json({ error: "관리자만 쓸 수 있습니다" }, 403);
+      if (u.role !== "admin") {
+        // 예외 하나: CS팀은 오늘출발 자동화의 보기·실행 요청만(2026-12-16 대표 요청) — 쇼핑몰 쓰기·설정·되돌리기는 관리자
+        if (action && TODAY_CS_ACTIONS.includes(action) && await isCsTeam(u)) {
+          try { return await handleTodayCs(action, req, u, TODAY_DEPS); } catch (e) { return json({ error: userMsg(e) }, 500); }
+        }
+        return json({ error: "관리자만 쓸 수 있습니다" }, 403);
+      }
       user = u;
     }
 
