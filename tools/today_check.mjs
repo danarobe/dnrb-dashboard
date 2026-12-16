@@ -49,7 +49,7 @@ const seed = () => { mall.clear(); inCat.length = 0; runs.length = 0;
   for (let i = 1; i <= 60; i++) mall.set(i, { product_no: i, product_name: `상품${i}`, summary_description: i % 3 ? `문구${i}` : `문구${i} / ${S} (옛것)`, supply_product_name: '', display: 'T', selling: 'T', sold_out: 'F', price: '10000.00', list_image: '', variants: [{ display: 'T', selling: 'T', options: [{ name: '컬러', value: '블랙' }] }] });
   for (let i = 1; i <= 30; i++) inCat.push(i); };
 const cellRows = () => { const a = []; for (let i = 1; i <= 60; i++) a.push(cell(`상품${i}`, '블랙', i >= 11 && i <= 50 ? 20 : 3)); for (let i = 0; i < 1200; i++) a.push(cell(`다른${i}`, '', 0)); return a; };
-let fileAt = new Date().toISOString(), writeHook = null, lag = 0, stale = [], macOff = false; const reqs = [];
+let fileAt = new Date().toISOString(), writeHook = null, lag = 0, stale = [], macOff = false, pcFile = null; const reqs = [];
 const res = (o, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => structuredClone(o) });
 globalThis.fetch = async (u) => { if (!String(u).includes('action=summary')) throw new Error('예상 밖 요청 ' + u); return res({ rows: [...mall.keys()].map((i) => ({ product_no: i, order_qty: (i * 7) % 23, order_count: 1 })) }); };
 const rowsOf = () => inCat.map((i, k) => ({ product_no: i, sequence_no: k + 1, auto_sort: false, fixed_sort: false, sold_out: mall.get(i).sold_out === 'T', not_for_sale: false }));
@@ -66,9 +66,11 @@ const deps = {
     if (p.startsWith('automation_runs')) {
       if (m === 'POST') { if (reqs.some((r) => r.status === 'requested' || r.status === 'running')) return { ok: false, status: 409, json: async () => ({}) }; const r = { id: reqs.length + 1, requested_at: new Date().toISOString(), started_at: null, ...b }; reqs.push(r); return res([r]); }
       if (m === 'PATCH') { Object.assign(reqs.find((r) => r.id === Number(/id=eq\.(\d+)/.exec(p)[1])), b); return res(null); }
+      const who = /requested_by=eq\.([^&]+)/.exec(p)?.[1]; if (who) return res(reqs.filter((r) => r.id === Number(/id=eq\.(\d+)/.exec(p)[1]) && r.runner === 'pc' && r.status === 'running' && r.requested_by === who));
       return res(p.includes('kind=neq.') ? [] : reqs.slice(-1));
     }
-    if (p.startsWith('made_check_files')) return res([{ file_name: 'a.csv', uploaded_at: fileAt, row_count: 1, rows: cellRows() }]);
+    if (p.startsWith('made_check_files') && m === 'POST') { pcFile = b; return res(null); }
+    if (p.startsWith('made_check_files')) return res([{ ...(pcFile ? { file_name: pcFile.file_name, uploaded_at: pcFile.uploaded_at, row_count: pcFile.row_count, rows: pcFile.rows } : {}), ...(pcFile ? {} : { file_name: 'a.csv', uploaded_at: fileAt, row_count: 1, rows: cellRows() }) }]);
     if (m === 'POST') { const r = { id: runs.length + 1, status: 'running', op_done: 0, sort_done: 0, sort_target: null, note: null, updated_at: new Date().toISOString(), ...b }; runs.push(r); return res([r]); }
     const id = Number(/id=eq\.(\d+)/.exec(p)?.[1]);
     if (m === 'PATCH') { Object.assign(runs.find((r) => r.id === id), b); return res(null); }
@@ -120,6 +122,25 @@ const runAll = async (id) => { let r, k = 0; do { r = await call('today_step', {
   reqs[0].status = 'running'; reqs[0].started_at = new Date(Date.now() - 2 * 3600e3).toISOString();
   eq('두 시간 멈춘 것은 정리하고 새로', [(await cc('today_request', {})).s, reqs.map((r) => r.status)], [200, ['failed', 'requested']]);
   eq('CS가 눌러도 쇼핑몰 기록은 없음', runs.length, 0);
+}
+{
+  // 직원 PC에서 직접 실행
+  seed(); reqs.length = 0; macOff = true; const cs = { id: 'c', name: 'CS직원', role: 'cs-today' }, cp = async (a, body, u = cs) => { const r = await T.handleTodayPc(a, new Request('http://x/', { method: 'POST', body: JSON.stringify(body || {}) }), u, deps); return { s: r.status, b: await r.json() }; };
+  eq('역할이 다르면 403', [(await cp('today_pc_start', {}, { ...cs, role: 'cs' })).s, (await cp('today_start', {})).s], [403, 403]);
+  const st = await cp('today_pc_start'); eq('맥이 꺼져 있어도 시작', [st.s, reqs[0].runner, reqs[0].status], [200, 'pc', 'running']);
+  eq('두 번 시작 안 됨', (await cp('today_pc_start')).s, 409);
+  { const s0 = (await cp('today_pc_beat', { id: st.b.id }, cs)).s; reqs[0].beat_at = new Date(Date.now() - 4 * 60e3).toISOString(); eq('4분 멈춘 것은 아직 정리 안 함', [s0, (await cp('today_pc_start')).s, reqs[0].status], [200, 409, 'running']); }
+  eq('남의 실행은 못 이음', (await cp('today_pc_beat', { id: st.b.id }, { ...cs, id: 'd' })).s, 409);
+  eq('신호', [(await cp('today_pc_beat', { id: st.b.id, step: '자동매칭', steps: [{ name: '주문입력 완료', x: 1 }] })).s, reqs[0].step, reqs[0].steps], [200, '자동매칭', [{ name: '주문입력 완료', at: '' }]]);
+  eq('이상한 재고는 거절', [(await cp('today_pc_apply', { id: st.b.id, file_name: 'stk_stockList_1.csv', rows: [] })).s, (await cp('today_pc_apply', { id: st.b.id, file_name: 'x.csv', rows: cellRows() })).s, (await cp('today_pc_apply', { id: st.b.id, file_name: 'stk_stockList_1.csv', rows: cellRows().map((r, i) => i ? r : { ...r, stock: 'a' }) })).s, pcFile], [400, 400, 400, null]);
+  eq('PC 실행 넣기 상한', [L.pcAddStop({ add: 30, current: 20 }), /31개/.test(L.pcAddStop({ add: 31, current: 20 })), L.pcAddStop({ add: 50, current: 100 }), /51개.*기준 50개/.test(L.pcAddStop({ add: 51, current: 100 }))], [null, true, null, true]);
+  const ap = await cp('today_pc_apply', { id: st.b.id, file_name: 'stk_stockList_20261216_1.csv', rows: cellRows(), force: true, only: [1] }); eq('재고 저장 후 적용 시작', [ap.s, ap.b.counts?.add, pcFile.uploaded_by], [200, 20, 'CS직원']);
+  let r, k = 0; do { r = await cp('today_pc_step', { id: st.b.id, run_id: ap.b.run_id, note: '중복주문체크 4건' }); } while (r.s === 200 && !r.b.done && k++ < 50);
+  eq('끝까지 적용하고 기록을 닫음', [r.b.result?.ok, inCat.length, reqs[0].status, /CS직원님 PC에서 실행 · 중복주문체크 4건/.test(reqs[0].result)], [true, 40, 'done', true]);
+  eq('끝난 뒤에는 더 못 보냄', (await cp('today_pc_step', { id: st.b.id, run_id: ap.b.run_id })).s, 409);
+  const s2 = await cp('today_pc_start'); await cp('today_pc_fail', { id: s2.b.id, error: '로그인 풀림' }); eq('실패 기록', [reqs[1].status, reqs[1].error], ['failed', '로그인 풀림']);
+  const s3 = await cp('today_pc_start'); reqs[2].beat_at = new Date(Date.now() - 6 * 60e3).toISOString(); eq('창을 닫고 6분 지난 것은 정리', [(await cp('today_pc_start')).s, reqs[2].status, s3.s], [200, 'failed', 200]);
+  macOff = false; pcFile = null; reqs.length = 0;
 }
 for (const [late, name, want] of [[6, '목록이 늦게 바뀌어도 기다렸다가 맞춤', [200, true]], [1000, '끝내 안 바뀌면 멈춤', [500, undefined]]]) {
   seed(); const st = await call('today_start', { only: [11, 1] }); stale = rowsOf(); await call('today_step', { run_id: st.b.run_id }); lag = late;

@@ -2331,8 +2331,9 @@
         <li>가용재고 <b class="td-min">7</b>개 이상 옵션이 있으면 <b>오늘출발</b>에 넣고 요약설명에 옵션을 적음 · 미만이면 빼고 문구를 지움</li>
         <li>최근 7일 <b>주문수량 많은 순</b>으로 배치하고, 쇼핑몰을 다시 읽어 확인</li>
       </ol>
-      <div id="today-worker" style="display:none;" class="td-box bad"></div>
+      <div id="today-worker" style="display:none;" class="td-box warn"></div>
       <div id="today-status" class="td-box">불러오는 중…</div>
+      <div id="today-pc" class="td-card" style="display:none;"></div>
       <div id="today-last"></div>
       <div class="td-card">
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -15530,7 +15531,7 @@ async function autoRunStart() {
 
 /* ══ 오늘출발 자동화 (#today, 2026-12-16 대표 요청 — CS팀 오전 업무) ══
    버튼 = automation_runs 에 kind 'today_ship' 요청 한 줄 → 대표 맥 ~/daily-ops(src/todayship.js)이 셀메이트 주문관리 STEP 1~2 → 재고 엑셀 → 서버(cafe24-product today_*)로 쇼핑몰 적용까지 한다.
-   누르는 사람 = 관리자 + CS팀(서버 today_request 가 요청을 넣음 — 한 번에 하나, 맥이 꺼져 있으면 거절). 어느 PC에서 눌러도 일은 대표 맥이 한다. 미리보기·[이 내용으로 적용]·되돌리기는 맥 없이 화면이 서버를 직접 부른다(관리자). 규칙·쓰기 제한은 서버 today.ts·todaylogic.ts 머리말. */
+   누르는 사람 = 관리자 + CS팀(서버 today_request 가 요청을 넣음 — 한 번에 하나, 맥이 꺼져 있으면 거절). 맥이 켜져 있으면 맥이, 꺼져 있으면 누른 PC가 직접 한다(아래 '이 PC에서 직접 실행'). 미리보기·[이 내용으로 적용]·되돌리기는 맥 없이 화면이 서버를 직접 부른다(관리자). 규칙·쓰기 제한은 서버 today.ts·todaylogic.ts 머리말. */
 const todayState = { worker: null, runs: [], st: null, prev: null, view: 'change', timer: null, busy: '', wasBusy: false, conn: null };
 async function todayApi(action, body, params) {
   const r = await fetch(fnUrl('cafe24-product', Object.assign({ action }, params || {})), body ? { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) } : { headers: sbHeaders() });
@@ -15557,21 +15558,83 @@ async function todayRefresh() {
 function todayPaintRun() {
   const btn = $('today-run-btn'), box = $('today-status'), wb = $('today-worker'), s = todayState.now; if (!btn || !s) return;
   const r = s.run, busy = gmallBusy(r);
-  btn.disabled = !s.alive || busy || !!todayState.busy; btn.style.opacity = btn.disabled ? '.6' : '1';
-  btn.title = !s.alive ? '대표님 맥이 꺼져 있어요' : busy ? '지금 실행 중이에요' : '셀메이트 주문 처리부터 쇼핑몰 적용까지 한 번에 (약 6~10분)';
+  const pc = !s.alive;   // 맥이 꺼져 있으면 같은 버튼이 '이 PC에서 실행'(연결 프로그램 필요)
+  btn.disabled = busy || !!todayState.busy || !!todayState.pc; btn.style.opacity = btn.disabled ? '.6' : '1';
+  btn.title = pc ? '대표님 맥이 꺼져 있어 이 PC에서 실행해요' : busy ? '지금 실행 중이에요' : '셀메이트 주문 처리부터 쇼핑몰 적용까지 한 번에 (약 6~10분)';
   btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : '<i class="fa-solid fa-play"></i> 오늘출발 자동화';
-  wb.style.display = s.alive ? 'none' : ''; wb.innerHTML = '<b style="color:#b91c1c;">대표님 맥이 꺼져 있거나 인터넷이 끊겨 있어요</b> — 실제 작업은 대표님 맥이 해요. 맥이 켜지면 1분 안에 버튼이 살아나요.';
+  todayPcPaint();
+  wb.style.display = s.alive ? 'none' : ''; wb.innerHTML = '<b>대표님 맥이 꺼져 있어요</b> — 그래도 <b>이 PC에서 직접</b> 실행할 수 있어요. 버튼을 누르면 아래 안내대로 시작해요.';
   box.className = 'td-box' + (busy ? ' run' : r && r.status === 'failed' ? ' bad' : r ? ' ok' : '');
   const steps = ((r || {}).steps || []).map(x => `<span style="color:#047857;"><i class="fa-solid fa-check"></i> ${escHtml(x.name)}${x.note ? ` <span style="color:#6b7280;">(${escHtml(x.note)})</span>` : ''}</span>`).join(' · '), who = r && r.requested_by_name ? escHtml(r.requested_by_name) + ' · ' : '';
   box.innerHTML = !r ? '아직 실행한 적이 없어요. 버튼을 누르면 셀메이트 주문 처리부터 쇼핑몰 적용까지 해요.'
-    : busy ? `<b><i class="fa-solid fa-spinner fa-spin"></i> 실행 중</b> — ${who}${autoWhen(r.requested_at)}${r.step ? ` · 지금: <b>${escHtml(r.step)}</b>` : s.other ? ' · 앞의 다른 자동화가 끝나면 시작해요' : ' · 맥이 받기를 기다리는 중'}${steps ? '<br>' + steps : ''}<br><span style="color:#6b7280;">이 화면은 닫아도 돼요. 끝날 때까지 셀메이트에서 주문입력·매칭은 누르지 말아 주세요.</span>`
+    : busy ? `<b><i class="fa-solid fa-spinner fa-spin"></i> 실행 중</b> — ${who}${autoWhen(r.requested_at)}${r.step ? ` · 지금: <b>${escHtml(r.step)}</b>` : s.other ? ' · 앞의 다른 자동화가 끝나면 시작해요' : ' · 맥이 받기를 기다리는 중'}${steps ? '<br>' + steps : ''}<br><span style="color:#6b7280;">${r.runner === 'pc' ? (todayState.pc ? '이 화면과 셀메이트 창을 끝날 때까지 닫지 마세요.' : '다른 직원 PC에서 돌고 있어요. 끝날 때까지 셀메이트에서 주문입력·매칭은 누르지 말아 주세요.') : '이 화면은 닫아도 돼요. 끝날 때까지 셀메이트에서 주문입력·매칭은 누르지 말아 주세요.'}</span>`
     : r.status === 'done' ? `<b style="color:#047857;"><i class="fa-solid fa-circle-check"></i> 마지막 실행 ${autoWhen(r.finished_at)} 완료</b> — ${who}${escHtml(r.result || '')}`
     : `<b style="color:#b91c1c;"><i class="fa-solid fa-circle-xmark"></i> 마지막 실행 ${autoWhen(r.finished_at || r.requested_at)} 실패</b> — ${who}${escHtml(r.error || '')}`;
 }
 async function todayRun() {
+  if (todayState.now && !todayState.now.alive) { todayState.pcOpen = true; todayPcPaint(); $('today-pc').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   if (!confirm('오늘출발 자동화를 시작할까요?\n\n셀메이트에서 카페24 주문을 가져와 STEP 1 ~ 2를 처리한 뒤,\n오늘출발 분류·요약설명·순서를 쇼핑몰에 바로 적용해요. (약 6~10분)')) return;
   try { await todayApi('today_request', {}); showToast('요청했어요 — 10초 안에 시작해요'); } catch (e) { showToast(e.message); }
   await todayRefresh();
+}
+// ── 이 PC에서 직접 실행(2026-12-16 대표 요청 — 대표 맥이 꺼져 있어도 되게)
+//   연결 프로그램(window.SELLMATE_TODAY — danarobe-sellmate-today.user.js, 공개 저장소에 없음)이 셀메이트 창 하나를 열어 주문관리 STEP 1~2와 재고 엑셀을 하고,
+//   이 화면은 진행 상황을 서버에 알리고(today_pc_beat) 받은 재고를 넘겨(today_pc_apply) 쇼핑몰 적용을 끝까지 민다(today_pc_step). 쇼핑몰에는 서버만 보낸다.
+const TODAY_PC_VER = '1.0.0';   // 이 화면이 쓰는 연결 프로그램 버전(낮으면 새로 설치 안내)
+const todayPcBridge = () => window.SELLMATE_TODAY && typeof window.SELLMATE_TODAY.start === 'function' ? window.SELLMATE_TODAY : null;
+const todayPcOld = b => { const n = v => String(v || '0').split('.').reduce((t, x) => t * 1000 + (Number(x) || 0), 0); return n(b.version) < n(TODAY_PC_VER); };
+function todayPcPaint() {
+  const el = $('today-pc'), s = todayState.now; if (!el || !s) return;
+  const b = todayPcBridge(), run = todayState.pc, busy = gmallBusy(s.run) && !run;
+  if (s.alive && !run && !todayState.pcOpen && !b) { el.style.display = 'none'; return; }   // 맥이 켜져 있고 연결 프로그램도 없는 PC에는 안 보임
+  el.style.display = '';
+  const head = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><b style="font-size:.95rem;"><i class="fa-solid fa-desktop" style="color:#4f46e5;"></i> 이 PC에서 직접 실행</b><span style="font-size:.76rem;color:${b && !todayPcOld(b) ? '#047857' : '#b45309'};">${b ? (todayPcOld(b) ? `연결 프로그램이 옛 버전이에요(v${escHtml(b.version)}) — 새로 설치해 주세요` : `연결 프로그램 v${escHtml(b.version)} 연결됨`) : '이 브라우저에 연결 프로그램이 없어요'}</span></div>`;
+  if (run) { el.innerHTML = head + `<div class="td-box run" style="margin:10px 0 0;"><i class="fa-solid fa-spinner fa-spin"></i> <b>${run.mode === 'check' ? '연결 점검 중' : '실행 중'}</b> — ${escHtml(run.text || '시작')}${run.login ? '<br><b style="color:#b45309;">열린 셀메이트 창에서 로그인해 주세요 — 로그인하면 저절로 이어져요.</b>' : ''}<br><span style="color:#6b7280;">이 화면과 셀메이트 창을 닫지 마세요.</span> <button class="toggle-btn" style="font-size:.72rem;margin-left:6px;" onclick="todayPcStop()">멈추기</button></div>`; return; }
+  const last = todayState.pcMsg ? `<div class="td-box ${todayState.pcMsg.ok ? 'ok' : 'bad'}" style="margin:10px 0 0;">${escHtml(todayState.pcMsg.text)}</div>` : '';
+  if (!b || todayPcOld(b)) { el.innerHTML = head + `<div style="font-size:.8rem;line-height:1.8;margin-top:8px;color:#374151;">PC마다 한 번만 설치하면 돼요. 대표님께 <b>오늘출발연결_CS팀_설치파일.zip</b>을 받아 안의 <b>1_설치안내</b>대로 해 주세요. 설치한 뒤 이 화면을 <b>Ctrl + F5</b>로 새로 고치면 여기에 '연결됨'이 보여요.<br><span style="color:#6b7280;">워크스페이스와 셀메이트를 같은 엣지(Edge)에서 써야 해요.</span></div>` + last; return; }
+  el.innerHTML = head + `<div style="font-size:.8rem;line-height:1.8;margin-top:8px;color:#374151;">셀메이트 창이 하나 열려서 <b>주문관리 STEP 1 ~ 2 → 재고 받기</b>를 저절로 하고, 끝나면 오늘출발 분류·요약설명·순서를 쇼핑몰에 적용해요. (약 6~10분)<br>· 끝날 때까지 <b>이 화면과 셀메이트 창을 닫거나 누르지 마세요.</b> 다른 프로그램을 쓰는 건 괜찮아요.${s.alive ? '<br>· 지금은 대표님 맥이 켜져 있어서, 보통은 위의 초록 버튼이면 돼요.' : ''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="toggle-btn" style="background:#059669;color:#fff;border-color:#059669;font-weight:700;${busy ? 'opacity:.5;' : ''}" ${busy ? 'disabled' : ''} onclick="todayPcRun('run')"><i class="fa-solid fa-play"></i> 이 PC에서 시작</button>
+    <button class="toggle-btn" ${busy ? 'disabled' : ''} onclick="todayPcRun('check')" title="주문과 쇼핑몰은 건드리지 않고, 셀메이트 로그인과 재고 받기만 해 봐요"><i class="fa-solid fa-plug-circle-check"></i> 연결 점검 (약 1분)</button></div>` + last;
+}
+function todayPcStop() { const r = todayState.pc; if (r) r.stop = true; }
+// 단추를 누른 그 순간에 창을 열어야 브라우저가 막지 않는다 → open() 을 맨 먼저
+async function todayPcRun(mode) {
+  const b = todayPcBridge(); if (!b || todayState.pc) return;
+  if (!b.open()) { todayState.pcMsg = { ok: false, text: '브라우저가 셀메이트 창을 막았어요 — 주소창 오른쪽의 팝업 차단 표시를 눌러 이 사이트의 팝업을 허용한 뒤 다시 눌러 주세요' }; todayPcPaint(); return; }
+  const run = todayState.pc = { mode, text: '셀메이트 여는 중', stop: false }, leave = e => { e.preventDefault(); e.returnValue = ''; };
+  todayState.pcMsg = null; window.addEventListener('beforeunload', leave); todayPaintRun();
+  let id = null, sent = '', sentAt = 0;
+  const show = t => { run.text = t; todayPcPaint(); };
+  const beat = async (step, steps) => { const k = step + JSON.stringify(steps || 0); if (id && (k !== sent || Date.now() - sentAt > 30e3)) { sent = k; sentAt = Date.now(); await todayApi('today_pc_beat', { id, step, ...(steps ? { steps } : {}) }).catch(e => { if (e.data && e.data.gone) throw e; }); } };
+  try {
+    if (mode === 'run') id = (await todayApi('today_pc_start', {})).id;
+    if (!b.start(id || 'check' + Date.now(), mode)) throw new Error('셀메이트 창이 닫혔어요');
+    let st, quiet = Date.now(), key = '', shut = 0;
+    for (;;) {
+      await b.sleep(1500); st = b.status(); if (!st) throw new Error('연결 프로그램이 멈췄어요');
+      if (run.stop) throw new Error('사람이 멈췄어요');
+      if (st.phase === 'fail') throw new Error(st.error || '셀메이트에서 멈췄어요');
+      if (st.phase === 'done') break;
+      if (st.closed && ++shut > 3) throw new Error('셀메이트 창이 닫혀서 멈췄어요');
+      const k = st.phase + st.step + (st.steps || []).length; if (k !== key) { key = k; quiet = Date.now(); }
+      if (Date.now() - quiet > (st.login ? 10 : 6) * 60e3) throw new Error(st.login ? '셀메이트 로그인을 10분 동안 기다렸어요 — 로그인한 뒤 다시 눌러 주세요' : `셀메이트가 '${st.step}'에서 6분 넘게 멈춰 있어요`);
+      run.login = st.login; show('셀메이트 › ' + st.step); await beat('셀메이트 › ' + st.step, st.steps);
+    }
+    run.login = false; const rows = b.takeRows(); if (!rows || rows.length !== st.count) throw new Error('받은 재고를 넘겨받지 못했어요');
+    if (mode === 'check') todayState.pcMsg = { ok: true, text: `연결 점검 통과 — 셀메이트 로그인과 재고 받기(${fmt(rows.length)}줄)가 잘 돼요. 주문과 쇼핑몰은 건드리지 않았어요.` };
+    else {
+      show('재고로 오늘출발 계산 중'); const ap = await todayApi('today_pc_apply', { id, file_name: st.file, rows }), note = Object.entries(st.notes || {}).map(([k, v]) => `${k} ${v}건`).join(' · ');
+      let r; for (let i = 0; i < 80; i++) { r = await todayApi('today_pc_step', { id, run_id: ap.run_id, note }); if (r.done) break; show(`쇼핑몰 적용 › ${r.phase === 'products' ? '분류·요약설명' : '순서'} ${r.progress}/${r.total}`); }
+      if (!r.done) throw new Error('쇼핑몰 적용이 끝나지 않았어요'); id = null;
+      todayState.pcMsg = r.result.ok ? { ok: true, text: `완료 — 오늘출발 ${fmt(r.result.count)}개 (넣음 ${r.result.added} · 뺌 ${r.result.removed} · 문구 바꿈 ${r.result.texts}). 쇼핑몰을 다시 읽어 확인했어요.` } : { ok: false, text: '적용한 뒤 다시 읽어 보니 다른 곳이 있어요 — 아래 적용 기록을 확인해 주세요' };
+    }
+    b.clear();
+  } catch (e) {
+    b.stop(e.message); if (id) await todayApi('today_pc_fail', { id, error: e.message }).catch(() => {});
+    todayState.pcMsg = { ok: false, text: (mode === 'check' ? '연결 점검 실패 — ' : '멈췄어요 — ') + e.message };
+  }
+  window.removeEventListener('beforeunload', leave); todayState.pc = null; todayState.wasBusy = false; todayState.prev = null; $('today-prev').innerHTML = '';
+  showToast(todayState.pcMsg.text); await todayLoadState(); await todayRefresh();
 }
 // ── 미리보기
 async function todayPreview() {

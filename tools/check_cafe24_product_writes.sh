@@ -53,7 +53,7 @@ ss=$(grep -n "^async function c24pSortWrite" "$F" | cut -d: -f1); se=$(awk -v s=
 srt=$(sed -n "${ss},${se}p" "$F")
 grep -q '^const SORT_GROUP = 1;$' "$F" || { echo "위반: SORT_GROUP 이 1(일반상품 목록)이 아닙니다"; bad=1; }
 grep -q '^const SORT_SHOP = 1;$' "$F" || { echo "위반: SORT_SHOP 이 1(한국몰)이 아닙니다"; bad=1; }
-echo "$srt" | grep -q 'if (!SORT_GUARDS.has(guard) || guard.catNo !== catNo || guard.role !== "admin" || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pSortWrite 의 확인 정보(sortGuard) 검사가 바뀌었습니다"; bad=1; }
+echo "$srt" | grep -q 'if (!SORT_GUARDS.has(guard) || guard.catNo !== catNo || !sortRoleOk(guard.role, catNo) || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pSortWrite 의 확인 정보(sortGuard) 검사가 바뀌었습니다"; bad=1; }
 echo "$srt" | grep -q 'if (!guard.members.has(productNo)) throw' || { echo "위반: 보내는 상품이 그 분류 일반상품 목록에 있는지 검사가 없습니다"; bad=1; }
 echo "$srt" | grep -q 'if (!Number.isInteger(sequence) || sequence < 1 || sequence > guard.members.size) throw' || { echo "위반: 순서 번호 범위 검사가 없습니다"; bad=1; }
 echo "$srt" | grep -q 'const path = `/admin/categories/${catNo}/products`;' || { echo "위반: c24pSortWrite 주소가 바뀌었습니다"; bad=1; }
@@ -65,7 +65,7 @@ echo "$srt" | grep -q -E 'method: *"(POST|DELETE|PATCH)"|auto_sort|fixed_sort' &
 gs=$(grep -n "^async function sortGuard" "$F" | cut -d: -f1); ge=$(awk -v s="$gs" 'NR>s && /^}/ {print NR; exit}' "$F")
 g=$(sed -n "${gs},${ge}p" "$F")
 echo "$g" | grep -q 'SORT_GUARDS.add(g);' || { echo "위반: sortGuard 밖에서 확인 정보를 만듭니다"; bad=1; }
-echo "$g" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: sortGuard 의 관리자 검사가 없습니다"; bad=1; }
+echo "$g" | grep -q 'if (!sortRoleOk(user.role, catNo) || user.id === "npm") throw' || { echo "위반: sortGuard 의 관리자 검사가 없습니다"; bad=1; }
 echo "$g" | grep -q 'if (!cat.ok) throw' || { echo "위반: sortGuard 의 진열방식(사용자지정) 검사가 없습니다"; bad=1; }
 grep -q 'ok: type === "U" };' "$F" || { echo "위반: 진열방식 판정(사용자지정 = U)이 바뀌었습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'c24pSortWrite')" = 2 ] || { echo "위반: c24pSortWrite 를 쓰는 곳이 정의 + SORT_DEPS 한 곳이 아닙니다"; bad=1; }
@@ -83,7 +83,7 @@ ts=$(grep -n "^async function c24pTodayWrite" "$F" | cut -d: -f1); te=$(awk -v s
 td=$(sed -n "${ts},${te}p" "$F")
 grep -q '^const TODAY_CAT = 64;$' "$F" || { echo "위반: TODAY_CAT 이 64(오늘출발)가 아닙니다"; bad=1; }
 grep -q '^const TODAY_SHOP = 1;$' "$F" || { echo "위반: TODAY_SHOP 이 1(한국몰)이 아닙니다"; bad=1; }
-echo "$td" | grep -q 'if (!TODAY_GUARDS.has(guard) || guard.role !== "admin" || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pTodayWrite 의 확인 정보 검사가 바뀌었습니다"; bad=1; }
+echo "$td" | grep -q 'if (!TODAY_GUARDS.has(guard) || !sortRoleOk(guard.role, TODAY_CAT) || Date.now() - guard.at > 3 \* 60e3) throw' || { echo "위반: c24pTodayWrite 의 확인 정보 검사가 바뀌었습니다"; bad=1; }
 echo "$td" | grep -q 'guard.ops.get(op.no) !== op) throw' || { echo "위반: 계획에 든 상품인지 검사가 없습니다"; bad=1; }
 echo "$td" | grep -q 'stripSentence(op.summary).trim() !== stripSentence(before).trim()) throw' || { echo "위반: 요약설명의 다른 문구를 지키는 검사가 없습니다"; bad=1; }
 echo "$td" | grep -q 'const path = `/admin/products/${op.no}`;' || { echo "위반: c24pTodayWrite 주소가 바뀌었습니다"; bad=1; }
@@ -93,12 +93,18 @@ echo "$td" | grep -q 'request.add_category_no = \[{ category_no: TODAY_CAT, reco
 [ "$(echo "$td" | grep -o 'method: *"[A-Z]*"' | sort -u | tr -d ' ')" = 'method:"PUT"' ] || { echo "위반: c24pTodayWrite 안에 PUT 말고 다른 메서드가 있습니다"; bad=1; }
 [ "$(grep -c 'TODAY_GUARDS.add(' "$F")" = 1 ] || { echo "위반: 확인 정보(TODAY_GUARDS)를 만드는 곳이 한 군데가 아닙니다"; bad=1; }
 hs=$(grep -n "^function todayGuard" "$F" | cut -d: -f1); he=$(awk -v s="$hs" 'NR>s && /^}/ {print NR; exit}' "$F"); h=$(sed -n "${hs},${he}p" "$F")
-echo "$h" | grep -q 'TODAY_GUARDS.add(g);' && echo "$h" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: todayGuard 의 관리자 검사가 없습니다"; bad=1; }
+echo "$h" | grep -q 'TODAY_GUARDS.add(g);' && echo "$h" | grep -q 'if (!sortRoleOk(user.role, TODAY_CAT) || user.id === "npm") throw' || { echo "위반: todayGuard 의 관리자 검사가 없습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'c24pTodayWrite')" = 2 ] || { echo "위반: c24pTodayWrite 를 쓰는 곳이 정의 + TODAY_DEPS 한 곳이 아닙니다"; bad=1; }
 [ "$(grep -c 'if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);' "$F")" = 3 ] || { echo "위반: 진열·오늘출발·자동 진열을 상품관리 비밀키로 못 부르게 하는 검사가 셋이 아닙니다"; bad=1; }
 # CS팀 예외(2026-12-16) = 보기 셋 + 실행 요청 하나뿐, 그 길에는 쇼핑몰 쓰기가 없다
 grep -q '^export const TODAY_CS_ACTIONS = \["today_status", "today_request", "today_state", "today_preview"\];$' supabase/functions/cafe24-product/today.ts || { echo "위반: CS팀이 쓸 수 있는 오늘출발 액션이 바뀌었습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'TODAY_CS_ACTIONS.includes(action) && await isCsTeam(u)')" = 1 ] || { echo "위반: CS팀 예외의 역할 확인이 바뀌었습니다"; bad=1; }
+# CS팀이 자기 PC에서 직접 실행(2026-12-16): 역할 'cs-today' 는 한 곳에서만 붙고, 쓰기는 오늘출발(64)만. 강행(force)·일부만(only)·되돌리기는 이 길에 없다
+grep -q '^const sortRoleOk = (role: string, catNo: number) => role === "admin" || (role === "cs-today" \&\& catNo === TODAY_CAT);' "$F" || { echo "위반: 쓰기 통로의 역할 규칙(sortRoleOk)이 바뀌었습니다"; bad=1; }
+[ "$(echo "$code" | grep -c 'role: "cs-today"')" = 1 ] && echo "$code" | grep -B1 -A1 'role: "cs-today"' | grep -q 'TODAY_PC_ACTIONS.includes(action) && await isCsTeam(u)' || { echo "위반: 'cs-today' 역할을 붙이는 곳이 바뀌었습니다"; bad=1; }
+grep -q '^export const TODAY_PC_ACTIONS = \["today_pc_start", "today_pc_beat", "today_pc_apply", "today_pc_step", "today_pc_fail"\];$' supabase/functions/cafe24-product/today.ts || { echo "위반: PC 실행 액션 목록이 바뀌었습니다"; bad=1; }
+grep -q 'return await startApply(deps, req, user, { file_name: name });' supabase/functions/cafe24-product/today.ts || { echo "위반: PC 실행의 적용 시작에 다른 값이 넘어갑니다"; bad=1; }
+grep -q 'runner=eq.pc&status=eq.running&requested_by=eq.${encodeURIComponent(user.id)}' supabase/functions/cafe24-product/today.ts || { echo "위반: PC 실행이 본인 것인지 확인하지 않습니다"; bad=1; }
 vs=$(grep -n "^async function viewToday" supabase/functions/cafe24-product/today.ts | cut -d: -f1); ve=$(awk -v s="$vs" 'NR>s && /^}/ {print NR; exit}' supabase/functions/cafe24-product/today.ts)
 sed -n "${vs},${ve}p" supabase/functions/cafe24-product/today.ts | grep -q -E 'todayWrite|todayGuard|deps\.write|deps\.guard' && { echo "위반: CS팀도 쓰는 viewToday 안에 쇼핑몰 쓰기가 있습니다"; bad=1; }
 for A in supabase/functions/cafe24-product/today.ts supabase/functions/cafe24-product/todaylogic.ts; do
