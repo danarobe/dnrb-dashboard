@@ -95,6 +95,11 @@ hs=$(grep -n "^function todayGuard" "$F" | cut -d: -f1); he=$(awk -v s="$hs" 'NR
 echo "$h" | grep -q 'TODAY_GUARDS.add(g);' && echo "$h" | grep -q 'if (user.role !== "admin" || user.id === "npm") throw' || { echo "위반: todayGuard 의 관리자 검사가 없습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'c24pTodayWrite')" = 2 ] || { echo "위반: c24pTodayWrite 를 쓰는 곳이 정의 + TODAY_DEPS 한 곳이 아닙니다"; bad=1; }
 [ "$(grep -c 'if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);' "$F")" = 3 ] || { echo "위반: 진열·오늘출발·자동 진열을 상품관리 비밀키로 못 부르게 하는 검사가 셋이 아닙니다"; bad=1; }
+# CS팀 예외(2026-12-16) = 보기 셋 + 실행 요청 하나뿐, 그 길에는 쇼핑몰 쓰기가 없다
+grep -q '^export const TODAY_CS_ACTIONS = \["today_status", "today_request", "today_state", "today_preview"\];$' supabase/functions/cafe24-product/today.ts || { echo "위반: CS팀이 쓸 수 있는 오늘출발 액션이 바뀌었습니다"; bad=1; }
+[ "$(echo "$code" | grep -c 'TODAY_CS_ACTIONS.includes(action) && await isCsTeam(u)')" = 1 ] || { echo "위반: CS팀 예외의 역할 확인이 바뀌었습니다"; bad=1; }
+vs=$(grep -n "^async function viewToday" supabase/functions/cafe24-product/today.ts | cut -d: -f1); ve=$(awk -v s="$vs" 'NR>s && /^}/ {print NR; exit}' supabase/functions/cafe24-product/today.ts)
+sed -n "${vs},${ve}p" supabase/functions/cafe24-product/today.ts | grep -q -E 'todayWrite|todayGuard|deps\.write|deps\.guard' && { echo "위반: CS팀도 쓰는 viewToday 안에 쇼핑몰 쓰기가 있습니다"; bad=1; }
 for A in supabase/functions/cafe24-product/today.ts supabase/functions/cafe24-product/todaylogic.ts; do
   [ -f "$A" ] || { echo "위반: $A 없음"; bad=1; continue; }
   grep -v '^\s*//' "$A" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: $A 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }

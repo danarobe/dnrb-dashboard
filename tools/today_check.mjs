@@ -49,7 +49,7 @@ const seed = () => { mall.clear(); inCat.length = 0; runs.length = 0;
   for (let i = 1; i <= 60; i++) mall.set(i, { product_no: i, product_name: `상품${i}`, summary_description: i % 3 ? `문구${i}` : `문구${i} / ${S} (옛것)`, supply_product_name: '', display: 'T', selling: 'T', sold_out: 'F', price: '10000.00', list_image: '', variants: [{ display: 'T', selling: 'T', options: [{ name: '컬러', value: '블랙' }] }] });
   for (let i = 1; i <= 30; i++) inCat.push(i); };
 const cellRows = () => { const a = []; for (let i = 1; i <= 60; i++) a.push(cell(`상품${i}`, '블랙', i >= 11 && i <= 50 ? 20 : 3)); for (let i = 0; i < 1200; i++) a.push(cell(`다른${i}`, '', 0)); return a; };
-let fileAt = new Date().toISOString(), writeHook = null, lag = 0, stale = [];
+let fileAt = new Date().toISOString(), writeHook = null, lag = 0, stale = [], macOff = false; const reqs = [];
 const res = (o, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => structuredClone(o) });
 globalThis.fetch = async (u) => { if (!String(u).includes('action=summary')) throw new Error('예상 밖 요청 ' + u); return res({ rows: [...mall.keys()].map((i) => ({ product_no: i, order_qty: (i * 7) % 23, order_count: 1 })) }); };
 const rowsOf = () => inCat.map((i, k) => ({ product_no: i, sequence_no: k + 1, auto_sort: false, fixed_sort: false, sold_out: mall.get(i).sold_out === 'T', not_for_sale: false }));
@@ -62,6 +62,12 @@ const deps = {
   sb: async (p, init = {}) => {
     const m = init.method || 'GET', b = init.body ? JSON.parse(init.body) : null;
     if (p.startsWith('today_config')) return res([{ v: rule }]);
+    if (p.startsWith('automation_workers')) return res([{ last_seen: new Date(Date.now() - (macOff ? 9e5 : 5e3)).toISOString() }]);
+    if (p.startsWith('automation_runs')) {
+      if (m === 'POST') { if (reqs.some((r) => r.status === 'requested' || r.status === 'running')) return { ok: false, status: 409, json: async () => ({}) }; const r = { id: reqs.length + 1, requested_at: new Date().toISOString(), started_at: null, ...b }; reqs.push(r); return res([r]); }
+      if (m === 'PATCH') { Object.assign(reqs.find((r) => r.id === Number(/id=eq\.(\d+)/.exec(p)[1])), b); return res(null); }
+      return res(p.includes('kind=neq.') ? [] : reqs.slice(-1));
+    }
     if (p.startsWith('made_check_files')) return res([{ file_name: 'a.csv', uploaded_at: fileAt, row_count: 1, rows: cellRows() }]);
     if (m === 'POST') { const r = { id: runs.length + 1, status: 'running', op_done: 0, sort_done: 0, sort_target: null, note: null, updated_at: new Date().toISOString(), ...b }; runs.push(r); return res([r]); }
     const id = Number(/id=eq\.(\d+)/.exec(p)?.[1]);
@@ -102,6 +108,18 @@ const runAll = async (id) => { let r, k = 0; do { r = await call('today_step', {
 }
 {
   seed(); const st = await call('today_start', { only: [11, 1] }); eq('일부만: 두 상품', st.b.ops, 2); const r = await runAll(st.b.run_id); eq('일부만 확인', [r.b.result?.ok, inCat.includes(1), inCat.includes(2), inCat.length], [true, false, true, 29]);
+}
+{
+  // CS팀: 보기·실행 요청만
+  seed(); const cs = { id: 'c', name: 'CS직원', role: 'cs' }, cc = async (a, body) => { const r = await T.handleTodayCs(a, new Request('http://x/', body ? { method: 'POST', body: JSON.stringify(body) } : {}), cs, deps); return { s: r.status, b: await r.json() }; };
+  for (const a of ['today_start', 'today_step', 'today_revert_start', 'today_config', 'today_find', 'today_detail']) eq('CS ' + a + ' 403', (await cc(a, {})).s, 403);
+  eq('CS 보기', [(await cc('today_state')).s, (await cc('today_preview')).s, (await cc('today_status')).b.alive], [200, 200, true]);
+  macOff = true; eq('맥이 꺼져 있으면 거절', [(await cc('today_request', {})).s, reqs.length], [409, 0]); macOff = false;
+  eq('CS 실행 요청', [(await cc('today_request', {})).s, reqs[0].kind, reqs[0].requested_by_name], [200, 'today_ship', 'CS직원']);
+  eq('이미 도는 중이면 거절', (await cc('today_request', {})).s, 409);
+  reqs[0].status = 'running'; reqs[0].started_at = new Date(Date.now() - 2 * 3600e3).toISOString();
+  eq('두 시간 멈춘 것은 정리하고 새로', [(await cc('today_request', {})).s, reqs.map((r) => r.status)], [200, ['failed', 'requested']]);
+  eq('CS가 눌러도 쇼핑몰 기록은 없음', runs.length, 0);
 }
 for (const [late, name, want] of [[6, '목록이 늦게 바뀌어도 기다렸다가 맞춤', [200, true]], [1000, '끝내 안 바뀌면 멈춤', [500, undefined]]]) {
   seed(); const st = await call('today_start', { only: [11, 1] }); stale = rowsOf(); await call('today_step', { run_id: st.b.run_id }); lag = late;

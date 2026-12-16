@@ -9,7 +9,9 @@
 // 계산은 todaylogic.ts(네트워크 없음), 이 파일은 카페24에 직접 요청하지 않는다 — 읽기·쓰기는 index.ts 가 넘겨준 함수(deps)로만.
 //   쓰기 통로 = index.ts 의 c24pTodayWrite(요약설명의 그 문장 + 오늘출발 분류 소속만) 와 카테고리별 진열의 c24pSortWrite(순서 번호만).
 //
-// 액션 (모두 관리자 로그인만)
+// 액션 (관리자 로그인 — 위의 네 개는 CS팀도)
+//   GET  ?action=today_status                       맥이 켜져 있는지·마지막 실행(진행 단계)
+//   POST ?action=today_request                      실행 요청(automation_runs 한 줄) → 대표 맥이 받아서 돌림. 이미 도는 중이거나 맥이 꺼져 있으면 409
 //   GET  ?action=today_state                        설정·최근 기록·재고 파일 정보
 //   GET  ?action=today_preview                      지금 올라와 있는 재고로 계산만 (카페24 읽기만)
 //   POST ?action=today_start {file_name?, force?, only?[]}   계산해서 실행 시작 → {run_id,…}. 재고 파일이 3시간 넘었거나 이상하면 409
@@ -130,10 +132,31 @@ async function busy(deps: TodayDeps): Promise<string | null> {
 const LAST = `today_runs?or=(op_done.gt.0,sort_done.gt.0)&order=id.desc&limit=1`;   // 카페24로 한 번이라도 보낸 가장 최근 기록
 const fileInfo = (c: { file_name: string; uploaded_at: string }) => ({ name: c.file_name, at: c.uploaded_at, age_min: Math.round((Date.now() - new Date(c.uploaded_at).getTime()) / 60e3), fresh: Date.now() - new Date(c.uploaded_at).getTime() <= FILE_MAX });
 
-export async function handleToday(action: string, req: Request, url: URL, user: SortUser, deps: TodayDeps): Promise<Response> {
-  if (user.role !== "admin") return json({ error: "관리자만 쓸 수 있습니다" }, 403);
-  const body = req.method === "POST" ? await req.json().catch(() => ({})) as Record<string, unknown> : {};
-
+// ── 관리자와 CS팀이 같이 쓰는 것: 보기(today_state·today_status·today_preview)와 실행 요청(today_request). 쇼핑몰에 쓰는 것·설정은 여기 없다
+const WORKER_ALIVE = 2 * 60e3, RUN_STUCK = 60 * 60e3, REQ_STUCK = 10 * 60e3;
+async function runStatus(deps: TodayDeps): Promise<{ alive: boolean; run: Record<string, unknown> | null; other: boolean }> {
+  const [w, r, o] = await Promise.all([deps.sb(`automation_workers?name=eq.mac&select=last_seen`), deps.sb(`automation_runs?kind=eq.today_ship&order=id.desc&limit=1&select=id,status,requested_by_name,requested_at,started_at,finished_at,step,steps,result,error`),
+    deps.sb(`automation_runs?kind=neq.today_ship&status=in.(requested,running)&requested_at=gt.${new Date(Date.now() - RUN_STUCK).toISOString()}&select=id&limit=1`)]);
+  if (!w.ok || !r.ok || !o.ok) throw new Error("실행 상태를 읽지 못했어요");
+  const last = (await w.json())[0]?.last_seen;
+  return { alive: !!last && Date.now() - new Date(last).getTime() < WORKER_ALIVE, run: (await r.json())[0] ?? null, other: (await o.json()).length > 0 };
+}
+async function viewToday(action: string, req: Request, user: SortUser, deps: TodayDeps): Promise<Response | null> {
+  if (action === "today_status") return json(await runStatus(deps));
+  if (action === "today_request") {
+    if (req.method !== "POST") return json({ error: "POST만" }, 405);
+    const st = await runStatus(deps), r = st.run;
+    if (r && (r.status === "requested" || r.status === "running")) {
+      const age = Date.now() - new Date(String(r.started_at ?? r.requested_at)).getTime();
+      if (age < (r.status === "running" ? RUN_STUCK : REQ_STUCK)) return json({ error: `${r.requested_by_name || "다른 사람"}님이 누른 자동화가 이미 실행 중이에요 — 끝나면 결과가 나와요`, busy: true }, 409);
+      await deps.sb(`automation_runs?id=eq.${r.id}&status=in.(requested,running)`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "failed", finished_at: new Date().toISOString(), step: null, error: "맥이 중간에 꺼져 끝나지 않았어요" }) });
+    }
+    if (!st.alive) return json({ error: "대표님 맥이 꺼져 있거나 인터넷이 끊겨 있어요 — 맥이 켜지면 1분 안에 다시 누를 수 있어요" }, 409);
+    const x = await deps.sb(`automation_runs`, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ kind: "today_ship", status: "requested", requested_by: user.id, requested_by_name: user.name }) });
+    if (x.status === 409) return json({ error: "방금 다른 사람이 눌렀어요 — 끝나면 결과가 나와요", busy: true }, 409);
+    if (!x.ok) throw new Error("실행을 요청하지 못했어요 — 잠시 뒤 다시 눌러 주세요");
+    return json({ ok: true, id: Number((await x.json())[0].id) });
+  }
   if (action === "today_state") {
     const [rule, fr, rr, lr] = await Promise.all([loadRule(deps), deps.sb(`made_check_files?kind=eq.cell&select=file_name,uploaded_at,row_count`),
       deps.sb(`today_runs?select=id,kind,by_name,at,done_at,status,file_name,file_at,min_qty,op_done,sort_done,ok,checks,info,note&order=id.desc&limit=20`), deps.sb(`${LAST}&select=id,kind,at,by_name`)]);
@@ -151,6 +174,21 @@ export async function handleToday(action: string, req: Request, url: URL, user: 
       items: c.plan.items.map((x) => ({ ...x, qty: c.sales.map[x.no]?.[0] ?? 0 })).sort((a, b) => Number(b.want) - Number(a.want) || bySales(c.sales.map)(a.no, b.no)), unmatched: c.plan.unmatched,
     });
   }
+  return null;
+}
+// CS팀(2026-12-16 대표 요청 "CS 직원 PC에서도 누를 수 있게") — 보기와 실행 요청만. 누가 CS팀인지는 index.ts 가 원래 역할(app_users.role)로 확인한다
+export const TODAY_CS_ACTIONS = ["today_status", "today_request", "today_state", "today_preview"];
+export async function handleTodayCs(action: string, req: Request, user: SortUser, deps: TodayDeps): Promise<Response> {
+  if (!TODAY_CS_ACTIONS.includes(action)) return json({ error: "관리자만 쓸 수 있습니다" }, 403);
+  return await viewToday(action, req, user, deps) ?? json({ error: "unknown action" }, 400);
+}
+
+export async function handleToday(action: string, req: Request, url: URL, user: SortUser, deps: TodayDeps): Promise<Response> {
+  if (user.role !== "admin") return json({ error: "관리자만 쓸 수 있습니다" }, 403);
+  const body = req.method === "POST" ? await req.json().catch(() => ({})) as Record<string, unknown> : {};
+
+  const seen = await viewToday(action, req, user, deps);   // 보기·실행 요청(CS팀과 같은 길)
+  if (seen) return seen;
 
   if (action === "today_start") {
     if (req.method !== "POST") return json({ error: "POST만" }, 405);
