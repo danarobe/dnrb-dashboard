@@ -134,7 +134,8 @@ async function makePlan(deps: AdDeps, req: Request, catNo: number): Promise<Plan
     general_count: g1.length, eligible_count: eligible.length, with_orders_count: ranked.length,
     current: cur.map((n) => ({ no: n, name: info.get(n)?.name ?? "", img: info.get(n)?.img ?? "", orders: counts.get(n)?.orders ?? 0, in_general: general.has(n), on_sale: onSale(n) })),
     next,
-    same: sameList(cur, next.map((r) => r.no)),
+    // 추천 영역이 카페24 '자동정렬'이면 영역 안 순서는 카페24가 정한다(2026-12-16 연말룩 추천 116 실측 — 넣은 순서와 달리 최근 등록순) → 상품만 같으면 같은 목록으로 본다(매일 빼고 다시 넣지 않게)
+    same: sameList(cur, next.map((r) => r.no)) || (g2.some((r) => r.auto_sort) && cur.length === next.length && next.every((r) => cur.includes(r.no))),
     g1, g2, counts, info,
   };
 }
