@@ -3,7 +3,7 @@
 //   가용재고 = 셀메이트 현재재고 − 미발송. 가용재고가 min_qty(기본 7) 이상인 옵션이 하나라도 있으면 '오늘출발' 대상.
 //   요약설명에는 '15시 이전 단독 주문 시 당일 출고 (옵션들)' 문장만 넣고 빼고, 그 앞뒤에 사람이 적은 다른 문구는 글자 그대로 둔다.
 // ═══════════════════════════════════════════════
-export type CellRow = { name: string; opt: string; stock: number; unshipped: number; sname?: string; soldout?: boolean };
+export type CellRow = { name: string; opt: string; stock: number; unshipped: number; sname?: string; soldout?: boolean; supplier?: string; cost?: number };
 export type CProduct = {
   product_no: number; product_name: string; summary_description: string; supply_product_name: string; display: string; selling: string; sold_out: string; img: string;
   variants: { display: string; selling: string; values: string[] }[];

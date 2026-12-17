@@ -322,7 +322,8 @@ function cleanRows(x: unknown): CellRow[] | null {
   for (const r of x as Record<string, unknown>[]) {
     const stock = q(r?.stock), unshipped = q(r?.unshipped), safe = r?.safe === null || r?.safe === undefined ? null : q(r.safe);
     if (!r || typeof r !== "object" || !t(r.name, 300) || Number.isNaN(stock) || Number.isNaN(unshipped) || Number.isNaN(safe as number)) return null;
-    out.push({ name: t(r.name, 300), opt: t(r.opt, 200), code: t(r.code, 40), stock, unshipped, safe, sname: t(r.sname, 300), soldout: r.soldout === true } as CellRow);
+    const cost = r?.cost === null || r?.cost === undefined || r?.cost === "" ? null : q(r.cost);   // 공급처·원가(2026-12-17 — 주문 점검 제작 상품 엑셀) — 보낸 경우에만
+    out.push({ name: t(r.name, 300), opt: t(r.opt, 200), code: t(r.code, 40), stock, unshipped, safe, sname: t(r.sname, 300), soldout: r.soldout === true, ...(r.supplier != null ? { supplier: t(r.supplier, 100) } : {}), ...(cost !== null && !Number.isNaN(cost) ? { cost } : {}) } as CellRow);
   }
   return out;
 }
