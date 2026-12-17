@@ -17160,7 +17160,8 @@ async function madeWatchToggle(key, name) {
     madeWatchPanelRender(); madeStkRender();
   } catch (e) { showToast('저장 실패: ' + e.message); }
 }
-/* 제작 상품 엑셀(2026-12-17 대표 요청 — 셀메이트 양식): A 공급처 = 카페24 '상품명(관리용)'(internal_product_name — 같은 날 대표 지정, 상품명으로 카페24 상품을 찾음 · 직접 맞춘 셀메이트 이름(made_products.stk_name)도) · B 사입상품명 · C 옵션명 · D 수량(비워 둠 — 직접 적음) · E 원가 · F 비움 · G 상품명 · H 바코드번호(서식, 글자로)
+/* 한 줄 = 셀메이트 재고 파일의 한 줄(사입상품명·옵션명이 그 줄 그대로)이라 원가(G열)·바코드번호(서식)(J열)도 그 줄 값 — 다른 옵션 값이 섞이지 않는다(대표 확인 2026-12-17).
+   /* 제작 상품 엑셀(2026-12-17 대표 요청 — 셀메이트 양식): A 공급처 = 카페24 '상품명(관리용)'(internal_product_name — 같은 날 대표 지정, 상품명으로 카페24 상품을 찾음 · 직접 맞춘 셀메이트 이름(made_products.stk_name)도) · B 사입상품명 · C 옵션명 · D 수량(비워 둠 — 직접 적음) · E 원가 · F 비움 · G 상품명 · H 바코드번호(서식, 글자로)
    값은 모두 셀메이트 재고 파일 그대로(공급처·원가는 2026-12-17부터 저장 — 그 전에 올린 파일이면 빈칸이라 다시 올리라고 알림). 줄 = 지금 표에 보이는 옵션(칩·찾기·소진 후 품절 보기 그대로). 1행 머리글, 2행부터. */
 async function madeStkExport() {
   if (madeState.stkKind === 'cn') { madeCnExport(); return; }
@@ -17189,7 +17190,7 @@ async function madeStkExport() {
     const blob = await wb.outputAsync(); const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `제작상품_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    showToast(`옵션 ${fmt(lines.length)}줄을 엑셀로 저장했어요${noInt ? ` · 카페24 상품명(관리용)을 못 찾은 상품 ${fmt(noInt)}개(A열 빈칸 — 관리용 이름이 비었거나 상품명이 달라요)` : ''}${noSup ? ` · 원가가 빈 줄 ${fmt(noSup)}개 — 셀메이트 재고 파일을 다시 올리면 채워져요` : ''}`);
+    showToast(`옵션 ${fmt(lines.length)}줄을 엑셀로 저장했어요${noInt ? ` · 카페24 상품명(관리용)을 못 찾은 상품 ${fmt(noInt)}개(A열 빈칸 — 관리용 이름이 비었거나 상품명이 달라요)` : ''}${noSup ? (((madeState.files.cell || {}).rows || []).some(x => 'cost' in x) ? ` · 원가가 빈 줄 ${fmt(noSup)}개(셀메이트 원가 칸이 비어 있음)` : ` · 원가가 비었어요 — 지금 저장된 셀메이트 재고 파일이 원가를 읽기 전에 올라온 파일이라서예요. 셀메이트 재고 파일을 다시 올리면 채워져요`) : ''}`);
   } catch (e) { showToast('엑셀 만들기 실패: ' + e.message); }
 }
 // xlsx-populate 지연 로드 (2026-09-22 성능 점검) — 매 접속마다 190KB를 받던 것을 엑셀 저장·암호 엑셀 읽기 때만. 모든 사용처는 async 함수라 await 가능.
