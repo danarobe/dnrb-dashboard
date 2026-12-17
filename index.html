@@ -16259,6 +16259,7 @@ function madeParseCell(text) {
       code: cells.findIndex(c => c.startsWith('바코드번호') || c === '바코드' || c === '상품코드'),
       sname: cells.findIndex(c => c === '사입상품명'),
       soldout: cells.findIndex(c => c === '품절여부'),
+      supplier: cells.findIndex(c => c === '공급처'), cost: cells.findIndex(c => c === '원가'),   // 제작 상품 엑셀(셀메이트 양식) A·E열(2026-12-17)
     };
     if (idx.name >= 0 && idx.stock >= 0) { headerIdx = i; col = idx; break; }
   }
@@ -16274,6 +16275,7 @@ function madeParseCell(text) {
       stock: toNum(cell(c, 'stock')), unshipped: col.unshipped >= 0 ? toNum(cell(c, 'unshipped')) : 0,
       safe: col.safe >= 0 && cell(c, 'safe') !== '' ? toNum(cell(c, 'safe')) : null,
       sname: cell(c, 'sname').replace(/^="?|"?$/g, ''), soldout: cell(c, 'soldout') === '품절',
+      supplier: cell(c, 'supplier').replace(/^="?|"?$/g, ''), cost: col.cost >= 0 && cell(c, 'cost') !== '' ? toNum(cell(c, 'cost')) : null,
     });
   }
   if (!rows.length) throw new Error('상품 행이 없습니다');
@@ -17158,27 +17160,30 @@ async function madeWatchToggle(key, name) {
     madeWatchPanelRender(); madeStkRender();
   } catch (e) { showToast('저장 실패: ' + e.message); }
 }
+/* 제작 상품 엑셀(2026-12-17 대표 요청 — 셀메이트 양식): A 공급처 · B 사입상품명 · C 옵션명 · D 수량(비워 둠 — 직접 적음) · E 원가 · F 비움 · G 상품명 · H 바코드번호(서식, 글자로)
+   값은 모두 셀메이트 재고 파일 그대로(공급처·원가는 2026-12-17부터 저장 — 그 전에 올린 파일이면 빈칸이라 다시 올리라고 알림). 줄 = 지금 표에 보이는 옵션(칩·찾기·소진 후 품절 보기 그대로). 1행 머리글, 2행부터. */
 async function madeStkExport() {
   if (madeState.stkKind === 'cn') { madeCnExport(); return; }
   if (!madeState.files.cell) { showToast('먼저 셀메이트 CSV를 올려주세요'); return; }
   const { groups } = madeStkCompute();
   const sf = madeState.stkFilter === 'eol' ? 'all' : madeState.stkFilter, list = groups.filter(g => madeStkMatch(g, sf));
   const lines = [];
-  for (const g of list) for (const r of madeStkVisRows(g, sf)) lines.push([g.name, r.opt || '단일', r.code || '', r.avg7 == null ? '' : Math.round(r.avg7 * 10) / 10, r.stock, r.unshipped, r.avail, r.incoming, r.after, r.safe != null ? r.safe : '', r.shortage, r.warn ? ['주의', r.warnLow ? '5개 미만' : '', r.warnSafe ? '안정재고 미달' : ''].filter(Boolean).join(' ') : '', g.watched ? '지정' : 'made/자체제작', r.ez ? r.ez.ordered : '', r.ez ? r.ez.received : '', r.recent ? r.recent.list.map(x => `${madeRecentMd(x.date)} ${x.qty}장`).join(', ') : '']);
+  for (const g of list) for (const r of madeStkVisRows(g, sf)) lines.push([r.supplier || '', r.sname || g.sname || '', r.opt || '', '', r.cost == null ? '' : r.cost, '', r.name || g.name || '', r.code || '']);
   if (!lines.length) { showToast('내보낼 행이 없어요'); return; }
+  const noSup = lines.filter(x => x[0] === '' && x[4] === '').length;
   try {
     await loadXlsxPopulate();
     const wb = await XlsxPopulate.fromBlankAsync();
-    const ws = wb.sheet(0).name('재고입고점검');
+    const ws = wb.sheet(0).name('제작상품');
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
-    ws.cell(1, 1).value(`제작 상품 재고·입고 점검 (${today})`).style({ bold: true, fontSize: 14 });
-    ws.cell(2, 1).value(`셀메이트 ${(madeState.files.cell || {}).file_name || ''} · 이지픽 ${(madeState.files.ez || {}).file_name || '없음'} · 가용=재고−미발송 · 입고 후=가용+이지픽 미입고 · 부족=미발송−재고−미입고(현재 재고 기준) · 주의=입고 후 5개 미만 또는 안정재고 미달`).style({ fontColor: '6B7280', fontSize: 9 });
-    ['상품명', '옵션', '바코드번호', '하루 평균 주문(최근 7일)', '현재재고', '미발송', '가용', '이지픽 미입고', '입고 후', '안정재고', '부족', '주의', '구분', '이지픽 주문', '이지픽 입고', `최근 ${MADE_RECENT_DAYS}일 주문`].forEach((h, i) => ws.cell(4, i + 1).value(h).style({ bold: true, fill: 'EEF2FF', horizontalAlignment: 'center' }));
-    lines.forEach((row, ri) => row.forEach((v, ci) => ws.cell(5 + ri, ci + 1).value(v)));
-    [34, 24, 13, 12, 9, 8, 8, 12, 9, 9, 8, 12, 12, 10, 10, 18].forEach((w, i) => ws.column(i + 1).width(w));
+    ['공급처', '사입상품명', '옵션명', '수량', '원가', '', '상품명', '바코드번호(서식)'].forEach((h, i) => { if (h) ws.cell(1, i + 1).value(h).style({ bold: true, fill: 'EEF2FF', horizontalAlignment: 'center' }); });
+    lines.forEach((row, ri) => row.forEach((v, ci) => { if (v === '') return; const c = ws.cell(2 + ri, ci + 1); if (ci === 7) c.value(String(v)).style({ numberFormat: '@' }); else c.value(v); }));
+    ws.range(`H2:H${lines.length + 1}`).style({ numberFormat: '@' });   // 바코드는 글자로(앞자리 0·긴 숫자 지수 표기 막기)
+    [16, 26, 24, 8, 10, 4, 40, 18].forEach((w, i) => ws.column(i + 1).width(w));
     const blob = await wb.outputAsync(); const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = `자체제작_재고입고점검_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    const a = document.createElement('a'); a.href = url; a.download = `제작상품_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showToast(`옵션 ${fmt(lines.length)}줄을 엑셀로 저장했어요${noSup ? ` · 공급처·원가가 빈 줄 ${fmt(noSup)}개 — 셀메이트 재고 파일을 다시 올리면 채워져요` : ''}`);
   } catch (e) { showToast('엑셀 만들기 실패: ' + e.message); }
 }
 // xlsx-populate 지연 로드 (2026-09-22 성능 점검) — 매 접속마다 190KB를 받던 것을 엑셀 저장·암호 엑셀 읽기 때만. 모든 사용처는 async 함수라 await 가능.
