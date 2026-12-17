@@ -3365,6 +3365,8 @@ Deno.serve(async (req) => {
           rows.push({ order_date: dateOrNull(r.order_date), sname, color: txt(r.color, 60), size: txt(r.size, 40), qty, due: dateOrNull(r.due), note: txt(r.note, 60) });
         }
         const [saved] = ((await sbRest("cn_after_misong", { method: "POST", body: JSON.stringify({ file_name: txt(b.file_name, 200), sheet_name: txt(b.sheet_name, 60), base_date: base, rows, uploaded_by: authed.id, uploaded_by_name: authed.name }) })) ?? []) as Record<string, any>[];
+        // 같은 기준 출고일을 다시 올리면(입고 엑셀을 지우고 다시 올림 등) 예전 것을 지운다 — 남겨 두면 '직전 출고 후 미송'이 같은 날짜 사본이 되어 '출고 없이 미송에서 빠짐'을 못 찾았다(2026-12-17 시뮬레이션)
+        await sbRest(`cn_after_misong?base_date=eq.${base}&id=lt.${Number(saved.id)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => null);
         const keep = ((await sbRest("cn_after_misong?select=id&order=id.desc&limit=3")) ?? []) as Record<string, any>[];
         if (keep.length === 3) await sbRest(`cn_after_misong?id=lt.${Number(keep[2].id)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => null);
         return json({ ok: true, after_misong: { id: saved.id, file_name: saved.file_name, sheet_name: saved.sheet_name, base_date: saved.base_date, rows: saved.rows, uploaded_by_name: saved.uploaded_by_name, uploaded_at: saved.uploaded_at } });
