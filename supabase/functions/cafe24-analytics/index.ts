@@ -2514,7 +2514,7 @@ Deno.serve(async (req) => {
     //   cn_vendor POST — 사입상품명별 거래처명 수동 입력 (관리자·MD, 2026-10-01 — 입고 건 단위가 아니라 상품마다)
     //   cn_thumbs POST {get:[사입상품명…]} — 그 상품들의 작은 사진(전원, 한 번에 200개 — 화면에 보이는 것만 받게)
     //             POST {thumbs:{사입상품명:dataURL}} — 사진 저장(관리자·MD, 상품당 1장 — 같은 이름은 덮어씀). 목록과 따로 불러 표를 늦추지 않는다 (2026-10-02)
-    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
+    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_mg_mark" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
       // 관리자 + MD + 물류팀. **CS팀은 볼 필요 없음(2026-10-02 사용자 지정)** — 서버 역할은 logistics→cs로 합쳐져 있어 원래 역할을 다시 본다(soldoutRoleOk와 같은 방식)
       // 미송 확인 목록만 CS팀에도 열림(2026-10-26 사용자 요청 — "미송 확인은 물류팀과 CS팀도") — 그 밖의 중국 사입 자료는 그대로 CS 제외
       // 물류팀도 서버 역할은 cs라 원래 역할을 다시 읽는다(soldoutRoleOk) — 진짜 CS팀만 '보기 전용'
@@ -2592,6 +2592,7 @@ Deno.serve(async (req) => {
         // 라벨 사진(2026-11-24)은 번호·올린 사람·시각만 — 사진 자체는 마우스를 올릴 때 cn_label_imgs {get}으로
         const labelImgP = sbRest("cn_label_imgs?select=id,sname,by_name,at&order=id.asc&limit=5000").catch(() => []);
         // 미송 관리(2026-12-16): 가장 최근에 올린 '출고 후 미송' 시트 하나(단가 없음 — 역할과 관계없이 그대로, CS팀도 보기)
+        const mgMarksP = sbRest("cn_mg_marks?select=*&order=id.asc&limit=5000").catch(() => []);   // 미송 관리의 확인·기다림·중국에 물어볼 것(2026-12-17)
         const afterMisP = sbRest("cn_after_misong?select=id,file_name,sheet_name,base_date,rows,uploaded_by_name,uploaded_at&order=id.desc&limit=1").catch(() => []);
         const [ships, lines, orders, orderLines, prodRows, discards, defects] = await Promise.all([
           sbRest("cn_shipments?select=*&order=id.desc&limit=500"),
@@ -2599,7 +2600,7 @@ Deno.serve(async (req) => {
           sbRest("cn_orders?select=*&order=id.desc&limit=300"),                                   // 주문서(2026-10-19 다시) — 단가가 없어 역할과 관계없이 그대로
           sbRest("cn_order_lines?select=*&order=order_id.desc,seq.asc&limit=30000"),
           sbRest("cn_products?select=sname,vendor,vendor_loc,vendor_wechat,updated_by_name,updated_at,line,line_by_name,line_at,fabric,fabric_by_name,fabric_at,label,label_by_name,label_at,outer_label,outer_label_by_name,outer_label_at,size_label,size_label_by_name,size_label_at,remark,remark_by_name,remark_at,label_text,label_text_by_name,label_text_at,c24_nos,c24_by_name,c24_at,inactive,inactive_by_name,inactive_at,cell_map&limit=5000"),
-          sbRest("cn_discards?select=id,sname,color,size,qty,note,mg,created_by_name,created_at&order=created_at.asc&limit=20000"),   // 폐기(2026-10-23) — 잔여 = 주문 − 중국출고 − 폐기
+          sbRest("cn_discards?select=id,sname,color,size,qty,note,mg,order_date,created_by_name,created_at&order=created_at.asc&limit=20000"),   // 폐기(2026-10-23) — 잔여 = 주문 − 중국출고 − 폐기
           sbRest("cn_defects?select=id,sname,color,size,shipment_id,qty,found_on,note,created_by_name,created_at&order=found_on.desc,id.desc&limit=20000"),   // 불량 기록(2026-10-26)
         ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
         const prods: Record<string, unknown> = {};
@@ -2627,8 +2628,8 @@ Deno.serve(async (req) => {
         }
         const label_imgs: Record<string, { id: number; by: string | null; at: string }[]> = {};
         for (const r of ((await labelImgP) ?? []) as Record<string, any>[]) (label_imgs[String(r.sname)] ||= []).push({ id: Number(r.id), by: r.by_name ?? null, at: r.at });
-        const after_misong = (((await afterMisP) ?? []) as Record<string, any>[])[0] ?? null;
-        return json({ ships: outShips, lines: outLines, label_imgs, after_misong, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
+        const after_misong = (((await afterMisP) ?? []) as Record<string, any>[])[0] ?? null, mg_marks = ((await mgMarksP) ?? []) as Record<string, any>[];
+        return json({ ships: outShips, lines: outLines, label_imgs, after_misong, mg_marks, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
       }
       // ── 미송 확인(2026-10-26 사용자 요청) — 중국에서 받은 미송 엑셀(화면이 읽어 단가·합계를 뺀 묶음만 보냄). 최근 2개(지금 + 직전)만 보관
       if (action === "cn_misong_list") {
@@ -3066,8 +3067,8 @@ Deno.serve(async (req) => {
         if (!sname) return json({ error: "사입상품명이 없어요" }, 400);
         if (Number.isNaN(qty)) return json({ error: "수량은 0이 아닌 정수로 적어 주세요(폐기 = 양수, 초과 인정 = 음수)" }, 400);
         if (!(await snameKnown(sname)).length) return json({ error: "입고 내역·주문서에 없는 사입상품명이에요 — 새로고침한 뒤 다시 시도해주세요" }, 404);
-        const [row] = await sbRest("cn_discards", { method: "POST", body: JSON.stringify({ sname, color: txt(b.color, 60), size: txt(b.size, 40), qty, note: txt(b.note, 200), mg: b.mg === true, created_by: authed.id, created_by_name: authed.name }) }) as Record<string, any>[];   // mg = 미송 관리에서 정리(2026-12-16)
-        return json({ ok: true, discard: { id: row.id, sname: row.sname, color: row.color, size: row.size, qty: row.qty, note: row.note, mg: row.mg === true, created_by_name: row.created_by_name, created_at: row.created_at } });
+        const [row] = await sbRest("cn_discards", { method: "POST", body: JSON.stringify({ sname, color: txt(b.color, 60), size: txt(b.size, 40), qty, note: txt(b.note, 200), mg: b.mg === true, order_date: dateOrNull(b.order_date), created_by: authed.id, created_by_name: authed.name }) }) as Record<string, any>[];   // mg = 미송 관리에서 정리(2026-12-16) · order_date = 그 주문(2026-12-17)
+        return json({ ok: true, discard: { id: row.id, sname: row.sname, color: row.color, size: row.size, qty: row.qty, note: row.note, mg: row.mg === true, order_date: row.order_date ?? null, created_by_name: row.created_by_name, created_at: row.created_at } });
       }
       // ── 차이 정리(2026-10-23 사용자 요청 — "1차 입고의 부족분은 모두 없애줘, 기록에 (첫 입고여서 차이가 있었음. 감안)") ──
       //   cn_gap {line_id, close: true, note} — 그 입고 줄의 차이(중국출고 − 실입고)를 '정리'로 표시(실입고 숫자는 그대로). 검수 완료한 차수도 된다(검수 뒤 정리).
@@ -3109,14 +3110,14 @@ Deno.serve(async (req) => {
         if (!(await soldoutRoleOk(authed))) return json({ error: "상태는 관리자·물류팀만 바꿀 수 있어요" }, 403);   // 2026-12-15 같은 날 사용자 지정 — MD는 보기만(옵션 바뀜 인정과 같은 범위)
         const id = Number(b.line_id); if (!Number.isInteger(id) || id < 1) return json({ error: "line_id가 올바르지 않아요" }, 400);
         const st = b.status == null || b.status === "" ? null : String(b.status);
-        if (st !== null && !["exch_wait", "exch_done", "add_wait", "add_done", "discard"].includes(st)) return json({ error: "상태 값이 올바르지 않아요" }, 400);
+        if (st !== null && !["exch_wait", "exch_done", "add_wait", "add_done", "discard", "refund"].includes(st)) return json({ error: "상태 값이 올바르지 않아요" }, 400);
         const [l] = ((await sbRest(`cn_lines?id=eq.${id}&select=id,qty_sent,qty_actual,gap_closed,fu_status,fu_closed`)) ?? []) as Record<string, any>[];
         if (!l) return json({ error: "입고 줄을 찾지 못했어요 — 새로고침해 주세요" }, 404);
         if (l.qty_actual == null) return json({ error: "실입고를 적지 않은 줄이에요" }, 400);
         const base = (Number(l.gap_closed) || 0) - (Number(l.fu_closed) || 0);   // 상태 말고 다른 길로 닫은 몫
         const left = Number(l.qty_sent) - base - Number(l.qty_actual);            // 상태로 닫기 전의 남은 차이
         if (st !== null && left <= 0) return json({ error: "덜 온 수량이 남아 있는 줄에만 상태를 고를 수 있어요" }, 400);
-        const close = st === "exch_done" || st === "add_done" || st === "discard";
+        const close = st === "exch_done" || st === "add_done" || st === "discard" || st === "refund";   // refund = 중국 환불(2026-12-17 — 교환 대신 환불, 다시 안 들어옴)
         const patch = { fu_status: st, fu_closed: close ? left : null, gap_closed: close ? base + left : (base || null), fu_by_name: st ? authed.name : null, fu_at: st ? now : null };
         const [row] = ((await sbRest(`cn_lines?id=eq.${id}&select=id,gap_closed,fu_status,fu_closed,fu_by_name,fu_at`, { method: "PATCH", body: JSON.stringify(patch) })) ?? []) as Record<string, any>[];
         if (!row) return json({ error: "입고 줄을 찾지 못했어요 — 새로고침해 주세요" }, 404);
@@ -3176,9 +3177,10 @@ Deno.serve(async (req) => {
             for (const p of pairs) { const a = price(opt(p.short)), c = price(opt(p.over)); if (a != null && c != null && Math.abs(a - c) >= 0.005) return json({ error: "두 옵션의 단가가 달라요", price_diff: true }, 409); }
           }
           const ins = pairs.flatMap((p) => { const s = opt(p.short), o = opt(p.over), n = Number(p.n), note = `옵션 바뀜 인정: ${optTxt(s.color, s.size)} ${n}장 대신 ${optTxt(o.color, o.size)}로 출고 (${authed.name} ${day})`;
-            return [{ sname, ...s, qty: n, note, created_by: authed.id, created_by_name: authed.name }, { sname, ...o, qty: -n, note, created_by: authed.id, created_by_name: authed.name }]; });
+            const mgx = b.mg === true ? { mg: true, order_date: dateOrNull(b.order_date) } : {};   // 미송 관리의 [바뀜 인정](2026-12-17) — 그 주문(주문일)에 붙임
+            return [{ sname, ...s, qty: n, note, ...mgx, created_by: authed.id, created_by_name: authed.name }, { sname, ...o, qty: -n, note, ...mgx, created_by: authed.id, created_by_name: authed.name }]; });
           const rows = ((await sbRest("cn_discards", { method: "POST", body: JSON.stringify(ins) })) ?? []) as Record<string, any>[];
-          return json({ ok: true, discards: rows.map((row) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, qty: row.qty, note: row.note, created_by_name: row.created_by_name, created_at: row.created_at })) });
+          return json({ ok: true, discards: rows.map((row) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, qty: row.qty, note: row.note, mg: row.mg === true, order_date: row.order_date ?? null, created_by_name: row.created_by_name, created_at: row.created_at })) });
         }
         return json({ error: "kind가 올바르지 않아요" }, 400);
       }
@@ -3310,6 +3312,44 @@ Deno.serve(async (req) => {
       // ── 미송 관리(2026-12-16 대표 요청): 중국 출고서 파일의 '출고 후 미송' 시트 저장 — 화면이 읽어 보낸 줄(단가·합계는 안 보냄).
       //   {file_name, sheet_name, base_date(그 파일의 가장 최근 출고 시트 날짜), rows:[{order_date, sname, color, size, qty, due, note}]}
       //   올리기 = 입고 엑셀 올리기와 같은 사람(관리자·MD). 최근 3개만 남긴다(화면은 가장 최근 것만 씀).
+      // ── 미송 관리의 사람 기록(2026-12-17): cn_mg_mark {op}
+      //   op 'ack'  {okey, qty, sname,color,size,order_date} — '새로 자동 정리됨' 확인(같은 okey의 예전 확인은 지움)
+      //   op 'wait' {okey, qty, note, …} — 자동 정리를 되돌려 계속 기다림(같은 okey 하나)
+      //   op 'ask'  {okey, issue, note, status?('open'|'asked'), …} — 중국에 물어볼 것(같은 okey로 아직 안 끝난 것이 있으면 그것을 돌려줌)
+      //   op 'ask_upd' {id, status?, note?, answer?} · op 'del' {id}
+      //   = 관리자·MD·물류팀(폐기와 같은 범위). CS팀은 위 문지기에서 403
+      if (action === "cn_mg_mark") {
+        if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "관리자·MD·물류팀만 할 수 있어요" }, 403);
+        const op = String(b.op ?? "");
+        const out = (r: Record<string, any>) => ({ id: r.id, kind: r.kind, okey: r.okey, sname: r.sname, color: r.color, size: r.size, order_date: r.order_date, qty: r.qty, issue: r.issue, note: r.note, answer: r.answer, status: r.status, created_by_name: r.created_by_name, created_at: r.created_at, updated_by_name: r.updated_by_name, updated_at: r.updated_at });
+        if (op === "del" || op === "ask_upd") {
+          const id = Number(b.id); if (!Number.isInteger(id) || id < 1) return json({ error: "id가 올바르지 않아요" }, 400);
+          if (op === "del") {
+            const gone = ((await sbRest(`cn_mg_marks?id=eq.${id}`, { method: "DELETE" })) ?? []) as unknown[];
+            if (!gone.length) return json({ error: "이미 지워진 기록이에요 — 새로고침해 주세요" }, 404);
+            return json({ ok: true, id });
+          }
+          const patch: Record<string, unknown> = { updated_by_name: authed.name, updated_at: now };
+          if ("status" in b) { if (!["open", "asked", "done"].includes(String(b.status))) return json({ error: "상태 값이 올바르지 않아요" }, 400); patch.status = String(b.status); }
+          if ("note" in b) patch.note = txt(b.note, 500);
+          if ("answer" in b) patch.answer = txt(b.answer, 500);
+          const [row] = ((await sbRest(`cn_mg_marks?id=eq.${id}&kind=eq.ask`, { method: "PATCH", body: JSON.stringify(patch) })) ?? []) as Record<string, any>[];
+          if (!row) return json({ error: "물어볼 것을 찾지 못했어요 — 새로고침해 주세요" }, 404);
+          return json({ ok: true, mark: out(row) });
+        }
+        if (!["ack", "wait", "ask"].includes(op)) return json({ error: "op가 올바르지 않아요" }, 400);
+        const okey = txt(b.okey, 300); if (!okey) return json({ error: "okey가 없어요" }, 400);
+        const qn = b.qty == null || b.qty === "" ? null : Number(b.qty);
+        if (qn !== null && !(Number.isInteger(qn) && Math.abs(qn) <= 1_000_000)) return json({ error: "수량이 올바르지 않아요" }, 400);
+        const ek = encodeURIComponent(okey);
+        if (op === "ask") {
+          const [open] = ((await sbRest(`cn_mg_marks?kind=eq.ask&okey=eq.${ek}&status=neq.done&select=*&limit=1`)) ?? []) as Record<string, any>[];
+          if (open) return json({ ok: true, mark: out(open), existed: true });
+        } else await sbRest(`cn_mg_marks?kind=eq.${op}&okey=eq.${ek}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+        const [row] = ((await sbRest("cn_mg_marks", { method: "POST", body: JSON.stringify({ kind: op, okey, sname: txt(b.sname, 100), color: txt(b.color, 60), size: txt(b.size, 40), order_date: dateOrNull(b.order_date), qty: qn,
+          issue: txt(b.issue, 300), note: txt(b.note, 500), status: op === "ask" ? (b.status === "asked" ? "asked" : "open") : null, created_by: authed.id, created_by_name: authed.name }) })) ?? []) as Record<string, any>[];
+        return json({ ok: true, mark: out(row) });
+      }
       if (action === "cn_am_upload") {
         if (!canEdit) return json({ error: "출고 후 미송 올리기는 관리자·MD만 할 수 있어요" }, 403);
         const src = Array.isArray(b.rows) ? b.rows as Record<string, any>[] : [];
