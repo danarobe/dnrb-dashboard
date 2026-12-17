@@ -30,6 +30,13 @@
 //   POST ?action=sort_step {run_id}                 다음 STEP 개 보내기 → {done, progress, total[, result]}
 //   GET  ?action=sort_log                           기록 목록(순서 목록 빼고)   · ?action=sort_log_detail&run_id= 한 건의 전·후 순서
 //   POST ?action=sort_config {fresh_days?, page_size?, best_skip?}   설정 저장(신상 기간 · 한 페이지 상품 수 · 2페이지로 보낼 Best 순위 수)
+//   POST ?action=sort_pin {category_no, pins:[{product_no, position}]}   상품을 그 순위에 고정(분류별, 풀기 전까지 매번 그 자리)
+//   POST ?action=sort_unpin {category_no, product_nos:[]}                 고정 풀기
+//
+// 고정(2026-12-17 대표 요청): 규칙 순서를 다 만든 뒤 판매 중 묶음에서 고정 상품을 빼고, 고정 순위가 작은 것부터 그 자리에 끼워 넣는다.
+//   고정이 규칙보다 앞선다(시즌 제외·Best→2페이지여도 고정 자리). 품절·판매 안 함이면 카페24가 뒤로 보내므로 그동안은 쉰다(pin_off).
+// 손으로 옮기기(이번 적용만): 화면에서 위·아래로 옮긴 순서를 sort_start 에 target 으로, 미리보기 순서는 base 로 보낸다.
+//   서명은 base(미리보기 순서)로 확인하고, target 은 base 와 같은 상품 묶음인지만 본다(구성은 못 바꾸고 순서만).
 // ═══════════════════════════════════════════════
 import { json } from "../_shared/util.ts";
 
@@ -105,14 +112,14 @@ async function loadRule(deps: SortDeps): Promise<Rule> {
 type Why = { type: "new" | "sales" | "none" | "season" | "best"; days?: number; best_rank?: number; qty: number; orders: number; qty30?: number };
 // 시즌 제외 묶음 안에서 7일 판매가 같으면(대부분 0개) 최근 30일 판매량으로 한 번 더 줄 세운다 (2026-12-16 대표 결정)
 const SEASON_DAYS = 30;
-type Item = { no: number; name: string; img: string; rank: number; cur_rank: number; why: Why; tier: number };
+type Item = { no: number; name: string; img: string; rank: number; cur_rank: number; why: Why; tier: number; pin: number | null; pin_off?: boolean };
 type Plan = {
   category: SortCat;
   blocked: { reason: string; message: string } | null;
   period: { start: string; end: string; days: number };
   rule: Rule;
   total: number;
-  counts: { new: number; sales: number; none: number; season: number; best: number; not_for_sale: number; sold_out: number };
+  counts: { new: number; sales: number; none: number; season: number; best: number; not_for_sale: number; sold_out: number; pinned: number };
   season_alerts: { no: number; name: string; qty: number; would_rank: number; page: number }[];
   moved: number; same: boolean;
   items: Item[];
@@ -125,8 +132,10 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
   const rule = await loadRule(deps);
   const today = kstToday();
   const period = { start: addDays(today, -rule.days), end: today, days: rule.days };
-  const [g1, g2, counts, seasonRes] = await Promise.all([deps.list(catNo, 1), deps.list(catNo, 2), salesCounts(req, period.start, period.end), deps.sb(`disp_season_out?select=product_no`)]);
+  const [g1, g2, counts, seasonRes, pinRes] = await Promise.all([deps.list(catNo, 1), deps.list(catNo, 2), salesCounts(req, period.start, period.end), deps.sb(`disp_season_out?select=product_no`), deps.sb(`catsort_pins?category_no=eq.${catNo}&select=product_no,position`)]);
   if (!seasonRes.ok) throw new Error("시즌 제외 목록을 읽지 못했어요");
+  if (!pinRes.ok) throw new Error("고정 순위 목록을 읽지 못했어요");
+  const pins = new Map((await pinRes.json() as { product_no: number; position: number }[]).map((r) => [Number(r.product_no), Number(r.position)]));
   const season = new Set((await seasonRes.json() as { product_no: number }[]).map((r) => Number(r.product_no)));
   const members = nos(g1);
   const counts30 = members.some((n) => season.has(n)) ? await salesCounts(req, addDays(today, -SEASON_DAYS), today) : new Map<number, { orders: number; qty: number }>();
@@ -171,7 +180,12 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
     best.forEach((n, k) => page2.splice(Math.min(page2.length, Math.floor((k + 0.5) * P / best.length)), 0, n));
     front = [...core.slice(0, P), ...page2, ...core.slice(P + Math.max(0, P - best.length))];
   } else front = [...core, ...best];
-  const arranged = [...front, ...sell.filter((n) => season.has(n)), ...ranked.filter((n) => tier.get(n) !== 0)];
+  // ⑥ 고정: 판매 중 묶음에서 고정 상품을 빼고 고정 순위 작은 것부터 그 자리에 끼워 넣기(판매 중 상품 수보다 큰 순위면 판매 중 끝)
+  const sellOrder = [...front, ...sell.filter((n) => season.has(n))];
+  const pinned = sellOrder.filter((n) => pins.has(n)).sort((a, b) => pins.get(a)! - pins.get(b)! || a - b);
+  const placed = sellOrder.filter((n) => !pins.has(n));
+  for (const n of pinned) placed.splice(Math.min(placed.length, pins.get(n)! - 1), 0, n);
+  const arranged = [...placed, ...ranked.filter((n) => tier.get(n) !== 0)];
   const target = tierSort(arranged, g1);
   const curIdx = new Map(members.map((n, i) => [n, i]));
   // 시즌 제외인데 잘 팔리는 상품: 제외를 풀었다면 판매 중 묶음에서 몇 번째였을지(신상 → 판매량 순) — 2페이지 안이면 알림
@@ -184,7 +198,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
   });
   const season_alerts = hypo.map((x, i) => ({ ...x, i })).filter((x) => season.has(x.n) && x.w.qty > 0 && x.i < 2 * P)
     .map((x) => ({ no: x.n, name: info.get(x.n)?.name ?? "", qty: x.w.qty, would_rank: x.i + 1, page: x.i < P ? 1 : 2 }));
-  const items = target.map((n, i) => ({ no: n, name: info.get(n)?.name ?? "", img: info.get(n)?.img ?? "", rank: i + 1, cur_rank: (curIdx.get(n) ?? 0) + 1, why: ws.get(n)!, tier: tier.get(n) ?? 0 }));
+  const items: Item[] = target.map((n, i) => ({ no: n, name: info.get(n)?.name ?? "", img: info.get(n)?.img ?? "", rank: i + 1, cur_rank: (curIdx.get(n) ?? 0) + 1, why: ws.get(n)!, tier: tier.get(n) ?? 0, pin: pins.get(n) ?? null, ...(pins.has(n) && (tier.get(n) ?? 0) !== 0 ? { pin_off: true } : {}) }));
   const sellItems = items.filter((x) => x.tier === 0);
   return {
     category: cat,
@@ -195,6 +209,7 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
       none: sellItems.filter((x) => x.why.type === "none").length, season: sellItems.filter((x) => x.why.type === "season").length,
       best: sellItems.filter((x) => x.why.type === "best").length,
       not_for_sale: items.filter((x) => x.tier === 1).length, sold_out: items.filter((x) => x.tier >= 2).length,
+      pinned: items.filter((x) => x.pin !== null).length,
     },
     moved: items.filter((x) => x.rank !== x.cur_rank).length, same: sameList(target, members),
     season_alerts,
@@ -283,12 +298,16 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
     let out: Record<string, unknown>;
     if (action === "sort_start") {
       const target = Array.isArray(body.target) ? body.target.map((n) => Number(n)) : [];
+      // base = 미리보기 순서(서명된 것). 화면에서 손으로 옮겼으면 target 이 base 와 순서만 다르다
+      const base = Array.isArray(body.base) ? body.base.map((n) => Number(n)) : target;
       const ts = Number(body.ts);
       if (!target.length || target.length > 1000 || target.some((n) => !Number.isInteger(n) || n <= 0)) return json({ error: "보낼 순서가 없어요 — 미리보기를 다시 눌러 주세요" }, 400);
       if (!Number.isFinite(ts) || Date.now() - ts > SIG_TTL || ts > Date.now() + 60e3) return json({ error: "미리보기를 본 지 오래됐어요 — 다시 미리보기를 눌러 주세요", changed: true }, 409);
-      if (String(body.sig ?? "") !== await deps.sign(sigData(catNo, user.id, ts, target))) return json({ error: "미리보기와 다른 순서예요 — 다시 미리보기를 눌러 주세요", changed: true }, 409);
+      if (String(body.sig ?? "") !== await deps.sign(sigData(catNo, user.id, ts, base))) return json({ error: "미리보기와 다른 순서예요 — 다시 미리보기를 눌러 주세요", changed: true }, 409);
+      if (!sameSet(target, base)) return json({ error: "미리보기와 상품 구성이 달라요 — 다시 미리보기를 눌러 주세요", changed: true }, 409);
+      const hand = target.filter((n, i) => base[i] !== n).length;
       const rule = await loadRule(deps), today = kstToday();
-      out = await startRun(deps, user, "apply", cat, target, { start: addDays(today, -rule.days), end: today }, null);
+      out = await startRun(deps, user, "apply", cat, target, { start: addDays(today, -rule.days), end: today }, hand ? `손으로 옮긴 순서로 적용(규칙 순서와 다른 자리 ${hand}개)` : null);
     } else {
       // 되돌리기 = 이 분류의 가장 최근 기록의 '바뀌기 전 순서'로. 그 뒤 새로 들어온 상품은 맨 앞에 두고, 빠진 상품은 뺀다
       const lr = await deps.sb(`catsort_runs?category_no=eq.${catNo}&progress=gt.0&select=id,before_list&order=at.desc&limit=1`);   // 시작만 하고 아무것도 못 보낸 기록은 건너뜀
@@ -373,6 +392,43 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
     const row = r.ok ? (await r.json())[0] : null;
     if (!row) return json({ error: "없는 기록이에요" }, 404);
     return json(row);
+  }
+
+  if (action === "sort_pin" || action === "sort_unpin") {
+    if (req.method !== "POST") return json({ error: "POST만" }, 405);
+    if (!needCat()) return json({ error: "분류를 골라 주세요" }, 400);
+    if (action === "sort_unpin") {
+      const list = Array.isArray(body.product_nos) ? body.product_nos.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0) : [];
+      if (!list.length || list.length > 1000) return json({ error: "고정을 풀 상품을 골라 주세요" }, 400);
+      const r = await deps.sb(`catsort_pins?category_no=eq.${catNo}&product_no=in.(${list.join(",")})`, { method: "DELETE", headers: { Prefer: "return=representation" } });
+      if (!r.ok) return json({ error: "고정을 풀지 못했어요" }, 500);
+      return json({ ok: true, removed: (await r.json() as unknown[]).length });
+    }
+    const raw = Array.isArray(body.pins) ? body.pins as Record<string, unknown>[] : [];
+    const want = raw.map((x) => ({ no: Number(x?.product_no), pos: Number(x?.position) }));
+    if (!want.length || want.length > 200 || want.some((x) => !Number.isInteger(x.no) || x.no <= 0 || !Number.isInteger(x.pos) || x.pos < 1)) return json({ error: "고정할 상품과 순위를 확인해 주세요" }, 400);
+    if (new Set(want.map((x) => x.no)).size !== want.length || new Set(want.map((x) => x.pos)).size !== want.length) return json({ error: "같은 상품이나 같은 순위가 두 번 들어 있어요" }, 400);
+    const g1 = await deps.list(catNo, 1);
+    const members = new Set(nos(g1));
+    const outside = want.filter((x) => !members.has(x.no));
+    if (outside.length) return json({ error: `이 분류에 없는 상품이에요: ${outside.map((x) => x.no).join(", ")}` }, 409);
+    const sellCount = g1.filter((r) => tierOf(r) === 0).length;
+    const tooFar = want.filter((x) => x.pos > Math.max(1, sellCount));
+    if (tooFar.length) return json({ error: `판매 중인 상품이 ${sellCount}개라 ${tooFar[0].pos}위에는 고정할 수 없어요 (1~${sellCount}위)` }, 400);
+    // 다른 상품이 이미 그 순위에 고정돼 있으면 막는다(덮어쓰지 않음)
+    const cr = await deps.sb(`catsort_pins?category_no=eq.${catNo}&select=product_no,position,product_name`);
+    if (!cr.ok) return json({ error: "고정 순위 목록을 읽지 못했어요" }, 500);
+    const mine = new Set(want.map((x) => x.no));
+    const taken = (await cr.json() as { product_no: number; position: number; product_name: string | null }[]).filter((r) => !mine.has(Number(r.product_no)) && want.some((x) => x.pos === Number(r.position)));
+    if (taken.length) return json({ error: `${taken.map((r) => `${r.position}위에는 이미 '${r.product_name || r.product_no}'이(가) 고정돼 있어요`).join(" · ")} — 그 상품의 고정을 먼저 풀어 주세요` }, 409);
+    const info = await productInfo(deps, want.map((x) => x.no));
+    // 순위를 바꾸는 상품은 지웠다가 다시 넣는다(같은 분류 안 순위 겹침 검사를 깨끗하게)
+    const del = await deps.sb(`catsort_pins?category_no=eq.${catNo}&product_no=in.(${want.map((x) => x.no).join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+    if (!del.ok) return json({ error: "고정을 저장하지 못했어요" }, 500);
+    const at = new Date().toISOString();
+    const r = await deps.sb(`catsort_pins`, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(want.map((x) => ({ category_no: catNo, product_no: x.no, position: x.pos, product_name: info.get(x.no)?.name ?? "", by_name: user.name, at }))) });
+    if (!r.ok) return json({ error: "고정을 저장하지 못했어요 — " + (await r.text()).slice(0, 160) }, 500);
+    return json({ ok: true, pinned: want.length });
   }
 
   if (action === "sort_config") {
