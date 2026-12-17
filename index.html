@@ -16144,7 +16144,8 @@ function madeCnNos() { const d = madeState.cn, s = new Set(); if (!d) return s; 
 const MADE_CN_MAXAGE = 60 * 1000;
 function madeCnSig(d) {   // 입고 예정 계산에 쓰이는 내용만 — 바뀌었는지 비교용
   return JSON.stringify([(d.order_lines || []).map(l => [l.order_id, l.sname, l.color, l.size, l.qty]), (d.lines || []).map(l => [l.shipment_id, l.sname, l.color, l.size, l.qty_sent, l.qty_actual, l.gap_closed, l.chk_note, l.fu_status, l.order_date, l.qty_left, l.fu_closed]),
-    (d.discards || []).map(x => [x.sname, x.color, x.size, x.qty, x.mg, x.order_date]), [d.after_misong && d.after_misong.id, d.after_misong_prev && d.after_misong_prev.id], (d.mg_marks || []).map(m => [m.id, m.kind, m.qty, m.note, m.status]),   // 미송 관리 계산에 들어가는 것(2026-12-17 검토 — 빠져 있어 주문 점검이 안 바뀌었다) (d.ships || []).map(x => [x.id, x.arrived, x.arrived_at, x.ship_date, x.arrival_date]),
+    (d.discards || []).map(x => [x.sname, x.color, x.size, x.qty, x.mg, x.order_date]), [d.after_misong && d.after_misong.id, d.after_misong_prev && d.after_misong_prev.id], (d.mg_marks || []).map(m => [m.id, m.kind, m.qty, m.note, m.status]),   /* 미송 관리 계산에 들어가는 것(2026-12-17 검토 — 빠져 있어 주문 점검이 안 바뀌었다) */
+    (d.ships || []).map(x => [x.id, x.arrived, x.arrived_at, x.ship_date, x.arrival_date, x.created_at]),
     (d.orders || []).map(o => [o.id, o.order_date, o.title]), Object.entries(d.prods || {}).map(([k, p]) => [k, p && p.inactive, p && p.cell_map]), d.c24 || {}]);
 }
 function madeCnAdopt(d) {   // 중국 사입/제작 관리가 방금 읽은 자료를 그대로 씀(그 메뉴가 열려 있을 때라 표는 다음에 들어올 때 그려짐)
