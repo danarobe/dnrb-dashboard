@@ -3087,7 +3087,7 @@ Deno.serve(async (req) => {
           if (l.gap_closed != null && Number(l.gap_closed) === gap) return json({ error: "이미 정리한 차이예요" }, 400);
           const note = txt(b.note, 200), old = l.gap_closed != null ? (l.gap_note || "") : "";   // 옵션 바뀜 인정으로 일부만 정리된 줄 = 나머지까지 정리, 앞 기록은 남김
           patch = { gap_closed: gap, gap_note: (old && note ? `${old} / ${note}` : old || note || null)?.slice(0, 300) ?? null, gap_by_name: authed.name, gap_at: now, fu_status: null, fu_closed: null, fu_by_name: null, fu_at: null };   // 추후 체크 상태(2026-12-15)는 비움 — 이 길은 '예전 정리'
-        } else patch = { gap_closed: null, gap_note: null, gap_by_name: null, gap_at: null, fu_closed: null, ...(["exch_done", "add_done", "discard"].includes(String(l.fu_status)) ? { fu_status: null, fu_by_name: null, fu_at: null } : {}) };
+        } else patch = { gap_closed: null, gap_note: null, gap_by_name: null, gap_at: null, fu_closed: null, ...(["exch_done", "add_done", "discard", "refund"].includes(String(l.fu_status)) ? { fu_status: null, fu_by_name: null, fu_at: null } : {}) };
         const [row] = await sbRest(`cn_lines?id=eq.${id}&select=id,gap_closed,gap_note,gap_by_name,gap_at,fu_status,fu_closed,fu_by_name,fu_at`, { method: "PATCH", body: JSON.stringify(patch) }) as Record<string, any>[];
         return json({ ok: true, line: row });
       }
@@ -3325,7 +3325,7 @@ Deno.serve(async (req) => {
         if (op === "del" || op === "ask_upd") {
           const id = Number(b.id); if (!Number.isInteger(id) || id < 1) return json({ error: "id가 올바르지 않아요" }, 400);
           if (op === "del") {
-            const gone = ((await sbRest(`cn_mg_marks?id=eq.${id}`, { method: "DELETE" })) ?? []) as unknown[];
+            const gone = ((await sbRest(`cn_mg_marks?id=eq.${id}&kind=in.(ask,wait)`, { method: "DELETE" })) ?? []) as unknown[];   // 화면이 지우는 것은 기다림·물어볼 것뿐(확인 기록은 지우지 않음)
             if (!gone.length) return json({ error: "이미 지워진 기록이에요 — 새로고침해 주세요" }, 404);
             return json({ ok: true, id });
           }
