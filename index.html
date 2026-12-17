@@ -16378,8 +16378,21 @@ function madeCellAsOf() {
 }
 // 입고 예정 = 미송 + 운송 중(입고 완료 전) + 셀메이트 반영 전(셀메이트 파일 시각보다 늦게 [입고 완료]한 차수 — 파일 재고에 아직 없음, 2026-10-23)
 // 마우스를 올리면 보이는 내역(2026-10-25 사용자 요청 "언제 주문한 수량이 아직 남아 있는지 — 주문일과 수량"):
-//   pendBy = 미송을 주문서별로 — 출고·폐기는 먼저 주문한 주문서부터 채운 것으로 보고(먼저 주문 먼저 출고) 남은 수량, 주문서의 −수량(취소)은 가장 늦은 주문서부터 뺌.
+//   pendBy = 미송을 주문서별로 — 출고·폐기는 먼저 주문한 주문서부터 채운 것으로 보고(먼저 주문 먼저 출고) 남은 수량, 주문서의 −수량(취소)은 cnCancelAlloc(취소일 이전 주문부터).
 //   합은 늘 pend(= 주문 − 중국출고 − 폐기)와 같다. shipBy = 운송 중·셀메이트 반영 전을 출고 차수별로.
+/* 주문서의 −수량(취소) 나누기(2026-12-17 대표 지적 — 예전엔 '가장 늦은 주문서부터' 빼서, 11/30 데얼바이 미송취소 −3이 그 뒤에 넣은 12/14 주문 50장을 47장으로 줄여 보였고
+   정작 취소한 11/4 주문의 3장은 아직 안 온 것처럼 남았다. 대표: "가장 나중 주문에서 빼면 수량이 꼬여버려").
+   이제: 취소마다(날짜 순) **그 취소 날짜와 같거나 그 전에 넣은 주문 중 가장 최근 것부터** 뺀다. 그 전 주문으로 다 못 빼면 남은 것만 그 뒤 주문에서(가장 늦은 것부터).
+   os = [{date, ordered, left}] 날짜 오름차순, 취소 줄의 left는 0. 합(= 주문 합)은 그대로라 미송 합계는 바뀌지 않고 주문일별 나눔만 바뀐다. */
+function cnCancelAlloc(os) {
+  for (const c of os) {
+    if (!(c.ordered < 0)) continue;
+    let neg = -c.ordered;
+    for (let i = os.length - 1; i >= 0 && neg > 0; i--) { const o = os[i]; if (!(o.ordered > 0) || o.date > c.date) continue; const t = Math.min(neg, o.left); o.left -= t; neg -= t; }
+    for (let i = os.length - 1; i >= 0 && neg > 0; i--) { const o = os[i]; if (!(o.ordered > 0)) continue; const t = Math.min(neg, o.left); o.left -= t; neg -= t; }
+  }
+  return os;
+}
 function madeCnIncoming(d) {
   const m = new Map(), get = k => { let e = m.get(k); if (!e) { e = { ordered: 0, shipped: 0, disc: 0, transit: 0, late: 0, fu: 0, fuBy: [], ords: new Map(), shipQ: new Map() }; m.set(k, e); } return e; };
   const asOf = madeCellAsOf(), ship = new Map((d.ships || []).map(x => [x.id, x])), ordInfo = new Map((d.orders || []).map(o => [o.id, o]));
@@ -16401,8 +16414,7 @@ function madeCnIncoming(d) {
     e.pend = Math.max(0, e.ordered - e.shipped - e.disc); e.inc = e.pend + e.transit + e.late + e.fu;
     const os = [...e.ords].map(([id, q]) => { const o = ordInfo.get(id) || {}; return { id, date: String(o.order_date || o.created_at || '').slice(0, 10), title: o.title || '', ordered: q, left: Math.max(0, q) }; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-    let neg = os.reduce((t, o) => t + (o.ordered < 0 ? -o.ordered : 0), 0);
-    for (let i = os.length - 1; i >= 0 && neg > 0; i--) { const t = Math.min(neg, os[i].left); os[i].left -= t; neg -= t; }
+    cnCancelAlloc(os);
     let used = e.shipped + e.disc;
     for (const o of os) { const t = Math.max(0, Math.min(used, o.left)); o.left -= t; used -= t; }
     e.pendBy = os.filter(o => o.left > 0);
