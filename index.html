@@ -7000,9 +7000,16 @@ function cnGapTag(l) {   // 2026-12-15: 덜 온 줄은 [정리] 대신 추후 �
   if (canEdit && rest < 0) h += `<div><button type="button" class="toggle-btn" style="font-size:.64rem;padding:1px 7px;margin-top:2px;" onclick="cnGapClose(${l.id})" title="더 온 ${-rest}장을 정리로 표시해요(실입고 숫자는 그대로, '차이 있음'에서 빠져요)">${other ? '나머지 정리' : '정리'}</button></div>`;
   return h;
 }
+// 입고 검수에서 덜 온 수량을 정리하려는 줄에, 미송 관리에서 같은 주문 줄을 이미 '폐기'한 기록이 있으면 알려 준다(2026-12-17 대표 요청 — 두 곳에서 같은 수량을 정리하는 실수)
+function cnMgDiscWarn(l) {
+  try { const r = cnMgCalc().rows.find(x => x.ships.some(e => e.line && e.line.id === l.id)); if (!r) return '';
+    const ds = r.evs.filter(e => e.k === 'disc' && e.qty > 0); if (!ds.length) return '';
+    return `⚠ 미송 관리에서 이 주문(${cnMgMd(r.date)} 주문) 줄을 이미 '폐기' ${fmt(ds.reduce((t, e) => t + e.qty, 0))}장 했어요(${[...new Set(ds.map(e => e.rec.created_by_name || ''))].filter(Boolean).join('·')}).\n같은 물건이면 여기서 또 정리하지 말고 [취소]를 눌러 주세요 — 두 번 빠져요.\n\n`; } catch (e) { return ''; }
+}
 async function cnGapClose(id) {
   const l = ((cnState.data || {}).lines || []).find(x => x.id === id); if (!l) return;
   const gap = l.qty_sent - cnGapQ(l) - l.qty_actual;   // 옵션 바뀜 인정으로 일부 정리된 줄은 남은 차이
+  { const w = gap > 0 ? cnMgDiscWarn(l) : ''; if (w && !confirm(w + '그래도 입고 검수에서 정리할까요?')) return; }
   const note = prompt(`${l.sname} ${cnOpt(l)} — 차이 ${gap > 0 ? '부족 ' + gap : '초과 ' + (-gap)}장을 정리로 표시할까요?\n이유(기록에 남아요):`, '');
   if (note == null) return;
   try { const r = await cnPost('cn_gap', { line_id: id, close: true, note: note.trim() || null }); Object.assign(l, r.line); cnTabRender(); showToast('차이를 정리로 표시했어요'); }
@@ -8062,7 +8069,7 @@ async function cnFuStatusSet(id, el) {
   const d = cnState.data || {}, l = (d.lines || []).find(x => x.id === id), v = el.value || null, prev = el.dataset.prev || '';
   if (!l) return;
   const n = l.qty_sent - (cnGapQ(l) - (Number(l.fu_closed) || 0)) - l.qty_actual;   // 이 상태가 다루는 수량(상태로 닫은 몫 포함)
-  const ask = v === 'discard' || v === 'refund' ? `${l.sname} ${cnOpt(l)} — ${n}장을 '${cnFuStName(v)}'로 할까요?\n안 들어오는 수량으로 보고 추후 체크·미송 관리·주문 점검의 입고 예정에서 빠져요.`
+  const ask = v === 'discard' || v === 'refund' ? `${cnMgDiscWarn(l)}${l.sname} ${cnOpt(l)} — ${n}장을 '${cnFuStName(v)}'로 할까요?\n안 들어오는 수량으로 보고 추후 체크·미송 관리·주문 점검의 입고 예정에서 빠져요.`
     : cnFuStClosed(v) ? `${l.sname} ${cnOpt(l)} — ${n}장을 '${cnFuStName(v)}'로 할까요?\n해결된 것으로 옮겨지고, 주문 점검의 입고 예정에서 빠져요(들어온 것으로 봐요).` : '';
   if (ask && !confirm(ask)) { el.value = prev; return; }
   el.disabled = true;
@@ -9864,7 +9871,8 @@ function cnMgStHtml(r) {
   let h = `<span style="color:${s[1]};font-weight:800;">${s[0]}${r.st === 'unref' || r.st === 'wait' || r.st === 'pend' ? ` ${fmt(Math.abs(r.rem))}` : r.st === 'over' || r.st === 'dup' ? ` ${fmt(r.overQ)}` : r.st === 'swap' ? ` ${fmt(r.swapN)}` : ''}</span>`;
   if (r.auto) h += `<div class="cn-sub" style="color:#6b7280;" title="중국이 이 주문을 '출고완료'로 닫고 출고 후 미송에도 없어요 — 결제도 출고 수량만 했어요">중국이 닫음 · 결제 안 됨 ${fmt(r.auto)}${r.acked ? '' : ' <b style="color:#dc2626;">확인 전</b>'}</div>`;
   if (r.wait) h += `<div class="cn-sub" title="${escHtml(r.wait.note || '')}">되돌림 · ${escHtml(r.wait.created_by_name || '')}</div>`;
-  if (r.fuu) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;">추후 체크 상태 미정 ${fmt(r.fuu)}</div>`;
+  if (r.fuu) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;" title="보냈는데 덜 들어온 수량 — 폐기·환불도 입고 검수 › 추후 체크에서 정해요">추후 체크 상태 미정 ${fmt(r.fuu)} · 입고 검수에서</div>`;
+  if (r.fuw) h += `<div class="cn-sub" style="color:#1d4ed8;" title="교환대기·추가입고대기 — 입고 검수 › 추후 체크에서 정해요">덜 온 ${fmt(r.fuw)} 기다림 · 입고 검수에서</div>`;
   if (r.fuo) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;" title="실입고가 출고 수량보다 많아요 — 입고 검수 추후 체크에서 [인정]">실입고 더 옴 ${fmt(r.fuo)} · 입고 검수에서</div>`;
   if (r.discMis) h += `<div class="cn-sub" style="color:#b45309;font-weight:700;">폐기했는데 중국 미송에 ${fmt(r.discMis)}</div>`;
   if (r.oldCancel) h += `<div class="cn-sub" title="이 날짜 이후 같은 옵션 주문이 없어 관리 시작(12/14) 전 주문의 취소로 봐요">예전 주문 취소 줄 ${fmt(-r.ord)} · 주문 점검에서 뺌</div>`;
@@ -9879,7 +9887,7 @@ function cnMgBtnHtml(r) {
   if (!cnMgCan()) return '';
   const a = `data-k="${escHtml(r.okey)}"`, b = (cls, txt, js, tip) => `<button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;${cls}" ${a} onclick="event.stopPropagation();${js}"${tip ? ` title="${escHtml(tip)}"` : ''}>${txt}</button>`;
   return (r.st === 'over' && r.ord > 0 ? b('color:#1d4ed8;', '<i class="fa-solid fa-check"></i> 인정', 'cnMgDisc(this.dataset.k,true)', '주문보다 더 나온 수량을 받아들여요') : '')
-    + (r.rem > 0 && r.st !== 'swap' ? b('color:#b91c1c;', '<i class="fa-solid fa-trash-can"></i> 폐기', 'cnMgDisc(this.dataset.k,false)', '이 주문에서 더 받지 않을 수량(취소 등)') : '')
+    + (r.rem > 0 && r.st !== 'swap' ? b('color:#b91c1c;', '<i class="fa-solid fa-trash-can"></i> 안 보낸 것 폐기', 'cnMgDisc(this.dataset.k,false)', `중국이 아직 안 보낸 수량 중 더 받지 않을 수량(취소 등) — 최대 ${fmt(r.rem)}장${r.fuu + r.fuw ? ` · 덜 들어온 ${fmt(r.fuu + r.fuw)}장은 입고 검수에서` : ''}`) : '')
     + (r.wait ? b('', '기다림 풀기', 'cnMgMarkDel(' + Number(r.wait.id) + ')', '다시 자동 정리 대상으로') : '')
     + b('color:#6b7280;', '<i class="fa-regular fa-comment"></i>', 'cnMgAskAdd(this.dataset.k)', '중국에 물어볼 것으로 넣기');
 }
@@ -10005,10 +10013,16 @@ const cnMgBody = r => ({ sname: r.sname, color: (r.raw && r.raw.color) || r.colo
 function cnMgRefresh(sname) { cnState._mgw = null; uiTabs('cn-tabs', cnTabs(), cnState.tab, 'cnSetTab'); cnTabRender(); if ($('cn-flow-modal').style.display === 'flex' && cnMgState.open && (!sname || cnMgState.open === sname)) cnMgOpen(cnMgState.open); }
 async function cnMgDisc(key, neg) {
   const r = cnMgRow(key); if (!r) return;
-  const def = neg ? (r.overQ || -r.rem) : r.rem, label = `${r.sname} ${cnMgOpt(r)} · ${cnMgMd(r.date)} 주문`;
-  const q = prompt(neg ? `${label}\n주문보다 더 온 수량 중 받아들일(인정) 수량` : `${label}\n이 주문에서 더 받지 않을(폐기) 수량 — 취소 등`, String(Math.max(1, def)));
+  // 상한(2026-12-17 대표 요청 — 같은 수량을 입고 검수와 미송 관리 두 곳에서 정리하는 실수 막기): 폐기 = 그 줄의 '남음'까지, 인정 = '실제로 더 온 수량'까지.
+  //   덜 들어온 수량(추후 체크)·입고 검수에서 이미 정리한 수량은 '남음'에 들어 있지 않다 — 그건 입고 검수에서.
+  const max = neg ? (r.overQ || 0) : Math.max(0, r.rem), label = `${r.sname} ${cnMgOpt(r)} · ${cnMgMd(r.date)} 주문`;
+  if (max < 1) { showToast(neg ? '인정할 수량(주문보다 실제로 더 온 수량)이 없어요' : '폐기할 수 있는 남은 수량이 없어요'); return; }
+  const fuN = r.fuu + r.fuw, insp = r.swl + r.fudisc + r.refund;
+  const info = [fuN ? `· 덜 들어온 ${fmt(fuN)}장(추후 체크)은 여기 말고 입고 검수에서 정해요` : '', insp ? `· 입고 검수에서 이미 정리한 ${fmt(insp)}장은 빼고 센 숫자예요` : '', r.disc ? `· 미송 관리에서 이미 ${r.disc > 0 ? '폐기' : '인정'}한 ${fmt(Math.abs(r.disc))}장도 빼고 센 숫자예요` : ''].filter(Boolean).join('\n');
+  const q = prompt(neg ? `${label}\n주문보다 더 온 수량 중 받아들일(인정) 수량 — 최대 ${fmt(max)}장${info ? '\n' + info : ''}` : `${label}\n중국이 아직 안 보낸 수량 중 더 받지 않을(폐기) 수량 — 최대 ${fmt(max)}장 (취소 등)${info ? '\n' + info : ''}`, String(max));
   if (q == null) return;
   const n = Number(String(q).trim()); if (!Number.isInteger(n) || n < 1) { showToast('1 이상 정수로 적어 주세요'); return; }
+  if (n > max) { alert(`${neg ? '인정은' : '폐기는'} ${fmt(max)}장까지만 할 수 있어요.${!neg && fuN ? `\n덜 들어온 ${fmt(fuN)}장은 입고 검수 › 추후 체크에서 '폐기'·'중국 환불' 등으로 정해 주세요.` : ''}\n(같은 물건을 두 곳에서 정리하면 두 번 빠져요)`); return; }
   const note = prompt('이유(선택)', ''); if (note == null) return;
   try {
     const res = await cnPost('cn_discard', { ...cnMgBody(r), qty: neg ? -n : n, note: note.trim() || null, mg: true });
