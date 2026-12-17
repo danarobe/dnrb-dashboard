@@ -2391,6 +2391,19 @@ Deno.serve(async (req) => {
     }
 
     // ── 해외몰 관리 › 상세 번역 체크 목록용 상품 목록 (2026-12-03): 국문몰에 진열 중인 상품의 번호·이름·등록일. 관리자만, 읽기만, 30분 캐시
+    // 상품명(관리용) — 주문 점검 › 제작 상품 엑셀 A열(2026-12-17 대표 요청). 읽기만, 관리자·MD + 물류팀(주문 점검을 보는 사람), 30분 캐시. 관리용 이름이 적힌 상품만 돌려준다
+    if (action === "made_internal_names") {
+      if (!["admin", "staff"].includes(authed.role) && !(await soldoutRoleOk(authed))) return json({ error: "접근 권한이 없습니다" }, 403);
+      const hit = await fromCache(); if (hit) return json(hit);
+      const rows: Record<string, unknown>[] = [];
+      for (let offset = 0; offset < 8000; offset += 100) {
+        const body = await apiGet(`${API_BASE}/admin/products?shop_no=1&limit=100&offset=${offset}&fields=product_no,product_name,internal_product_name`, token);
+        const list = (body.products ?? []) as Record<string, any>[];
+        for (const p of list) { const nm = String(p.internal_product_name ?? "").trim(); if (nm) rows.push({ product_no: p.product_no, product_name: String(p.product_name ?? ""), internal: nm }); }
+        if (list.length < 100) break;
+      }
+      return respond({ built_at: new Date().toISOString(), rows });
+    }
     if (action === "gmall_products") {
       if (authed.role !== "admin") return json({ error: "접근 권한이 없습니다" }, 403);
       const hit = await fromCache(); if (hit) return json(hit);
