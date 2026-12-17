@@ -9651,7 +9651,7 @@ async function cnAmPick(input) {   // 미송 관리 탭의 [출고 후 미송 �
 const CN_MG_FU_COME = new Set(['exch_wait', 'add_wait']);
 function cnMgCalc(dIn) {
   const d = dIn || cnState.data || {}, am = d.after_misong || null, marks = d.mg_marks || [];
-  const sig = [(d.lines || []).length, (d.order_lines || []).length, (d.discards || []).length, marks.length, (d.ships || []).map(s => s.id + (s.checked_done ? 'd' : '')).join(','), am ? am.id : 0, (d.lines || []).reduce((t, l) => t + (Number(l.gap_closed) || 0) * 7 + (l.qty_actual || 0) + (l.fu_status ? l.fu_status.length : 0), 0)].join('|');
+  const sig = [(d.lines || []).length, (d.order_lines || []).length, (d.discards || []).length, marks.length, (d.ships || []).map(s => s.id + (s.checked_done ? 'd' : '')).join(','), am ? am.id : 0, d.after_misong_prev ? d.after_misong_prev.id : 0, (d.lines || []).reduce((t, l) => t + (Number(l.gap_closed) || 0) * 7 + (l.qty_actual || 0) + (l.fu_status ? l.fu_status.length : 0), 0)].join('|');
   const C = (cnState._mgw = cnState._mgw || new WeakMap()), hit = C.get(d); if (hit && hit.sig === sig) return hit;
   const FROM = CN_MG_FROM, T = v => String(v == null ? '' : v).trim(), day = v => v ? String(v).slice(0, 10) : '';
   const orders = new Map((d.orders || []).map(o => [o.id, o])), ships = new Map((d.ships || []).map(s => [s.id, s]));
@@ -9669,6 +9669,7 @@ function cnMgCalc(dIn) {
     if (st === 'refund' && fc) add('refund', l, { ...x, qty: fc });
     if (st === 'discard' && fc) add('fudisc', l, { ...x, qty: fc });
     if (gc - fc) add('swl', l, { ...x, qty: gc - fc, note: l.gap_note || '' });
+    if (open < 0) add('fuo', l, { ...x, qty: -open });   // 실입고가 출고 수량보다 많음(입고 검수 추후 체크에서 인정 전) — 남음 계산에는 안 넣고 분류에만(빈틈 ②)
   }
   const misNoDate = [];
   for (const r of (am && am.rows) || []) { const od = day(r.order_date); if (!od) { misNoDate.push(r); continue; } if (od >= FROM) add('mis', r, { qty: r.qty, date: od, due: r.due || null, note: r.note || null }); }
@@ -9684,12 +9685,16 @@ function cnMgCalc(dIn) {
     const cnt = new Map(); for (const [, x] of pairs) cnt.set(x, (cnt.get(x) || 0) + 1);
     for (const [c, x] of pairs) if (cnt.get(x) === 1) alias.set(g + '\u0001' + c, x);
   }
-  const K = ['ord', 'done', 'coming', 'fuu', 'fuw', 'mis', 'disc', 'refund', 'fudisc', 'swl'], rows = new Map();
+  const K = ['ord', 'done', 'coming', 'fuu', 'fuw', 'mis', 'disc', 'refund', 'fudisc', 'swl', 'fuo'], rows = new Map();
+  // 날짜 붙이기(빈틈 ④ — 대표가 [이 주문으로 붙이기]): 출고서·미송에 다른 주문일로 적힌 줄(okey)을 주문서 줄의 날짜로 옮긴다
+  const links = new Map((marks || []).filter(m => m.kind === 'link' && m.note).map(m => [m.okey, m]));
   for (const e of evs) {
     const color = (e.k === 'ord' || e.k === 'disc') ? (alias.get(grp(e) + '\u0001' + e.color) || e.color) : e.color;
-    const okey = [e.sname, color, e.size, e.date].join('\u0001');
+    let okey = [e.sname, color, e.size, e.date].join('\u0001'), lk = null;
+    if (e.k !== 'ord' && e.k !== 'disc' && links.has(okey)) { lk = links.get(okey); e.fromDate = e.date; e.date = String(lk.note).split('\u0001')[3] || e.date; okey = [e.sname, color, e.size, e.date].join('\u0001'); }
     let r = rows.get(okey);
-    if (!r) { r = { okey, sname: e.sname, color, size: e.size, date: e.date, evs: [], ships: [], titles: new Set(), ordColors: new Set(), raw: null }; for (const k of K) r[k] = 0; rows.set(okey, r); }
+    if (!r) { r = { okey, sname: e.sname, color, size: e.size, date: e.date, evs: [], ships: [], titles: new Set(), ordColors: new Set(), raw: null, links: new Map(), prevMis: 0 }; for (const k of K) r[k] = 0; rows.set(okey, r); }
+    if (lk) r.links.set(lk.id, { id: lk.id, from: e.fromDate, by: lk.created_by_name || '' });
     if (e.k === 'sh') r.ships.push(e); else r[e.k] += e.qty;
     r.evs.push(e);
     if (e.k === 'ord') { r.titles.add(e.title); if (!r.raw) r.raw = e.raw; if (e.color !== color) r.ordColors.add(e.color); }
@@ -9698,7 +9703,15 @@ function cnMgCalc(dIn) {
   const markOf = (okey, kind) => (mk.get(okey) || []).filter(m => m.kind === kind).pop() || null;
   const amDay = am ? day(am.base_date) : '';
   const all = [...rows.values()];
+  // 직전 '출고 후 미송'(빈틈 ③ — 출고 없이 빠진 것 = 취소?): 이미 있는 줄에만 수량을 붙인다
+  const prev = d.after_misong_prev || null, prevDay = prev ? day(prev.base_date) : '';
+  if (prev && prevDay && prevDay < amDay) for (const x of prev.rows || []) { const od = day(x.order_date); if (!od || od < FROM) continue; let k = [T(x.sname), T(x.color), cnMgSize(x.size), od].join('\u0001'); const lk = links.get(k); if (lk) k = [T(x.sname), T(x.color), cnMgSize(x.size), String(lk.note).split('\u0001')[3]].join('\u0001'); const r = rows.get(k); if (r) r.prevMis += x.qty || 0; }
   for (const r of all) {
+    // 빈틈 ①: '출고 후 미송'보다 늦게 나간 출고는 그 미송에서 이미 빠진 것 — 미송에서 덜어 두 번 세지 않는다(새 출고 후 미송을 올리기 전까지)
+    const sentAfter = r.ships.filter(e => amDay && day(e.ship.ship_date) > amDay).reduce((t, e) => t + (e.sent || 0), 0);
+    r.misRaw = r.mis; r.mis = Math.max(0, r.mis - sentAfter); r.misCut = r.misRaw - r.mis;
+    const sentBetween = prevDay ? r.ships.filter(e => { const sd = day(e.ship.ship_date); return sd > prevDay && sd <= amDay; }).reduce((t, e) => t + (e.sent || 0), 0) : 0;
+    r.dropRaw = r.prevMis ? Math.max(0, r.prevMis - sentBetween - r.misRaw) : 0;
     if (!r.raw) { const e = r.evs.find(x => x.k !== 'sh') || r.evs[0]; r.raw = e ? e.raw : { color: r.color, size: r.size }; }
     r.title = [...r.titles].join(' · ');
     r.closed = r.disc + r.refund + r.fudisc + r.swl;
@@ -9713,7 +9726,7 @@ function cnMgCalc(dIn) {
   const byGrp = new Map(); for (const r of all) { const g = r.sname + '\u0001' + r.date; const a = byGrp.get(g) || []; a.push(r); byGrp.set(g, a); }
   const swaps = [];
   for (const rs of byGrp.values()) {
-    const shorts = rs.filter(r => r.left > 0 && r.agencyDone && !r.wait).map(r => ({ r, u: r.left })), overs = rs.filter(r => r.left < 0).map(r => ({ r, u: -r.left }));
+    const shorts = rs.filter(r => r.left > 0 && r.agencyDone && !r.wait).map(r => ({ r, u: r.left })), overs = rs.filter(r => -r.left - r.fuo > 0).map(r => ({ r, u: -r.left - r.fuo }));   // 실입고에서 더 온 몫(fuo)은 입고 검수에서 정함
     const pairs = [];
     for (const s of shorts) for (const o of overs) { const n = Math.min(s.u, o.u); if (n > 0) { pairs.push({ short: s.r, over: o.r, n }); s.u -= n; o.u -= n; s.r.swapN = (s.r.swapN || 0) + n; o.r.swapN = (o.r.swapN || 0) + n; } }
     if (pairs.length) swaps.push({ sname: rs[0].sname, date: rs[0].date, pairs });
@@ -9726,21 +9739,30 @@ function cnMgCalc(dIn) {
     r.after = r.coming + r.fuu + r.fuw + r.mis;   // 아직 오는 중인 수량(중국 출고 뒤)
     r.china = r.mis + Math.max(0, r.rem);         // 아직 중국에 있거나 정해지지 않은 수량(주문 점검의 '미송')
     r.wait_total = r.coming + r.fuu + r.fuw + r.china;
-    r.st = r.rem < 0 ? (r.swapN ? 'swap' : 'over')
-      : r.rem > 0 ? (r.swapN ? 'swap' : !r.seen ? 'unref' : r.wait ? 'wait' : 'pend')
+    r.drop = r.rem > 0 && !r.wait && !r.swapN ? Math.min(r.dropRaw, r.rem) : 0;
+    r.st = r.rem < 0 ? (r.swapN ? 'swap' : r.fuo >= -r.rem ? 'prog' : 'over')
+      : r.rem > 0 ? (r.swapN ? 'swap' : r.drop ? 'pend' : !r.seen && !r.prevMis ? 'unref' : r.wait ? 'wait' : 'pend')
       : r.after > 0 ? 'prog' : r.auto > 0 ? 'auto' : 'done';
   }
   // 확인할 것(우리가 정하는 것)
-  const alerts = { auto: all.filter(r => r.auto > 0 && !r.acked), swaps, over: all.filter(r => r.st === 'over' && r.ord > 0), fuu: all.filter(r => r.fuu > 0) };
+  // 날짜 붙이기 제안(빈틈 ④): 주문서에 없는 날짜로 나온 줄 ↔ 같은 옵션의 아직 남은 주문 줄(7일 안, 하나뿐일 때)
+  const linkSug = [];
+  for (const r of all) {
+    if (r.ord !== 0 || !(r.ships.length || r.misRaw)) continue;
+    const dd = x => Math.abs(Date.parse(x + 'T00:00:00Z') - Date.parse(r.date + 'T00:00:00Z')) / 864e5;
+    const c = all.filter(x => x !== r && x.ord > 0 && x.sname === r.sname && x.color === r.color && x.size === r.size && x.rem > 0 && dd(x.date) <= 7);
+    if (c.length === 1) { linkSug.push({ from: r, to: c[0] }); r.linkTo = c[0]; }
+  }
+  const alerts = { auto: all.filter(r => r.auto > 0 && !r.acked), swaps, over: all.filter(r => r.st === 'over' && r.ord > 0), fuu: all.filter(r => r.fuu > 0 || r.fuo > 0), drop: all.filter(r => r.drop > 0), link: linkSug };
   // 중국에 물어볼 것(자동) — key = 종류|okey
   const newer = dt => (d.ships || []).filter(s => day(s.ship_date) > dt).length;
   const issues = [];
   const iss = (type, r, text) => issues.push({ key: type + '|' + r.okey, type, r, text });
   for (const r of all) {
     if (r.st === 'unref' && am && amDay > r.date && newer(r.date) >= 2) iss('unref', r, `주문서는 있는데 출고서 ${newer(r.date)}번이 지나도 '출고 후 미송'에 없어요 — 주문이 들어갔는지`);
-    if (r.st === 'pend' && r.lastShip && r.lastShip.left > 0 && r.mis === 0 && amDay && amDay >= day(r.lastShip.ship.ship_date)) iss('gone', r, `출고 시트에는 미출고 ${fmt(r.lastShip.left)}장이 남았다고 했는데 '출고 후 미송'에 없어요`);
+    if (r.st === 'pend' && !r.drop && r.lastShip && r.lastShip.left > 0 && r.mis === 0 && amDay && amDay >= day(r.lastShip.ship.ship_date)) iss('gone', r, `출고 시트에는 미출고 ${fmt(r.lastShip.left)}장이 남았다고 했는데 '출고 후 미송'에 없어요`);
     if (r.mis > 0 && r.lastShip && r.lastShip.left === 0 && amDay >= day(r.lastShip.ship.ship_date)) iss('dup', r, `출고 시트에는 '출고완료'인데 '출고 후 미송'에 ${fmt(r.mis)}장이 남아 있어요`);
-    if (r.ord === 0 && (r.ships.length || r.mis)) iss('noord', r, `우리 주문서에 없는 주문일·옵션으로 나왔어요 (출고 ${fmt(r.done + r.coming + r.fuu + r.fuw)} · 미송 ${fmt(r.mis)})`);
+    if (r.ord === 0 && !r.linkTo && (r.ships.length || r.mis)) iss('noord', r, `우리 주문서에 없는 주문일·옵션으로 나왔어요 (출고 ${fmt(r.done + r.coming + r.fuu + r.fuw)} · 미송 ${fmt(r.mis)})`);
     const late = r.evs.filter(e => e.k === 'mis' && e.due && amDay && e.due < amDay);
     if (late.length) iss('late', r, `출고 예정일 ${[...new Set(late.map(e => cnMgMd(e.due)))].join('·')}이 지났는데 아직 미송에 ${fmt(late.reduce((t, e) => t + e.qty, 0))}장`);
   }
@@ -9755,11 +9777,11 @@ function cnMgCalc(dIn) {
   const cut = am ? amDay : FROM;
   const undated = (d.ships || []).filter(s => day(s.ship_date) > cut && !(d.lines || []).some(l => l.shipment_id === s.id && l.order_date));
   const out = { sig, d, am, rows: all, alerts, issues, manual, healed, stale, newest: newestShip, undated, misNoDate };
-  out.alertN = alerts.auto.length + swaps.length + alerts.over.length + alerts.fuu.length;
+  out.alertN = alerts.auto.length + swaps.length + alerts.over.length + alerts.fuu.length + alerts.drop.length + alerts.link.length;
   out.askN = issues.filter(x => !x.ask || x.ask.status === 'open').length + manual.filter(m => m.status === 'open').length;
   C.set(d, out); return out;
 }
-const CN_MG_PASS = { todo: r => r.st === 'swap' || r.st === 'over' || r.fuu > 0 || (r.auto > 0 && !r.acked), prog: r => r.st === 'prog' || r.st === 'pend' || r.st === 'wait', unref: r => r.st === 'unref', done: r => r.st === 'done' || r.st === 'auto', all: () => true };
+const CN_MG_PASS = { todo: r => r.st === 'swap' || r.st === 'over' || r.fuu > 0 || r.fuo > 0 || r.drop > 0 || !!r.linkTo || (r.auto > 0 && !r.acked), prog: r => r.st === 'prog' || r.st === 'pend' || r.st === 'wait', unref: r => r.st === 'unref', done: r => r.st === 'done' || r.st === 'auto', all: () => true };
 const cnMgOpt = r => [r.color, r.size === 'FREE' ? '' : r.size].filter(Boolean).join(' / ') || 'FREE';
 const cnMgCan = () => cnCanDisc() && !(cnState.data && cnState.data.view_only);
 function cnMgDueHtml(r) {   // 출고 후 미송 칸 아래: 출고 예정일(지난 것은 빨강) · '불량교환' 같은 글
@@ -9774,6 +9796,10 @@ function cnMgStHtml(r) {
   if (r.auto) h += `<div class="cn-sub" style="color:#6b7280;" title="중국이 이 주문을 '출고완료'로 닫고 출고 후 미송에도 없어요 — 결제도 출고 수량만 했어요">중국이 닫음 · 결제 안 됨 ${fmt(r.auto)}${r.acked ? '' : ' <b style="color:#dc2626;">확인 전</b>'}</div>`;
   if (r.wait) h += `<div class="cn-sub" title="${escHtml(r.wait.note || '')}">되돌림 · ${escHtml(r.wait.created_by_name || '')}</div>`;
   if (r.fuu) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;">추후 체크 상태 미정 ${fmt(r.fuu)}</div>`;
+  if (r.fuo) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;" title="실입고가 출고 수량보다 많아요 — 입고 검수 추후 체크에서 [인정]">실입고 더 옴 ${fmt(r.fuo)} · 입고 검수에서</div>`;
+  if (r.drop) h += `<div class="cn-sub" style="color:#b91c1c;font-weight:700;" title="직전 출고 후 미송에는 있었는데, 출고 없이 이번 출고 후 미송에서 빠졌어요">출고 없이 미송에서 빠짐 ${fmt(r.drop)} · 취소?</div>`;
+  if (r.misCut) h += `<div class="cn-sub" title="출고 후 미송(기준일) 뒤에 나간 출고만큼 미송에서 덜었어요 — 새 출고 후 미송을 올리면 정확해져요">미송 ${fmt(r.misRaw)} 중 ${fmt(r.misCut)}은 이후 출고</div>`;
+  for (const k of (r.links || new Map()).values()) h += `<div class="cn-sub">출고서 날짜 ${cnMgMd(k.from)} → 이 주문으로 붙임${cnMgCan() ? ` <a href="#" onclick="event.preventDefault();event.stopPropagation();cnMgMarkDel(${Number(k.id)})">풀기</a>` : ''}</div>`;
   return h;
 }
 const cnMgClosedTip = r => [r.disc > 0 ? `폐기 ${r.disc}` : '', r.disc < 0 ? `인정 ${-r.disc}` : '', r.refund ? `중국 환불 ${r.refund}` : '', r.fudisc ? `추후 체크 폐기 ${r.fudisc}` : '', r.swl ? `입고 검수 정리 ${r.swl}` : '', r.auto ? `자동 정리 ${r.auto}` : ''].filter(Boolean).join(' · ');
@@ -9796,8 +9822,12 @@ function cnMgAlertHtml(c) {
     can && A.auto.length > 1 ? ` <button class="toggle-btn" style="font-size:.7rem;padding:1px 8px;margin-left:6px;" onclick="cnMgAckAll()">모두 확인</button>` : ''));
   box.push(sec('<i class="fa-solid fa-shuffle"></i> 옵션 바뀜', '#c2410c', A.swaps.map((x, i) => line(`<b>${escHtml(x.sname)}</b> <span style="color:#6b7280;">· ${cnMgMd(x.date)} 주문</span> — ${x.pairs.map(p => `${escHtml(cnMgOpt(p.short))} ${fmt(p.n)}장 대신 ${escHtml(cnMgOpt(p.over))} ${fmt(p.n)}장`).join(', ')}`,
     canSwap ? `<button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;color:#c2410c;" onclick="cnMgSwapAccept(${i})">바뀜 인정</button>` : '<span class="cn-sub">인정은 관리자·물류팀</span>'))));
+  box.push(sec('<i class="fa-solid fa-link"></i> 주문 날짜가 다르게 적힌 것 같아요', '#4338ca', A.link.map((x, i) => line(`<b>${escHtml(x.from.sname)}</b> ${escHtml(cnMgOpt(x.from))} — 출고서·미송에는 <b>${cnMgMd(x.from.date)} 주문</b>으로 ${fmt(x.from.done + x.from.coming + x.from.fuu + x.from.fuw + x.from.misRaw)}장, 우리 주문서는 <b>${cnMgMd(x.to.date)} 주문</b>(남음 ${fmt(x.to.rem)})`,
+    can ? `<button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;color:#4338ca;" onclick="cnMgLink(${i})">${cnMgMd(x.to.date)} 주문으로 붙이기</button>` : ''))));
+  box.push(sec('<i class="fa-solid fa-ban"></i> 출고 없이 미송에서 빠짐 (취소?)', '#b91c1c', A.drop.map(r => line(`${cnMgRowLabel(r, true)} — 직전 출고 후 미송에는 ${fmt(r.prevMis)}장이 있었는데 출고 없이 <b>${fmt(r.drop)}장</b>이 빠졌어요. 취소가 맞으면 [폐기], 모르겠으면 💬로 물어보기`,
+    can ? `<button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;color:#b91c1c;" data-k="${escHtml(r.okey)}" onclick="cnMgDisc(this.dataset.k,false)">폐기</button><button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;color:#6b7280;" data-k="${escHtml(r.okey)}" onclick="cnMgAskAdd(this.dataset.k)"><i class="fa-regular fa-comment"></i></button>` : ''))));
   box.push(sec('<i class="fa-solid fa-plus"></i> 주문보다 더 옴', '#1d4ed8', A.over.map(r => line(`${cnMgRowLabel(r, true)} — 주문 ${fmt(r.ord)} · 더 옴 <b>${fmt(-r.rem)}장</b>`, can ? `<button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;color:#1d4ed8;" data-k="${escHtml(r.okey)}" onclick="cnMgDisc(this.dataset.k,true)">인정</button>` : ''))));
-  box.push(sec('<i class="fa-solid fa-clipboard-check"></i> 추후 체크 상태 미정', '#c2410c', A.fuu.map(r => line(`${cnMgRowLabel(r, true)} — 덜 온 <b>${fmt(r.fuu)}장</b> (입고 검수에서 교환대기·추가입고대기·중국 환불·폐기 등을 골라 주세요)`,
+  box.push(sec('<i class="fa-solid fa-clipboard-check"></i> 입고 검수 추후 체크에서 정할 것', '#c2410c', A.fuu.map(r => line(`${cnMgRowLabel(r, true)} — ${r.fuu ? `덜 온 <b>${fmt(r.fuu)}장</b>(교환대기·추가입고대기·중국 환불·폐기 등 상태 고르기)` : ''}${r.fuu && r.fuo ? ' · ' : ''}${r.fuo ? `실입고가 더 온 <b>${fmt(r.fuo)}장</b>(옵션 바뀜이면 [인정])` : ''}`,
     `<button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="cnFuState.open = true; cnSetTab('check')">입고 검수로</button>`))));
   const body = box.filter(Boolean).join('');
   return body ? `<div style="border:1.5px solid #fcd34d;background:#fffbeb;border-radius:12px;padding:8px 12px;margin-bottom:10px;"><div style="font-weight:900;color:#92400e;font-size:.86rem;"><i class="fa-solid fa-bell"></i> 확인할 것 ${fmt(c.alertN)}</div>${body}</div>` : '';
@@ -9915,7 +9945,7 @@ async function cnMgUndo(id) {
   try { await cnPost('cn_discard_del', { id }); cnState.data.discards = cnState.data.discards.filter(y => y.id !== id); cnState._dm = null; cnState._oc = null; cnState._fl = null; cnMgRefresh(); showToast('정리를 되돌렸어요'); }
   catch (e) { showToast('되돌리지 못했어요: ' + e.message); }
 }
-async function cnMgMark(body) { const r = await cnPost('cn_mg_mark', body); const ms = (cnState.data.mg_marks = cnState.data.mg_marks || []); if (r.mark) { const i = ms.findIndex(m => m.id === r.mark.id); if (i >= 0) ms[i] = r.mark; else { if (body.op === 'ack' || body.op === 'wait') cnState.data.mg_marks = ms.filter(m => !(m.kind === body.op && m.okey === body.okey)); cnState.data.mg_marks.push(r.mark); } } return r; }
+async function cnMgMark(body) { const r = await cnPost('cn_mg_mark', body); const ms = (cnState.data.mg_marks = cnState.data.mg_marks || []); if (r.mark) { const i = ms.findIndex(m => m.id === r.mark.id); if (i >= 0) ms[i] = r.mark; else { if (body.op === 'ack' || body.op === 'wait' || body.op === 'link') cnState.data.mg_marks = ms.filter(m => !(m.kind === body.op && m.okey === body.okey)); cnState.data.mg_marks.push(r.mark); } } return r; }
 async function cnMgAck(key) { const r = cnMgRow(key); if (!r) return; try { await cnMgMark({ op: 'ack', okey: r.okey, qty: r.auto, ...cnMgBody(r) }); cnMgRefresh(); } catch (e) { showToast('확인하지 못했어요: ' + e.message); } }
 async function cnMgAckAll() {
   const list = cnMgCalc().alerts.auto; if (!list.length || !confirm(`새로 자동 정리된 ${list.length}줄을 모두 확인할까요?`)) return;
@@ -9926,6 +9956,11 @@ async function cnMgWait(key) {
   const r = cnMgRow(key); if (!r) return;
   const note = prompt(`${r.sname} ${cnMgOpt(r)} · ${cnMgMd(r.date)} 주문 — 자동 정리한 ${r.auto}장을 다시 미송으로 돌려 계속 기다릴까요?\n이유(선택) — 예: 중국이 나머지를 따로 보낸다고 함`, ''); if (note == null) return;
   try { await cnMgMark({ op: 'wait', okey: r.okey, qty: r.auto, note: note.trim() || null, ...cnMgBody(r) }); cnMgRefresh(); showToast('다시 기다리는 것으로 바꿨어요'); } catch (e) { showToast('바꾸지 못했어요: ' + e.message); }
+}
+async function cnMgLink(i) {   // 빈틈 ④: 출고서·미송에 다른 날로 적힌 줄을 주문서 줄로 붙임
+  const x = cnMgCalc().alerts.link[i]; if (!x) return;
+  if (!confirm(`${x.from.sname} ${cnMgOpt(x.from)} — 출고서·미송에 ${cnMgMd(x.from.date)} 주문으로 적힌 것을 우리 ${cnMgMd(x.to.date)} 주문으로 볼까요?\n(표의 '풀기'로 되돌릴 수 있어요)`)) return;
+  try { await cnMgMark({ op: 'link', okey: x.from.okey, note: x.to.okey, ...cnMgBody(x.from) }); cnMgRefresh(); showToast(`${cnMgMd(x.to.date)} 주문으로 붙였어요`); } catch (e) { showToast('붙이지 못했어요: ' + e.message); }
 }
 async function cnMgMarkDel(id) {
   try { await cnPost('cn_mg_mark', { op: 'del', id }); cnState.data.mg_marks = (cnState.data.mg_marks || []).filter(m => m.id !== id); cnMgRefresh(); } catch (e) { showToast('지우지 못했어요: ' + e.message); }

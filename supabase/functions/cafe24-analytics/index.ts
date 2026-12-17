@@ -2593,7 +2593,7 @@ Deno.serve(async (req) => {
         const labelImgP = sbRest("cn_label_imgs?select=id,sname,by_name,at&order=id.asc&limit=5000").catch(() => []);
         // 미송 관리(2026-12-16): 가장 최근에 올린 '출고 후 미송' 시트 하나(단가 없음 — 역할과 관계없이 그대로, CS팀도 보기)
         const mgMarksP = sbRest("cn_mg_marks?select=*&order=id.asc&limit=5000").catch(() => []);   // 미송 관리의 확인·기다림·중국에 물어볼 것(2026-12-17)
-        const afterMisP = sbRest("cn_after_misong?select=id,file_name,sheet_name,base_date,rows,uploaded_by_name,uploaded_at&order=id.desc&limit=1").catch(() => []);
+        const afterMisP = sbRest("cn_after_misong?select=id,file_name,sheet_name,base_date,rows,uploaded_by_name,uploaded_at&order=id.desc&limit=2").catch(() => []);   // [최신, 직전] — 직전 것은 '출고 없이 미송에서 빠짐(취소?)' 찾기용(2026-12-17)
         const [ships, lines, orders, orderLines, prodRows, discards, defects] = await Promise.all([
           sbRest("cn_shipments?select=*&order=id.desc&limit=500"),
           sbRest("cn_lines?select=*&order=shipment_id.desc,seq.asc&limit=20000"),
@@ -2628,8 +2628,8 @@ Deno.serve(async (req) => {
         }
         const label_imgs: Record<string, { id: number; by: string | null; at: string }[]> = {};
         for (const r of ((await labelImgP) ?? []) as Record<string, any>[]) (label_imgs[String(r.sname)] ||= []).push({ id: Number(r.id), by: r.by_name ?? null, at: r.at });
-        const after_misong = (((await afterMisP) ?? []) as Record<string, any>[])[0] ?? null, mg_marks = ((await mgMarksP) ?? []) as Record<string, any>[];
-        return json({ ships: outShips, lines: outLines, label_imgs, after_misong, mg_marks, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
+        const amRows = ((await afterMisP) ?? []) as Record<string, any>[], after_misong = amRows[0] ?? null, after_misong_prev = amRows[1] ?? null, mg_marks = ((await mgMarksP) ?? []) as Record<string, any>[];
+        return json({ ships: outShips, lines: outLines, label_imgs, after_misong, after_misong_prev, mg_marks, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
       }
       // ── 미송 확인(2026-10-26 사용자 요청) — 중국에서 받은 미송 엑셀(화면이 읽어 단가·합계를 뺀 묶음만 보냄). 최근 2개(지금 + 직전)만 보관
       if (action === "cn_misong_list") {
@@ -3316,6 +3316,7 @@ Deno.serve(async (req) => {
       //   op 'ack'  {okey, qty, sname,color,size,order_date} — '새로 자동 정리됨' 확인(같은 okey의 예전 확인은 지움)
       //   op 'wait' {okey, qty, note, …} — 자동 정리를 되돌려 계속 기다림(같은 okey 하나)
       //   op 'ask'  {okey, issue, note, status?('open'|'asked'), …} — 중국에 물어볼 것(같은 okey로 아직 안 끝난 것이 있으면 그것을 돌려줌)
+      //   op 'link' {okey(출고서에 적힌 주문일의 줄), note(붙일 주문서 줄 okey)} — 같은 okey 하나
       //   op 'ask_upd' {id, status?, note?, answer?} · op 'del' {id}
       //   = 관리자·MD·물류팀(폐기와 같은 범위). CS팀은 위 문지기에서 403
       if (action === "cn_mg_mark") {
@@ -3325,7 +3326,7 @@ Deno.serve(async (req) => {
         if (op === "del" || op === "ask_upd") {
           const id = Number(b.id); if (!Number.isInteger(id) || id < 1) return json({ error: "id가 올바르지 않아요" }, 400);
           if (op === "del") {
-            const gone = ((await sbRest(`cn_mg_marks?id=eq.${id}&kind=in.(ask,wait)`, { method: "DELETE" })) ?? []) as unknown[];   // 화면이 지우는 것은 기다림·물어볼 것뿐(확인 기록은 지우지 않음)
+            const gone = ((await sbRest(`cn_mg_marks?id=eq.${id}&kind=in.(ask,wait,link)`, { method: "DELETE" })) ?? []) as unknown[];   // 화면이 지우는 것은 기다림·물어볼 것·날짜 붙이기뿐(확인 기록은 지우지 않음)
             if (!gone.length) return json({ error: "이미 지워진 기록이에요 — 새로고침해 주세요" }, 404);
             return json({ ok: true, id });
           }
@@ -3337,7 +3338,8 @@ Deno.serve(async (req) => {
           if (!row) return json({ error: "물어볼 것을 찾지 못했어요 — 새로고침해 주세요" }, 404);
           return json({ ok: true, mark: out(row) });
         }
-        if (!["ack", "wait", "ask"].includes(op)) return json({ error: "op가 올바르지 않아요" }, 400);
+        if (!["ack", "wait", "ask", "link"].includes(op)) return json({ error: "op가 올바르지 않아요" }, 400);
+        if (op === "link" && !txt(b.note, 300)) return json({ error: "붙일 주문 줄이 없어요" }, 400);   // link = 출고서에 다른 날로 적힌 줄(okey)을 주문서 줄(note)로 봄(2026-12-17)
         const okey = txt(b.okey, 300); if (!okey) return json({ error: "okey가 없어요" }, 400);
         const qn = b.qty == null || b.qty === "" ? null : Number(b.qty);
         if (qn !== null && !(Number.isInteger(qn) && Math.abs(qn) <= 1_000_000)) return json({ error: "수량이 올바르지 않아요" }, 400);
