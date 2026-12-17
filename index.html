@@ -14452,7 +14452,7 @@ function renderSoon(name, ms) { clearTimeout(__renderSoonT[name]); __renderSoonT
      큰 분류는 서버가 40개씩 나눠 보내므로 sort_step 을 끝날 때까지 되풀이해 부른다. 결과 ✅/❌ 는 서버가 다시 읽어 비교한 값(checks).
    · 시즌 제외는 예전과 같은 표(disp_season_out, db 프록시) — 상품 단위·모든 분류 공통.
 ────────────────────────────── */
-const csortState = { loaded: false, loading: false, st: null, plan: null, busy: false, season: null, sel: new Set(), lastSel: null };
+const csortState = { loaded: false, loading: false, st: null, plan: null, busy: false, season: null, sel: new Set(), lastSel: null, order: null, hand: new Set() };
 async function csortCall(action, body, params) {
   const res = await fetch(fnUrl('cafe24-product', Object.assign({ action }, params || {})), body ? { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) } : { headers: sbHeaders() });
   const d = await res.json().catch(() => ({}));
@@ -14506,7 +14506,7 @@ function csortMainChange(keepSub, keepView) {
 }
 function csortTarget() { return Number($('csort-sub').value) || Number($('csort-main').value) || 0; }
 function csortTargetChanged() {
-  csortState.plan = null; csortState.sel.clear(); csortState.lastSel = null;
+  csortState.plan = null; csortState.sel.clear(); csortState.lastSel = null; csortState.order = null; csortState.hand.clear();
   $('csort-preview').innerHTML = ''; $('csort-result').innerHTML = '';
   csortCatInfoPaint();
 }
@@ -14538,12 +14538,18 @@ async function csortPreview(quiet) {
     const p = await csortCall('sort_preview', { category_no: no });
     if (csortTarget() !== no) return;
     csortState.plan = p; csortState.sel.clear(); csortState.lastSel = null;
+    csortState.order = p.items.map(x => x.no); csortState.hand.clear();
     csortPreviewPaint();
   } catch (e) {
     $('csort-preview').innerHTML = csortBox('bad', '미리보기를 만들지 못했어요 — ' + escHtml(e.message));
   } finally { csortBusy(false); }
 }
 function csortWhy(x) {
+  const pin = x.pin ? (x.pin_off ? csortTag(`📌 ${x.pin}위 고정 · 쉬는 중`, '#f3f4f6', '#6b7280') + ' ' : csortTag(`📌 ${x.pin}위 고정`, '#e0e7ff', '#3730a3') + ' ') : '';
+  const hand = csortState.hand.has(x.no) && !(x.pin && !x.pin_off) ? csortTag('✋ 손으로 옮김', '#fef3c7', '#92400e') + ' ' : '';
+  return pin + hand + csortWhyBase(x);
+}
+function csortWhyBase(x) {
   const w = x.why || {}, sold = w.qty > 0 ? `7일 판매 ${fmt(w.qty)}개` : '7일 판매 없음';
   const small = (t) => ` <span style="color:#9ca3af;font-size:.72rem;">${t}</span>`;
   if (x.tier >= 2) return csortTag(x.tier === 3 ? '품절·판매 안 함' : '품절', '#f3f4f6', '#6b7280') + small(sold);
@@ -14556,30 +14562,122 @@ function csortWhy(x) {
 }
 function csortGroupOf(x) { return x.tier >= 2 ? 'soldout' : x.tier === 1 ? 'nfs' : x.why.type; }
 const CSORT_GROUP_LABEL = { new: '① 신상', sales: '② 최근 7일 판매량 순', none: '③ 최근 7일 판매 없음 (최근 등록 순)', season: '④ 시즌 제외 (최근 7일 판매량 순 · 같으면 30일 판매량 순)', nfs: '판매 안 함 (카페24가 뒤로 보냄)', soldout: '품절 (카페24가 맨 뒤로 보냄)' };
+/* 지금 화면 순서(규칙 순서 + 손으로 옮긴 것). 순위는 화면 순서대로 다시 매긴다 */
+function csortView() {
+  const p = csortState.plan; if (!p) return [];
+  const by = new Map(p.items.map(x => [x.no, x]));
+  return (csortState.order || p.items.map(x => x.no)).map((n, i) => ({ ...by.get(n), rank: i + 1 }));
+}
+const csortPinned = (x) => !!x.pin && !x.pin_off && x.tier === 0;   // 지금 자리를 지키는 고정 상품
+const csortFreeOf = (x) => x.tier === 0 && !csortPinned(x);          // 손으로 옮길 수 있는 상품(판매 중 · 고정 아님)
+/* 옮길 수 있는 상품의 순서(free)를 받아 고정 상품을 그 순위 자리에 다시 끼우고, 판매 중이 아닌 상품은 뒤에 그대로 붙인다 */
+function csortRebuild(free) {
+  const v = csortView();
+  const pins = v.filter(csortPinned).sort((a, b) => a.pin - b.pin);
+  const placed = [...free];
+  pins.forEach(x => placed.splice(Math.min(placed.length, x.pin - 1), 0, x.no));
+  csortState.order = [...placed, ...v.filter(x => x.tier !== 0).map(x => x.no)];
+}
+function csortSelFree() {
+  const v = csortView(), picked = v.filter(x => csortState.sel.has(x.no));
+  if (!picked.length) { showToast('먼저 표에서 상품을 체크해 주세요'); return null; }
+  const free = picked.filter(csortFreeOf);
+  if (!free.length) { showToast('고른 상품은 옮길 수 없어요 — 고정 상품은 고정을 풀고, 품절·판매 안 함 상품은 카페24가 뒤로 보내요'); return null; }
+  if (free.length < picked.length) showToast(`고정·품절·판매 안 함 상품 ${picked.length - free.length}개는 빼고 옮겨요`);
+  return free.map(x => x.no);
+}
+/* 위·아래로 한 칸 (여러 개면 덩어리째) */
+function csortMove(dir, only) {
+  const p = csortState.plan; if (!p || csortState.busy) return;
+  const picked = only ? [only] : csortSelFree(); if (!picked) return;
+  const set = new Set(picked);
+  const free = csortView().filter(csortFreeOf).map(x => x.no);
+  if (dir < 0) { for (let i = 1; i < free.length; i++) if (set.has(free[i]) && !set.has(free[i - 1])) [free[i - 1], free[i]] = [free[i], free[i - 1]]; }
+  else { for (let i = free.length - 2; i >= 0; i--) if (set.has(free[i]) && !set.has(free[i + 1])) [free[i], free[i + 1]] = [free[i + 1], free[i]]; }
+  picked.forEach(n => csortState.hand.add(n));
+  csortRebuild(free); csortPreviewPaint();
+}
+/* 고른 상품을 n위로 (여러 개면 n위부터 차례로) */
+function csortMoveTo() {
+  const p = csortState.plan; if (!p || csortState.busy) return;
+  const picked = csortSelFree(); if (!picked) return;
+  const v = csortView(), sellN = v.filter(x => x.tier === 0).length;
+  const first = v.find(x => x.no === picked[0]);
+  const ans = prompt(`고른 ${picked.length}개를 몇 위로 옮길까요? (1~${sellN}위)${picked.length > 1 ? '\n여러 개면 그 순위부터 지금 순서대로 이어서 놓여요.' : ''}\n\n이번 적용에만 쓰여요. 계속 그 자리에 두려면 [📌 고정]을 눌러 주세요.`, String(first ? first.rank : 1));
+  if (ans === null) return;
+  const n = Math.round(Number(ans));
+  if (!Number.isFinite(n) || n < 1 || n > sellN) { showToast(`1~${sellN} 사이 숫자로 적어 주세요`); return; }
+  const set = new Set(picked);
+  const rest = v.filter(x => !set.has(x.no)).map(x => x.no);
+  rest.splice(n - 1, 0, ...picked);
+  const by = new Map(v.map(x => [x.no, x]));
+  picked.forEach(no => csortState.hand.add(no));
+  csortRebuild(rest.filter(no => csortFreeOf(by.get(no))));
+  csortPreviewPaint();
+}
+function csortHandReset() {
+  const p = csortState.plan; if (!p) return;
+  csortState.order = p.items.map(x => x.no); csortState.hand.clear(); csortPreviewPaint();
+}
+/* 📌 고정 — 분류마다 저장, 풀기 전까지 매번 그 순위 */
+async function csortPin() {
+  const p = csortState.plan; if (!p || csortState.busy) return;
+  const v = csortView(), picked = v.filter(x => csortState.sel.has(x.no));
+  if (!picked.length) { showToast('먼저 표에서 상품을 체크해 주세요'); return; }
+  const ok = picked.filter(x => x.tier === 0);
+  if (!ok.length) { showToast('품절·판매 안 함 상품은 카페24가 뒤로 보내서 고정할 수 없어요'); return; }
+  const sellN = v.filter(x => x.tier === 0).length;
+  const ans = prompt(`고른 ${ok.length}개를 몇 위에 고정할까요? (1~${sellN}위)${ok.length > 1 ? '\n여러 개면 그 순위부터 지금 순서대로 이어서 고정돼요.' : ''}\n\n고정을 풀기 전까지 [진열 적용]할 때마다 그 자리에 놓여요.${csortState.hand.size ? '\n(손으로 옮긴 순서는 처음 규칙 순서로 돌아가요)' : ''}`, String(ok[0].rank));
+  if (ans === null) return;
+  const n = Math.round(Number(ans));
+  if (!Number.isFinite(n) || n < 1 || n + ok.length - 1 > sellN) { showToast(`1~${sellN - ok.length + 1} 사이 숫자로 적어 주세요`); return; }
+  try {
+    await csortCall('sort_pin', { category_no: p.category.no, pins: ok.map((x, i) => ({ product_no: x.no, position: n + i })) });
+    showToast(`${ok.length}개를 ${ok.length > 1 ? `${n}~${n + ok.length - 1}` : n}위에 고정했어요`);
+    await csortPreview(true);
+  } catch (e) { showToast('' + e.message); }
+}
+async function csortUnpin(only) {
+  const p = csortState.plan; if (!p || csortState.busy) return;
+  const list = only ? [only] : csortView().filter(x => csortState.sel.has(x.no) && x.pin).map(x => x.no);
+  if (!list.length) { showToast('고른 상품 중 고정된 것이 없어요'); return; }
+  try {
+    await csortCall('sort_unpin', { category_no: p.category.no, product_nos: list });
+    showToast(`${list.length}개의 고정을 풀었어요`);
+    await csortPreview(true);
+  } catch (e) { showToast('' + e.message); }
+}
 function csortPreviewPaint() {
   const p = csortState.plan, el = $('csort-preview');
   if (!p) { el.innerHTML = ''; return; }
+  const keepScroll = el.querySelector('.table-wrap') ? el.querySelector('.table-wrap').scrollTop : 0;
+  const view = csortView();
+  const handN = view.filter((x, i) => p.items[i].no !== x.no).length;
+  const movedN = view.filter(x => x.rank !== x.cur_rank).length;
   const season = new Set(p.items.filter(x => x.why.type === 'season').map(x => x.no));
   const P = p.rule.page_size;
   let prevG = null;
-  const rows = p.items.map((x, idx) => {
-    const isBest = x.why.type === 'best', g = isBest ? prevG : csortGroupOf(x), d = x.cur_rank - x.rank;
+  const rows = view.map((x, idx) => {
+    const isBest = x.why.type === 'best' || csortPinned(x) || csortState.hand.has(x.no), g = isBest && prevG ? prevG : csortGroupOf(x), d = x.cur_rank - x.rank;
     // 페이지 구분선(판매 중 상품만 — 쇼핑몰 화면 한 페이지 P개) + 묶음 제목. Best → 2페이지 상품은 묶음 제목을 바꾸지 않는다
     const page = x.tier === 0 && idx > 0 && idx % P === 0 ? `<tr><td colspan="6" style="text-align:center;background:#fff;color:#6b7280;font-size:.72rem;font-weight:700;padding:5px;border-top:2px dashed #c7d2fe;">▼ ${idx / P + 1}페이지</td></tr>` : '';
-    const head = g !== prevG ? `<tr><td colspan="6" style="text-align:left;background:#f8f9ff;font-weight:800;color:#3730a3;font-size:.78rem;padding:7px 13px;">${CSORT_GROUP_LABEL[g]} <span style="font-weight:400;color:#6b7280;">${p.items.filter(y => y.why.type !== 'best' && csortGroupOf(y) === g).length}개</span></td></tr>` : '';
+    const head = g !== prevG ? `<tr><td colspan="6" style="text-align:left;background:#f8f9ff;font-weight:800;color:#3730a3;font-size:.78rem;padding:7px 13px;">${CSORT_GROUP_LABEL[g]} <span style="font-weight:400;color:#6b7280;">${view.filter(y => y.why.type !== 'best' && !csortPinned(y) && !csortState.hand.has(y.no) && csortGroupOf(y) === g).length}개</span></td></tr>` : '';
     prevG = g;
     const move = d === 0 ? '<span style="color:#9ca3af;">그대로</span>' : d > 0 ? `<span style="color:#4338ca;font-weight:700;">▲ ${d}</span>` : `<span style="color:#b45309;font-weight:700;">▼ ${-d}</span>`;
     const img = x.img && /^https:\/\//.test(x.img) ? `<img src="${escHtml(x.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:34px;height:42px;object-fit:cover;border-radius:6px;background:#f3f4f6;flex:none;">` : '<div style="width:34px;height:42px;border-radius:6px;background:#f3f4f6;flex:none;"></div>';
     const sBtn = season.has(x.no)
       ? `<button onclick="csortSeasonToggle(${x.no}, false)" style="border:1px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:6px;padding:2px 8px;font-size:.7rem;font-weight:700;cursor:pointer;">제외 풀기</button>`
       : `<button onclick="csortSeasonToggle(${x.no}, true)" style="border:1px solid #e5e7eb;background:#fff;color:#6b7280;border-radius:6px;padding:2px 8px;font-size:.7rem;cursor:pointer;">시즌 제외</button>`;
-    return page + head + `<tr${isBest ? ' style="background:#faf5ff;"' : ''}>
+    const free = csortFreeOf(x), ab = 'border:1px solid #e5e7eb;background:#fff;color:#4f46e5;border-radius:5px;padding:0 5px;font-size:.66rem;line-height:1.5;cursor:pointer;';
+    const arrows = free ? `<div style="display:flex;flex-direction:column;gap:2px;"><button onclick="csortMove(-1, ${x.no})" title="한 칸 위로" aria-label="한 칸 위로" style="${ab}">▲</button><button onclick="csortMove(1, ${x.no})" title="한 칸 아래로" aria-label="한 칸 아래로" style="${ab}">▼</button></div>` : '';
+    const bg = csortPinned(x) ? '#eef2ff' : csortState.hand.has(x.no) ? '#fffbeb' : x.why.type === 'best' ? '#faf5ff' : '';
+    return page + head + `<tr${bg ? ` style="background:${bg};"` : ''}>
       <td><input type="checkbox" class="csort-chk" data-no="${x.no}" data-idx="${idx}" onclick="csortSelClick(event, ${x.no}, ${idx})" ${csortState.sel.has(x.no) ? 'checked' : ''} aria-label="선택" style="width:16px;height:16px;cursor:pointer;"></td>
-      <td style="font-weight:800;color:#4f46e5;font-variant-numeric:tabular-nums;">${x.rank}</td>
+      <td style="font-weight:800;color:#4f46e5;font-variant-numeric:tabular-nums;"><div style="display:flex;gap:6px;align-items:center;justify-content:center;">${arrows}<span>${csortPinned(x) ? '📌' : ''}${x.rank}</span></div></td>
       <td class="name-cell" style="max-width:none;min-width:200px;"><div style="display:flex;gap:10px;align-items:center;">${img}<div><div style="word-break:keep-all;">${escHtml(x.name || ('상품 ' + x.no))}</div><div style="font-size:.7rem;color:#9ca3af;">상품번호 ${x.no}</div></div></div></td>
       <td style="text-align:left;white-space:normal;min-width:120px;">${csortWhy(x)}</td>
       <td style="font-variant-numeric:tabular-nums;"><span style="color:#6b7280;">지금 ${x.cur_rank}위</span> · ${move}</td>
-      <td>${sBtn}</td></tr>`;
+      <td><div style="display:flex;flex-direction:column;gap:3px;align-items:center;">${sBtn}${x.pin ? `<button onclick="csortUnpin(${x.no})" style="border:1px solid #c7d2fe;background:#fff;color:#3730a3;border-radius:6px;padding:2px 8px;font-size:.7rem;cursor:pointer;">고정 풀기</button>` : ''}</div></td></tr>`;
   }).join('');
   const al = p.season_alerts || [];
   const alertHtml = al.length ? csortBox('warn', `<b>🔔 시즌 제외인데 잘 팔리는 상품이 ${al.length}개 있어요</b> — 제외를 풀면 1~2페이지에 들어갈 판매량이에요.`
@@ -14590,8 +14688,9 @@ function csortPreviewPaint() {
   let note = '';
   if (p.blocked) note = csortBox('warn', '<b>적용할 수 없어요</b> — ' + escHtml(p.blocked.message));
   else if (!p.total) note = csortBox('warn', '이 분류에는 상품이 없어요.');
-  else if (p.same) note = csortBox('ok', '지금 순서가 이미 규칙대로예요. 적용해도 바뀌는 것은 없어요.');
-  else note = csortBox('info', `<b>${fmt(p.moved)}개</b> 상품의 자리가 바뀌어요 (전체 ${fmt(p.total)}개). 적용에는 약 ${Math.max(5, Math.round(p.total / 4))}초가 걸려요.`);
+  else if (!movedN) note = csortBox('ok', '지금 순서가 이미 이대로예요. 적용해도 바뀌는 것은 없어요.');
+  else note = csortBox('info', `<b>${fmt(movedN)}개</b> 상품의 자리가 바뀌어요 (전체 ${fmt(p.total)}개). 적용에는 약 ${Math.max(5, Math.round(p.total / 4))}초가 걸려요.`);
+  if (handN) note += `<div style="margin-top:6px;">` + csortBox('warn', `<b>✋ 손으로 옮긴 순서예요</b> (규칙 순서와 다른 자리 ${fmt(handN)}개) — 이번 [진열 적용]에만 쓰여요. 다음에 미리보기를 누르면 규칙 순서로 돌아가요. 계속 그 자리에 두려면 상품을 체크하고 <b>📌 고정</b>을 눌러 주세요. <button class="toggle-btn" style="display:inline-flex;margin-left:6px;" onclick="csortHandReset()">규칙 순서로 되돌리기</button>`) + '</div>';
   const canApply = !p.blocked && p.total > 0, last = p.last, canRevert = !p.blocked && !!last;
   const revertInfo = last
     ? `직전 순서 = <b>${escHtml(csortWhen(last.at))}</b> ${escHtml(last.by_name || '')}님이 ${csortKind(last.kind)} 하기 전의 순서${last.status !== 'done' ? ' <span style="color:#b91c1c;">(그때 적용은 중간에 멈췄어요)</span>' : ''}`
@@ -14600,7 +14699,7 @@ function csortPreviewPaint() {
     <div style="font-size:.8rem;color:#4b5563;margin-bottom:8px;line-height:1.7;">
       <b style="color:#111827;">${escHtml(p.category.full_name)}</b> (분류 번호 ${p.category.no}${p.category.use_display ? '' : ' · 진열 안 함 분류'}) · 판매량 집계 <b>${escHtml(p.period.start)} ~ ${escHtml(p.period.end)}</b> · 상품 ${fmt(p.total)}개
     </div>
-    <div>${chip('신상', c.new)}${chip('판매 있는 상품', c.sales)}${chip('판매 없음', c.none)}${chip('시즌 제외', c.season)}${chip('Best → 2페이지', c.best)}${chip('판매 안 함', c.not_for_sale)}${chip('품절', c.sold_out)}</div>
+    <div>${chip('신상', c.new)}${chip('판매 있는 상품', c.sales)}${chip('판매 없음', c.none)}${chip('시즌 제외', c.season)}${chip('Best → 2페이지', c.best)}${chip('판매 안 함', c.not_for_sale)}${chip('품절', c.sold_out)}${chip('📌 고정', c.pinned)}</div>
     ${alertHtml ? `<div style="margin:6px 0;">${alertHtml}</div>` : ''}
     <div style="margin:6px 0 10px;">${note}</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
@@ -14610,17 +14709,24 @@ function csortPreviewPaint() {
     <div style="font-size:.74rem;color:#6b7280;margin-bottom:12px;line-height:1.6;">${revertInfo}</div>
     ${p.total ? `<div id="csort-bulk" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:.8rem;color:#4b5563;">
       <span>여러 상품을 체크해서 한 번에:</span>
+      <button onclick="csortMove(-1)" title="고른 상품을 한 칸 위로" style="border:1.5px solid #c7d2fe;background:#fff;color:#3730a3;border-radius:8px;padding:5px 10px;font-size:.8rem;font-weight:700;cursor:pointer;">▲ 위로</button>
+      <button onclick="csortMove(1)" title="고른 상품을 한 칸 아래로" style="border:1.5px solid #c7d2fe;background:#fff;color:#3730a3;border-radius:8px;padding:5px 10px;font-size:.8rem;font-weight:700;cursor:pointer;">▼ 아래로</button>
+      <button onclick="csortMoveTo()" style="border:1.5px solid #c7d2fe;background:#fff;color:#3730a3;border-radius:8px;padding:5px 12px;font-size:.8rem;font-weight:700;cursor:pointer;">몇 위로 옮기기</button>
+      <button onclick="csortPin()" style="border:1.5px solid #a5b4fc;background:#eef2ff;color:#3730a3;border-radius:8px;padding:5px 12px;font-size:.8rem;font-weight:700;cursor:pointer;">📌 고정</button>
+      <button onclick="csortUnpin()" style="border:1.5px solid #d1d5db;background:#fff;color:#374151;border-radius:8px;padding:5px 12px;font-size:.8rem;font-weight:600;cursor:pointer;">고정 풀기</button>
+      <span style="width:1px;height:20px;background:#e5e7eb;"></span>
       <button onclick="csortSeasonBulk(true)" style="border:1.5px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:8px;padding:5px 12px;font-size:.8rem;font-weight:700;cursor:pointer;">선택한 상품 시즌 제외</button>
       <button onclick="csortSeasonBulk(false)" style="border:1.5px solid #d1d5db;background:#fff;color:#374151;border-radius:8px;padding:5px 12px;font-size:.8rem;font-weight:600;cursor:pointer;">선택한 상품 제외 풀기</button>
       <b id="csort-sel-count" style="color:#4f46e5;">0개 선택</b>
       <button onclick="csortSelAll(false)" class="toggle-btn" style="display:inline-flex;">선택 해제</button>
-      <span style="color:#9ca3af;">Shift를 누른 채 체크하면 사이 상품이 모두 선택돼요.</span>
+      <span style="color:#9ca3af;">Shift를 누른 채 체크하면 사이 상품이 모두 선택돼요. ▲▼·몇 위로 옮기기는 이번 적용에만, 📌 고정은 풀기 전까지 계속이에요.</span>
     </div>
     <div class="table-wrap" style="max-height:70vh;overflow:auto;"><table>
       <thead><tr><th style="position:sticky;top:0;background:#f8f9ff;z-index:2;"><input type="checkbox" id="csort-chk-all" onclick="csortSelAll(this.checked)" aria-label="전체 선택" style="width:16px;height:16px;cursor:pointer;"></th><th style="position:sticky;top:0;background:#f8f9ff;z-index:2;">새 순위</th><th style="text-align:left;position:sticky;top:0;background:#f8f9ff;z-index:2;">상품</th><th style="text-align:left;position:sticky;top:0;background:#f8f9ff;z-index:2;">왜 이 자리인가요</th><th style="position:sticky;top:0;background:#f8f9ff;z-index:2;">지금 순위 · 변화</th><th style="position:sticky;top:0;background:#f8f9ff;z-index:2;">시즌</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : ''}`;
   csortSelSync();
   csortBusy(csortState.busy);
+  const tw = el.querySelector('.table-wrap'); if (tw && keepScroll) tw.scrollTop = keepScroll;
 }
 /* 여러 개 선택(시즌 제외 한 번에) — 체크만 바꾸고 표는 다시 그리지 않는다 */
 function csortSelSync() {
@@ -14704,11 +14810,12 @@ async function csortRun(startAction, startBody, label) {
 async function csortApply() {
   const p = csortState.plan;
   if (!p || p.blocked || !p.total || csortState.busy) return;
-  const top = p.items.slice(0, 8).map(x => `${x.rank}. ${x.name}`).join('\n');
+  const view = csortView(), movedN = view.filter(x => x.rank !== x.cur_rank).length, handN = view.filter((x, i) => p.items[i].no !== x.no).length;
+  const top = view.slice(0, 8).map(x => `${x.rank}. ${x.name}`).join('\n');
   const al = p.season_alerts || [];
   const alTxt = al.length ? `\n\n🔔 시즌 제외인데 잘 팔리는 상품 ${al.length}개는 그대로 맨 아래에 둬요:\n${al.slice(0, 5).map(a => `· ${a.name} (7일 판매 ${a.qty}개)`).join('\n')}` : '';
-  if (!confirm(`[${p.category.full_name}] 상품 ${p.total}개의 진열 순서를 미리보기대로 바꿀까요?\n(자리가 바뀌는 상품 ${p.moved}개)\n\n맨 위 8개:\n${top}${alTxt}\n\n바뀌기 전 순서는 저장해 두고, [직전 순서로 되돌리기]로 되돌릴 수 있어요.`)) return;
-  await csortRun('sort_start', { category_no: p.category.no, target: p.items.map(x => x.no), ts: p.ts, sig: p.sig }, '진열 적용');
+  if (!confirm(`[${p.category.full_name}] 상품 ${p.total}개의 진열 순서를 미리보기대로 바꿀까요?\n(자리가 바뀌는 상품 ${movedN}개${handN ? ` · 손으로 옮긴 자리 ${handN}개 포함` : ''})\n\n맨 위 8개:\n${top}${alTxt}\n\n바뀌기 전 순서는 저장해 두고, [직전 순서로 되돌리기]로 되돌릴 수 있어요.`)) return;
+  await csortRun('sort_start', { category_no: p.category.no, base: p.items.map(x => x.no), target: view.map(x => x.no), ts: p.ts, sig: p.sig }, '진열 적용');
 }
 async function csortRevert() {
   const p = csortState.plan;
