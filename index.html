@@ -1735,6 +1735,7 @@
           <input type="file" accept=".xlsx,.xls" style="display:none;" onchange="cnFilePick(this)" /></label>
         <label class="toggle-btn" id="cn-order-btn" style="cursor:pointer;display:none;" title="주문서 엑셀(품번·색상·사이즈·수량)을 올리면 표의 '주문'·'잔여' 칸에 들어가요"><i class="fa-solid fa-file-signature"></i> 주문서 올리기
           <input type="file" accept=".xlsx,.xls" style="display:none;" onchange="cnOrderPick(this)" /></label>
+        <button class="toggle-btn" onclick="cnProdListXlsx(this)" title="사입명·카페24 상품명·옵션·라벨 사진·특이사항을 상품마다 엑셀로(미진행 상품 제외)"><i class="fa-solid fa-file-excel" style="color:#15803d;"></i> 상품 목록 엑셀</button>
         <button class="toggle-btn" onclick="cnLoad(true)"><i class="fa-solid fa-rotate"></i> 새로고침</button>
       </div>
     </div>
@@ -5126,8 +5127,8 @@ async function cnXlImgRange(url, r0, n, rowPt = CN_XL_ROW_PT) {   // r0 = 상품
 const CN_XL_LBIMG_W = 32, CN_XL_LBIMG_H = 150;
 const cnXlLabelGrid = k => { const cols = k <= 1 ? 1 : 2; return { cols, rows: Math.ceil(k / cols) }; };
 const cnXlLabelRowPt = (k, n) => k ? Math.max(CN_XL_ROW_PT, Math.ceil(cnXlLabelGrid(k).rows * CN_XL_LBIMG_H / n * 0.75)) : CN_XL_ROW_PT;
-async function cnXlLabelImgs(wb, ws, list, r0, n, rowPt) {
-  const EMU = 9525, col = 10, colPx = Math.floor(CN_XL_LBIMG_W * 7 + 5), rowPx = rowPt * 4 / 3, boxH = rowPx * n, pad = 3;
+async function cnXlLabelImgs(wb, ws, list, r0, n, rowPt, col = 10) {   // col = 그림을 넣을 열(0부터 — 주문하기 K열 = 10)
+  const EMU = 9525, colPx = Math.floor(CN_XL_LBIMG_W * 7 + 5), rowPx = rowPt * 4 / 3, boxH = rowPx * n, pad = 3;
   const k = list.length, { cols, rows } = cnXlLabelGrid(k), cw = colPx / cols, ch = boxH / rows;
   for (let i = 0; i < k; i++) {
     const x = list[i], url = x.img;
@@ -5137,6 +5138,51 @@ async function cnXlLabelImgs(wb, ws, list, r0, n, rowPt) {
     const id = wb.addImage({ base64: url, extension: 'jpeg' });
     ws.addImage(id, { tl: { nativeCol: col, nativeColOff: Math.round(offX * EMU), nativeRow: r0 - 1 + rowIn, nativeRowOff: Math.round((offY - rowIn * rowPx) * EMU) }, ext: { width: iw, height: ih }, editAs: 'oneCell' });
   }
+}
+/* 상품 목록 엑셀(2026-12-18 대표 요청·예시 이미지 승인 "이대로 만들어 줘"): A 사입명 · B 상품명(카페24 연결 판매 상품명, 여럿이면 ' / ') · C 옵션('색상 / 사이즈')
+   · D 라벨 사진(입고 검수에서 붙인 cn_label_imgs — 주문하기 엑셀 K열과 같은 바둑판) · E 특이사항. 한 줄 = 옵션 하나, A·B·D·E는 상품 줄만큼 세로로 합침.
+   상품 = 입고·주문서에 있는 사입상품명 전부(미진행 표시 제외). 옵션 = 입고 줄·주문서 줄의 색상·사이즈를 화면과 같은 짝(cnLKey)으로 묶고 띄어쓰기·사이즈 공란/F/FREE 차이는 하나로. */
+async function cnProdListXlsx(btn) {
+  const d = cnState.data; if (!d) { showToast('자료를 아직 못 읽었어요'); return; }
+  const SZ = ['XS', 'S', 'M', 'L', 'XL', '2XL', 'XXL', '3XL', 'XXXL', '4XL', 'FREE'], szRank = z => { const i = SZ.indexOf(String(z).toUpperCase()); return i < 0 ? 50 : i; };
+  const by = new Map();
+  for (const l of [...(d.lines || []), ...(d.order_lines || [])]) {
+    const sn = String(l.sname || '').trim(); if (!sn || cnInactive(sn)) continue;
+    const k = cnLKey(l).split('\u0001'), color = String(k[1] || '').replace(/\s+/g, ''), size = cnMgSize(k[2]);
+    let m = by.get(sn); if (!m) by.set(sn, m = new Map());
+    const key = color + '\u0001' + size; if (!m.has(key)) m.set(key, { color, size });
+  }
+  const names = [...by.keys()].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
+  if (!names.length) { showToast('내보낼 상품이 없어요'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const okImg = await cnLabelImgsFor(names);
+    const ExcelJS = await loadExcelJS(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('상품목록');
+    ws.columns = [{ width: 14 }, { width: 44 }, { width: 18 }, { width: CN_XL_LBIMG_W }, { width: 36 }];
+    const hd = ws.getRow(1); ['사입명', '상품명', '옵션', '라벨 사진', '특이사항'].forEach((h, i) => { const c = hd.getCell(i + 1); c.value = h; c.font = { bold: true }; c.alignment = { horizontal: 'center', vertical: 'middle' }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2FF' } }; });
+    const thin = { style: 'thin', color: { argb: 'FFD4D4D8' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+    for (let i = 1; i <= 5; i++) hd.getCell(i).border = border;
+    let r = 2, nImg = 0;
+    for (const sn of names) {
+      const opts = [...by.get(sn).values()].sort((a, b) => a.color.localeCompare(b.color, 'ko') || szRank(a.size) - szRank(b.size) || a.size.localeCompare(b.size));
+      const n = opts.length, imgs = (cnState.lbImgs || {})[sn] || [], rowPt = cnXlLabelRowPt(imgs.length, n);
+      const prod = (((d.prods || {})[sn]) || {}), c24 = cnC24Hits(sn).map(h => h.product_name).join(' / ');
+      opts.forEach((o, i) => { const row = ws.getRow(r + i); row.height = rowPt; row.getCell(3).value = [o.color, o.size].filter(Boolean).join(' / ') || '단일'; });
+      const put = (col, v) => { const c = ws.getRow(r).getCell(col); c.value = v; if (n > 1) ws.mergeCells(r, col, r + n - 1, col); };
+      put(1, sn); put(2, c24 || ''); put(4, ''); put(5, prod.remark || '');
+      for (let i = 0; i < n; i++) for (let col = 1; col <= 5; col++) { const c = ws.getRow(r + i).getCell(col); c.border = border; c.alignment = { vertical: 'middle', wrapText: col !== 3, horizontal: col === 4 ? 'center' : 'left' }; }
+      ws.getRow(r).getCell(1).font = { bold: true };
+      if (imgs.length) { await cnXlLabelImgs(wb, ws, imgs, r, n, rowPt, 3); nImg += imgs.length; }
+      r += n;
+    }
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    const buf = await wb.xlsx.writeBuffer(), url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+    const a = document.createElement('a'); a.href = url; a.download = `중국사입_상품목록_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showToast(`상품 ${fmt(names.length)}개 · 옵션 ${fmt(r - 2)}줄 · 라벨 사진 ${fmt(nImg)}장을 엑셀로 저장했어요${okImg ? '' : ' · 라벨 사진 일부를 받지 못했어요(그 사진 없이 저장)'}`);
+  } catch (e) { showToast('엑셀 만들기 실패: ' + e.message); }
+  finally { if (btn) btn.disabled = false; }
 }
 async function cnLabelImgsFor(names) {   // 여러 상품의 라벨 사진을 한꺼번에(50개씩) 받아 cnState.lbImgs에 — 못 받으면 사진 없이
   cnState.lbImgs = cnState.lbImgs || {};
