@@ -2151,13 +2151,17 @@
           </tbody></table>
           <div class="cxu-sub" style="margin-top:6px;">'10% 이상 할인'은 상품별 추가할인만 보고 따져요. 할인코드 할인은 여기에 넣지 않아요(아래 5번).</div>
 
-          <div class="cxu-h" style="margin-top:16px;"><span class="cxu-n">+</span> 구매 적립금 <span class="cxu-sub">— 회원등급 적립(일반 1% · VIP 3% · VVIP 4% · BLACK VIP 5%)은 반품한 만큼 거둬요</span> <span class="cxu-chip" style="background:#dbeafe;color:#1e40af;">2026-12-14 추가</span></div>
-          <table class="cxu-tbl"><thead><tr><th>경우</th><th>처리</th></tr></thead><tbody>
-            <tr><td>전체 반품</td><td><span class="cxu-chip" style="background:#fce7f3;color:#9d174d;">적립 전액 취소</span> 이 주문으로 쌓일 적립금을 모두 거둬요</td></tr>
-            <tr><td>부분 반품</td><td><span class="cxu-chip" style="background:#fce7f3;color:#9d174d;">반품 상품 몫만 취소</span> 주문 전체 적립 × (반품 상품 금액 ÷ 주문 상품 합계) — 예: 일반회원 45,000원 반품 = 450원</td></tr>
-            <tr><td>적립이 없는 주문 <span class="cxu-sub">(비회원 · 적립금을 쓴 주문 등)</span></td><td>취소할 것 없음</td></tr>
+          <div class="cxu-h" style="margin-top:16px;"><span class="cxu-n">+</span> 구매 적립금 <span class="cxu-sub">— 기본 1%(모든 회원) + 등급 적립(VIP 2% · VVIP 3% · BLACK VIP 4%)</span> <span class="cxu-chip" style="background:#dbeafe;color:#1e40af;">2026-12-18 규정 변경</span></div>
+          <table class="cxu-tbl"><thead><tr><th>적립 종류</th><th>언제 들어가나</th><th>반품할 때</th></tr></thead><tbody>
+            <tr><td><b>기본 1%</b> <span class="cxu-sub">(모든 회원)</span></td><td>구매확정한 옷마다, 구매확정 3일 뒤</td><td>반품하는 옷은 구매확정이 안 되니 <b>처음부터 들어가지 않아요</b> — 거둘 것 없음</td></tr>
+            <tr><td><b>등급 적립</b> <span class="cxu-sub">(VIP 이상만)</span></td><td>주문의 마지막 옷까지 구매확정된 뒤 3일 후 한 번에</td><td><span class="cxu-chip" style="background:#fce7f3;color:#9d174d;">등급 적립 취소</span> 전체 반품 = 전액, 부분 반품 = 반품 상품 몫만(주문 전체 등급 적립 × 반품 상품 금액 ÷ 주문 상품 합계) — 자동</td></tr>
+            <tr><td>일반회원 · 비회원 주문</td><td>—</td><td>취소할 등급 적립이 없어요 — <b>'등급 적립 취소' 칩이 없는 것이 정상</b></td></tr>
           </tbody></table>
-          <div class="cxu-sub" style="margin-top:6px;">환불액은 달라지지 않아요. 목록의 금액은 예상이고, 실제로는 카페24 창이 계산한 금액이 들어가요(연결 스크립트 v1.0.4 이상).</div>
+          <table class="cxu-tbl" style="margin-top:8px;"><thead><tr><th>적립금 내역을 열어 봐야 하는 반품</th><th>할 일</th></tr></thead><tbody>
+            <tr><td><span class="cxu-chip" style="background:#fef9c3;color:#854d0e;">적립금 내역 확인</span> <b>VIP 이상 고객</b>의 반품 · <b>구매확정됐던 상품</b>의 반품</td><td>카페24 고객 정보 › 적립금 내역에서 그 주문으로 이미 들어간 적립금이 보이면 <b>민규·범준 대표에게 알려주세요</b></td></tr>
+            <tr><td>넘긴 뒤 결과에 <b>'이미 지급된 등급 적립금 ○원'</b>이 나온 접수</td><td>카페24 창에서 취소할 수 없는 금액이에요 — 같은 방법으로 알려주세요(연결 스크립트 v1.0.5 이상에서 표시)</td></tr>
+          </tbody></table>
+          <div class="cxu-sub" style="margin-top:6px;">환불액은 달라지지 않아요. 목록의 금액은 예상이고, 실제로는 카페24 창이 계산한 금액이 들어가요(연결 스크립트 v1.0.4 이상). 12/17 이전 주문은 옛 방식(일반 1% · VIP 3% · VVIP 4% · BLACK VIP 5%가 한꺼번에 잡힘)이라, 한동안 일반회원 주문에도 칩이 보일 수 있어요.</div>
 
           <div class="cxu-h" style="margin-top:16px;"><span class="cxu-n">5</span> 할인코드 <span class="cxu-sub">— 라이브 할인 등(danalive 7% · live1019 5% · danarobevip 30%)</span> <span class="cxu-chip" style="background:#dbeafe;color:#1e40af;">2026-11-05 추가</span></div>
           <table class="cxu-tbl"><thead><tr><th>단계</th><th>처리</th></tr></thead><tbody>
@@ -6245,6 +6249,7 @@ async function cxfRunAll() {
    자동 = 변심·사이즈·상품불만족 + 조건이 읽히는 쿠폰. 불량·오배송·1+1·10% 이상 할인·다른 취소/교환/반품이 섞인 주문 등은 '직접 확인 권장'. */
 const cxrState = { data: null, loading: false, off: new Set(), status: new Map(), running: false, lastRun: null, tag: '' };
 const CXR_BRIDGE_MIN = '1.0.1';   // 1.0.0은 무료배송 주문 전체 반품에서 멈춘다(2026-10-07)
+const cxrVerAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = String(min).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return true; };
 const cxrVerOk = v => { const a = String(v || '').split('.').map(Number), b = CXR_BRIDGE_MIN.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 const cxrKey = g => g.order_id + '|' + g.claim_code;
 const cxrBridgeRaw = () => (window.CAFE24_RETURN && typeof window.CAFE24_RETURN.begin === 'function' && typeof window.CAFE24_RETURN.process === 'function') ? window.CAFE24_RETURN : null;
@@ -6255,7 +6260,7 @@ function cxrBridgeHtml() {
   if (old) return `<div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:12px 14px;font-size:.82rem;color:#78350f;line-height:1.75;margin-top:10px;">
     <b><i class="fa-solid fa-rotate"></i> 카페24 반품 접수 연결 스크립트를 새 버전(v${CXR_BRIDGE_MIN} 이상)으로 바꿔주세요.</b> 지금 설치된 것은 v${escHtml(String(old.version || ''))}이에요 — 무료배송 주문의 전체 반품에서 멈추는 문제가 있어요(멈출 뿐, 잘못 보내지는 않아요).<br>
     엣지의 Tampermonkey 아이콘 → 대시보드 → 유틸리티 → '파일에서 가져오기'로 새 <b>danarobe-cafe24-return.user.js</b>를 선택 → '재설치/업데이트' → 이 페이지 새로고침</div>`;
-  if (B) return `<div style="font-size:.78rem;color:#065f46;font-weight:700;margin-top:10px;"><i class="fa-solid fa-plug-circle-check"></i> 카페24 반품 접수 연결 스크립트 v${escHtml(String(B.version || ''))} 연결됨 <span style="font-weight:500;color:#6b7280;">— 이 엣지에서 카페24 관리자에 로그인돼 있어야 해요. 누르면 카페24 처리 창이 하나 열려요</span></div>`;
+  if (B) return `<div style="font-size:.78rem;color:#065f46;font-weight:700;margin-top:10px;"><i class="fa-solid fa-plug-circle-check"></i> 카페24 반품 접수 연결 스크립트 v${escHtml(String(B.version || ''))} 연결됨 <span style="font-weight:500;color:#6b7280;">— 이 엣지에서 카페24 관리자에 로그인돼 있어야 해요. 누르면 카페24 처리 창이 하나 열려요</span>${cxrVerAtLeast(B.version, '1.0.5') ? '' : `<div style="font-weight:600;color:#92400e;margin-top:3px;"><i class="fa-solid fa-circle-info"></i> v1.0.5로 바꾸면 '이미 지급돼 취소할 수 없는 등급 적립금'을 결과에 알려줘요(지금 버전도 접수는 그대로 돼요).</div>`}</div>`;
   return `<div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:12px 14px;font-size:.82rem;color:#78350f;line-height:1.75;margin-top:10px;">
     <b><i class="fa-solid fa-plug-circle-xmark"></i> 이 PC에 '카페24 반품 접수 연결 스크립트'가 없어서 [검사만 하기]·[넘기기]를 쓸 수 없어요.</b> 목록과 환불 예정액은 그대로 볼 수 있어요.<br>
     반품 배송비 차감·쿠폰 취소 금액은 카페24 관리자의 '반품 처리' 창에서만 넣을 수 있어서, <b>이 PC 엣지에 로그인된 카페24 관리자</b>를 통해 처리해요(취소 접수 연결과 같은 방식).<br>
@@ -6272,6 +6277,7 @@ async function cxrLoad() {
   finally { cxrState.loading = false; }
 }
 // 넘기기가 끝난 접수: 서버가 '방금 처리'로 표시했거나, 이번 화면에서 실제로 넘긴 것(검사만 통과한 것은 아님)
+const cxrNoteHtml = s => s && s.note ? `<div style="font-size:.7rem;font-weight:700;color:#854d0e;background:#fef9c3;border-radius:6px;padding:3px 6px;margin-top:3px;max-width:280px;white-space:normal;line-height:1.45;"><i class="fa-solid fa-coins"></i> ${escHtml(s.note)}</div>` : '';
 function cxrDone(g) { const s = cxrState.status.get(cxrKey(g)); return !!g.just_done || !!(s && s.state === 'ok' && !s.dry); }
 function cxrBuckets() {
   const groups = (cxrState.data && cxrState.data.groups) || [];
@@ -6304,8 +6310,12 @@ function cxrPlanHtml(g) {
   else if (p.coupon === 'keep') out.push(chip('#dcfce7', '#166534', `쿠폰 ${fmt(p.coupon_amount)} 유지`, `${p.coupon_name} — 남는 금액이 ${fmt(p.coupon_min)}원 이상${p.coupon_own_min ? '(쿠폰 최소 구매 금액)' : '(금액 조건 없는 쿠폰은 3만 원 기준)'}`));
   if (p.code_disc) out.push(chip('#ede9fe', '#5b21b6', `할인코드 ${fmt(p.code_disc)} 자동 차감`, '반품 상품에 들어간 할인코드 할인 — 카페24가 환불에서 알아서 빼요(창에서 고를 것 없음, 예상 환불액에 이미 들어 있어요)'));
   if (p.points_used) out.push(p.points_return ? chip('#fef3c7', '#92400e', `적립금 ${fmt(p.points_return)} 반환`, g.full ? '전체 반품 — 쓴 적립금을 돌려줘요' : '남는 금액 3만 원 미만 — 쓴 적립금을 돌려줘요') : chip('#f3f4f6', '#4b5563', `적립금 ${fmt(p.points_used)} 유지`, '남는 금액 3만 원 이상 — 적립금은 쓴 그대로 둬요'));
-  // 회원등급적립 취소(2026-12-14 사용자 요청) — 반품한 만큼 구매 적립금을 거둔다. 환불액과는 상관없고, 실제 금액은 카페24 창이 계산한 값(연결 스크립트 1.0.4)이라 '예상'으로 적는다
-  if (p.mileage_cancel > 0) out.push(chip('#fce7f3', '#9d174d', `적립 ${fmt(p.mileage_cancel)} 취소`, `${g.full ? '전체 반품 — 이 주문으로 쌓일 구매 적립금을 모두 거둬요' : `부분 반품 — 주문 전체 적립 ${fmt(p.mileage_total)}원 가운데 반품 상품 몫만 거둬요`}(회원등급적립 취소 · 예상 금액). 환불액은 달라지지 않아요. 실제로는 카페24 창이 계산한 금액이 들어가요`));
+  // 회원등급적립 취소(2026-12-14 사용자 요청) — 반품한 만큼 등급 적립을 거둔다(2026-12-18 규정 개편 뒤 새 주문은 VIP 이상만 해당 — 일반회원 주문엔 칩이 없는 것이 정상). 환불액과는 상관없고, 실제 금액은 카페24 창이 계산한 값(연결 스크립트 1.0.4)이라 '예상'으로 적는다
+  if (p.mileage_cancel > 0) out.push(chip('#fce7f3', '#9d174d', `등급 적립 ${fmt(p.mileage_cancel)} 취소`, `${g.full ? '전체 반품 — 이 주문으로 쌓일 등급 적립을 모두 거둬요' : `부분 반품 — 주문 전체 등급 적립 ${fmt(p.mileage_total)}원 가운데 반품 상품 몫만 거둬요`}(회원등급적립 취소 · 예상 금액). 12/18부터 등급 적립은 VIP 이상만 있어요 — 일반회원 주문에 이 칩이 없는 것은 정상이에요(기본 1%는 구매확정한 상품에만 따로 들어가요). 환불액은 달라지지 않아요. 실제로는 카페24 창이 계산한 금액이 들어가요`));
+  // 적립금 내역 확인(2026-12-19, 플로우 '적립금제도 확인 사항') — 구매확정된 상품의 반품 · VIP 이상 고객의 반품만. 표시만 하고 자동 처리는 그대로
+  const pc = g.points_check;
+  if (pc && (pc.vip || pc.confirmed)) out.push(chip('#fef9c3', '#854d0e', `<i class="fa-solid fa-magnifying-glass"></i> 적립금 내역 확인${pc.vip ? ' · ' + escHtml(pc.grade) : ''}${pc.confirmed ? ' · 구매확정' : ''}`,
+    `${[pc.vip ? `${pc.grade} 고객의 반품` : '', pc.confirmed ? '구매확정됐던 상품의 반품' : ''].filter(Boolean).join(' · ')}이에요 — 카페24 고객 정보의 적립금 내역을 열어, 이 주문으로 이미 들어간 적립금이 보이면 민규·범준 대표에게 알려주세요.${pc.others_confirmed ? ` 이 주문의 다른 상품 ${pc.others_confirmed}개는 이미 구매확정됐어요.` : ''}`));
   // 상품별추가할인 취소 — 할인이 없어도(0원) 늘 표시하고, 있으면 창에서 무엇을 골라 얼마를 취소하는지 보여 준다(2026-10-07 사용자 요청)
   if (p.add_sale === 'none') out.push(chip('#f3f4f6', '#6b7280', '상품별추가할인 취소 0', g.calc.rest_disc ? `반품 상품에는 상품별 할인이 없어요 — 남는 상품의 할인 ${fmt(g.calc.rest_disc)}원은 그대로 둬요` : '이 주문에는 상품별 할인이 없어요 — 취소할 금액 0원'));
   else out.push(chip('#ffedd5', '#9a3412', `상품별추가할인 ${p.add_sale === 'T' ? '전체취소' : '품목별 취소'} ${fmt(p.add_sale_amount)}`,
@@ -6324,9 +6334,9 @@ function cxrStatusCell(g) {
   const s = cxrState.status.get(cxrKey(g));
   if (!s) return '<span style="color:#6b7280;">대기</span>';
   if (s.state === 'run') return '<span style="color:#4f46e5;font-weight:700;white-space:nowrap;"><i class="fa-solid fa-spinner fa-spin"></i> 처리 중</span>';
-  if (s.state === 'ok' && s.dry) return `<span style="color:#0369a1;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-magnifying-glass"></i> 검사 통과</span><div style="font-size:.68rem;color:#6b7280;">${escHtml(s.text || '')}</div>`;
-  if (s.state === 'ok' && s.warn) return `<span style="color:#b45309;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-triangle-exclamation"></i> 넘김 · 확인 필요</span><div style="font-size:.68rem;color:#b45309;max-width:280px;">${escHtml(s.warn)}</div>`;
-  if (s.state === 'ok') return `<span style="color:#15803d;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-circle-check"></i> 반품처리중으로 넘김</span>${s.text ? `<div style="font-size:.68rem;color:#6b7280;">${escHtml(s.text)}</div>` : ''}`;
+  if (s.state === 'ok' && s.dry) return `<span style="color:#0369a1;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-magnifying-glass"></i> 검사 통과</span><div style="font-size:.68rem;color:#6b7280;">${escHtml(s.text || '')}</div>${cxrNoteHtml(s)}`;
+  if (s.state === 'ok' && s.warn) return `<span style="color:#b45309;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-triangle-exclamation"></i> 넘김 · 확인 필요</span><div style="font-size:.68rem;color:#b45309;max-width:280px;">${escHtml(s.warn)}</div>${cxrNoteHtml(s)}`;
+  if (s.state === 'ok') return `<span style="color:#15803d;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-circle-check"></i> 반품처리중으로 넘김</span>${s.text ? `<div style="font-size:.68rem;color:#6b7280;">${escHtml(s.text)}</div>` : ''}${cxrNoteHtml(s)}`;
   return `<span style="color:#b91c1c;font-weight:800;white-space:nowrap;"><i class="fa-solid fa-circle-xmark"></i> ${s.critical ? '꼭 확인 필요' : s.dry ? '검사에서 멈춤' : '넘기지 않음'}</span><div style="font-size:.68rem;color:#b91c1c;max-width:280px;">${escHtml(s.text || '')}</div>`;
 }
 function cxrRender() {
@@ -6355,7 +6365,8 @@ function cxrRender() {
   $('cxr-result').innerHTML = lr ? `<div style="border:1px solid ${lr.fail || lr.stopped ? '#fecaca' : lr.dry ? '#bae6fd' : '#bbf7d0'};background:${lr.fail || lr.stopped ? '#fef2f2' : lr.dry ? '#f0f9ff' : '#f0fdf4'};border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.82rem;">
       <b style="color:${lr.fail || lr.stopped ? '#b91c1c' : lr.dry ? '#0369a1' : '#15803d'};">${lr.running ? `${lr.dry ? '검사하는 중' : '처리하는 중'}… ${lr.ok + lr.fail} / ${lr.total}` : lr.dry ? `검사 통과 ${lr.ok}건 — 카페24 창이 계산한 환불액이 예정액과 같았어요(아무것도 보내지 않음)${lr.fail ? ` · 멈춘 접수 ${lr.fail}건` : ''}` : `반품처리중으로 넘김 ${lr.ok}건(환불 예정 ${cxsWon(lr.amount)} — 돈은 아직 안 나감)${lr.warn ? ` · 확인 필요 ${lr.warn}건` : ''}${lr.fail ? ` · 넘기지 않은 접수 ${lr.fail}건` : ''}`}</b>
       ${lr.stopped ? `<div style="color:#b91c1c;margin-top:4px;">${escHtml(lr.stopped)}</div>` : ''}
-      ${(lr.fails || []).map(f => `<div style="margin-top:3px;color:#7f1d1d;"><b style="font-family:monospace;">${escHtml(f.order_id)}</b> — ${escHtml(f.msg)}</div>`).join('')}</div>` : '';
+      ${(lr.fails || []).map(f => `<div style="margin-top:3px;color:#7f1d1d;"><b style="font-family:monospace;">${escHtml(f.order_id)}</b> — ${escHtml(f.msg)}</div>`).join('')}
+      ${(lr.notes || []).map(f => `<div style="margin-top:4px;color:#854d0e;background:#fef9c3;border-radius:6px;padding:3px 8px;font-weight:700;"><i class="fa-solid fa-coins"></i> <b style="font-family:monospace;">${escHtml(f.order_id)}</b> — ${escHtml(f.msg)}</div>`).join('')}</div>` : '';
   if (!b.groups.length) { $('cxr-list').innerHTML = '<div class="empty-state"><p>지금 반품접수 상태인 자사몰 주문이 없어요</p></div>'; return; }
   const allOn = b.auto.every(g => !cxrState.off.has(cxrKey(g)));
   const cafeBtn = g => `<button class="toggle-btn" style="font-size:.68rem;padding:1px 8px;" title="카페24 주문 화면을 오른쪽 창에 열기 — 다른 주문을 누르면 같은 창의 내용이 바뀌어요" data-site="cafe24" data-oid="${escHtml(g.order_id)}" onclick="cxlOpenSide(this)"><i class="fa-solid fa-arrow-up-right-from-square"></i> 카페24</button>`;
@@ -6415,13 +6426,14 @@ async function cxrOne(g, token, dry) {
     let r;
     try { r = JSON.parse(await B.process(JSON.stringify(Object.assign({}, p.job, { dry: !!dry })), token)); } catch (e) { r = { ok: false, sent: false, error: String(e && e.message || e), code: 'worker', unknown: true }; }
     const fatal = r.code === 'login' || r.code === 'worker' || r.code === 'layout', gone = r.code === 'gone' || r.code === 'stale';
-    if (dry) return r.ok ? { ok: true, dry: true, got: r.got } : { ok: false, dry: true, error: r.error, fatal, stale: gone };
+    const paid = Math.max(0, Number((r.got || {}).mileage_paid) || 0);   // 연결 스크립트 1.0.5 — 창이 '이미 지급돼 취소할 수 없다'고 알린 등급 적립금
+    if (dry) return r.ok ? { ok: true, dry: true, got: r.got, note: paid ? `이미 지급된 등급 적립금 ${cxsWon(paid)}은 카페24 창에서 취소할 수 없어요 — 민규·범준 대표에게 알려주세요` : '' } : { ok: false, dry: true, error: r.error, fatal, stale: gone };
     // 카페24에 아무것도 보내지 않은 것이 분명하면 기록하지 않고 바로 알린다
     if (!r.sent && !r.unknown) return { ok: false, error: r.error, fatal, stale: gone };
-    const rec = await cxrPost('retacc_record', g, { ok: !!r.ok, sent: !!r.sent, message: r.error || '', job: p.job, alerts: r.alerts || [], script_version: r.version || '', reason_type: g.reason_type, reason: g.reason,
+    const rec = await cxrPost('retacc_record', g, { ok: !!r.ok, sent: !!r.sent, message: r.error || '', job: p.job, alerts: r.alerts || [], script_version: r.version || '', mileage_paid: paid, reason_type: g.reason_type, reason: g.reason,
       items: g.items.map(x => ({ code: x.code, product_name: x.product_name, option: x.option, qty: x.qty })) });
-    if (rec.ok && rec.moved) return { ok: true, status: rec.status, amount: rec.refund_amount, points: rec.points, warn: rec.warn || '' };
-    if (rec.ok) return { ok: true, amount: g.expect.amount, points: g.expect.points, warn: "카페24 창에서는 넘어간 것으로 보이는데 주문 조회에는 아직 '반품접수'로 나와요 — 잠시 뒤 새로고침해서 확인해주세요" };
+    if (rec.ok && rec.moved) return { ok: true, status: rec.status, amount: rec.refund_amount, points: rec.points, warn: rec.warn || '', note: rec.note || '' };
+    if (rec.ok) return { ok: true, amount: g.expect.amount, points: g.expect.points, note: rec.note || '', warn: "카페24 창에서는 넘어간 것으로 보이는데 주문 조회에는 아직 '반품접수'로 나와요 — 잠시 뒤 새로고침해서 확인해주세요" };
     return { ok: false, error: r.error || rec.error || '넘어가지 않았어요', critical: !!r.sent || !!r.unknown, fatal };
   } catch (e) { return { ok: false, error: '연결이 끊겼어요 — 이 접수가 어디까지 처리됐는지 새로고침해서 확인해주세요 (' + (e.message || e) + ')', critical: !dry, fatal: true }; }
 }
@@ -6444,7 +6456,8 @@ async function cxrRunAll(dry) {
     const r = await cxrOne(g, token, dry);
     if (r.ok) {
       run.ok++; if (!dry && !r.already) run.amount += r.amount || 0; if (r.warn) run.warn++;
-      cxrState.status.set(k, { state: 'ok', dry, warn: r.warn || '', text: r.already ? '이미 넘어가 있었어요' : dry ? `카페24 창 계산 ${cxsWon((r.got || {}).cash || 0)}${(r.got || {}).points ? ' · 적립금 ' + cxsWon(r.got.points) : ''} = 예정액` : `환불 예정 ${cxsWon(r.amount || 0)}${r.points ? ' · 적립금 ' + cxsWon(r.points) : ''}` });
+      if (r.note) (run.notes = run.notes || []).push({ order_id: g.order_id, msg: r.note });
+      cxrState.status.set(k, { state: 'ok', dry, warn: r.warn || '', note: r.note || '', text: r.already ? '이미 넘어가 있었어요' : dry ? `카페24 창 계산 ${cxsWon((r.got || {}).cash || 0)}${(r.got || {}).points ? ' · 적립금 ' + cxsWon(r.got.points) : ''} = 예정액` : `환불 예정 ${cxsWon(r.amount || 0)}${r.points ? ' · 적립금 ' + cxsWon(r.points) : ''}` });
       // 넘어갔는데 카페24에 반영된 금액이 예정과 다르거나 반영이 확인되지 않으면(있어선 안 되는 일) 나머지는 보내지 않는다
       if (r.warn) { run.stopped = `확인이 필요한 접수가 나와서 멈췄어요${left ? ` — 나머지 ${left}건은 보내지 않았어요` : ''}.`; break; }
     } else {
