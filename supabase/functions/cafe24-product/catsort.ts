@@ -218,7 +218,10 @@ async function makePlan(deps: SortDeps, req: Request, catNo: number): Promise<Pl
 }
 const sigData = (catNo: number, uid: string, ts: number, target: number[]) => `${catNo}|${uid}|${ts}|${target.join(",")}`;
 
-type Run = Record<string, unknown> & { id: number; category_no: number; category_name: string; kind: string; by_id: string; status: string; progress: number; total: number; target: { no: number; name: string }[]; before_list: { no: number; name: string }[]; aux: { g2: string[]; g3: string[]; flags: Record<string, string> } | null; updated_at: string };
+type Run = Record<string, unknown> & { id: number; category_no: number; category_name: string; kind: string; by_id: string; status: string; progress: number; total: number; target: { no: number; name: string }[]; before_list: { no: number; name: string }[]; aux: { g2: string[]; g3: string[]; flags: Record<string, string>; retry?: number; fixed?: number[] } | null; updated_at: string };
+// 다 보낸 뒤 다시 읽었는데 몇 개가 보낸 자리와 다르면(2026-12-18 TOP 194개 중 3개 — 응답은 전부 200, 같은 시간 다른 쓰기 없음: 카페24 쪽에서 가끔 생김)
+// 어긋난 첫 자리부터 끝까지 한 번 더 보낸다. RETRY 번까지.
+const RETRY = 2;
 async function runPatch(deps: SortDeps, id: number, patch: Record<string, unknown>): Promise<void> {
   const r = await deps.sb(`catsort_runs?id=eq.${id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }) });
   if (!r.ok) throw new Error("진열 기록을 저장하지 못했어요");
@@ -372,12 +375,25 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
       moved: after.filter((n, i) => before[i] !== n).length,
       first_diff: sameList(after, expected) ? null : after.findIndex((n, i) => expected[i] !== n) + 1,
     };
+    // 순서만 어긋났으면(구성·다른 영역·설정은 그대로) 어긋난 첫 자리부터 다시 보낸다 — 화면은 sort_step 을 계속 부르면 된다
+    const tries = aux.retry ?? 0;
+    if (!checks.order_match && checks.members_same && checks.rec_same && checks.new_same && checks.flags_same && tries < RETRY) {
+      const from = Math.max(0, (checks.first_diff ?? 1) - 1);
+      const names0 = new Map(run.target.map((x) => [Number(x.no), x.name]));
+      await runPatch(deps, id, {
+        progress: from, target: expected.map((n) => ({ no: n, name: names0.get(n) ?? "" })),
+        aux: { ...aux, retry: tries + 1, fixed: [...(aux.fixed ?? []), checks.first_diff ?? 0] },
+      });
+      return json({ done: false, progress: from, total: run.total, retry: tries + 1 });
+    }
     const ok = checks.order_match && checks.members_same && checks.rec_same && checks.new_same && checks.flags_same;
+    const retryNote = tries ? `카페24가 몇 개를 다른 자리에 둬서 ${(aux.fixed ?? []).map((k) => k + "번째").join("·")}부터 다시 보냄(${tries}번)` : null;
     const names = new Map(run.target.map((x) => [Number(x.no), x.name]));
     const afterList = after.map((n) => ({ no: n, name: names.get(n) ?? "" }));
     let logged = true;
-    try { await runPatch(deps, id, { status: "done", ok, progress: run.total, done_at: new Date().toISOString(), after_list: afterList, checks }); } catch { logged = false; }
-    return json({ done: true, progress: run.total, total: run.total, result: { ok, logged, run_id: id, kind: run.kind, category: { no: cat, name: run.category_name }, checks, note: run.note ?? null } });
+    const note = [run.note, retryNote].filter(Boolean).join(" · ") || null;
+    try { await runPatch(deps, id, { status: "done", ok, progress: run.total, done_at: new Date().toISOString(), after_list: afterList, checks, note }); } catch { logged = false; }
+    return json({ done: true, progress: run.total, total: run.total, result: { ok, logged, run_id: id, kind: run.kind, category: { no: cat, name: run.category_name }, checks, note } });
   }
 
   if (action === "sort_log") {
