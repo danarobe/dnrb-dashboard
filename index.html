@@ -1754,6 +1754,7 @@
       </div>
       <div id="cn-pane-check" class="cn-pane">
         <div id="cn-swap-check"></div>
+        <div id="cn-wx-alert"></div>
         <div class="cn-help"><span class="cn-help-k">잔여 = 주문 − 중국출고</span><span class="cn-help-k">차이 = 중국출고 − 실입고</span><details><summary>사용법</summary><ul><li><b>[입고 엑셀 올리기]</b> → 중국출고 수량이 옵션별로 들어와요</li><li>상자에서 센 수량을 <b>실입고</b>에 적기 · <b>Enter</b> = 저장 후 다음 칸</li><li>수량이 같으면 상품 줄의 <b>[전달 수량과 같음]</b>으로 한 번에</li><li><b>▸</b> = 옵션 펼치기 · 사입상품명 = 카페24 <b>공급사 상품명</b>(등록되면 자동 '등록됨')</li></ul></details></div>
         <div id="cn-ship-board" style="margin-bottom:12px;"></div>
         <div id="cn-ship-bar" style="margin-bottom:10px;"></div>
@@ -4238,7 +4239,7 @@ const cnCsOnly = () => !!SESSION && SESSION.role === 'cs';   // CS팀 = '미송 
 // CS팀 보기 전용(2026-11-05 사용자 요청 "입고 검수를 CS팀도 보게, 대신 아무것도 편집 못 하게"): 서버가 저장을 막고(진짜 보호), 화면은 저장하는 칸·버튼을 잠그거나 숨긴다.
 //   저장 함수를 부르는 입력칸·체크칸은 잠그고(값은 보임), 버튼·파일 고르기는 숨긴다. 보기용(펼치기·흐름 보기·사진 크게·엑셀 내려받기)은 그대로.
 //   새 저장 기능을 만들면 이 목록(CN_WRITE_FN)에도 함수 이름을 넣을 것.
-const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
+const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
 function cnViewLock() {
   if (!cnCsOnly()) return;
   document.querySelectorAll('[onclick],[onchange],[oninput],[onkeydown]').forEach(el => {
@@ -6705,7 +6706,7 @@ function cnSchedPaint() {
   box.innerHTML = `<div class="cn-sched-scroll"><table aria-label="중국 출고 요일별 한국 입항·사무실 도착 일정"><tbody>${row('중국 출고', 1)}${row('한국 입항', 2)}${row('사무실 도착', 3)}</tbody></table></div>
     <div class="cn-sched-today">오늘 ${day(0)} 중국 출고분<br>한국 입항 <b>${day(off[0])}</b> → 사무실 도착 <b>${day(off[1])}</b></div>`;
 }
-function cnTabRender() { const k = cnState.tab; cnPriceAlertPaint(); if (k === 'buy') cnSwapBannerPaint(); if (k === 'check') cnFuPaint(); if (k === 'mg') cnMgRender(); else if (k === 'defect') cnDefRender(); else if (k === 'check') cnCheckRender(); else if (k === 'cost') cnCostRender(); else if (k === 'fx') cnFxRender(); else if (k === 'order') cnOrderTabRender(); else if (k === 'buy') cnBuyRender(); else { cnProdRender(); cnSalesLoad(); } }
+function cnTabRender() { const k = cnState.tab; cnPriceAlertPaint(); if (k === 'buy') cnSwapBannerPaint(); if (k === 'check') { cnFuPaint(); cnWxAlertPaint(); } if (k === 'mg') cnMgRender(); else if (k === 'defect') cnDefRender(); else if (k === 'check') cnCheckRender(); else if (k === 'cost') cnCostRender(); else if (k === 'fx') cnFxRender(); else if (k === 'order') cnOrderTabRender(); else if (k === 'buy') cnBuyRender(); else { cnProdRender(); cnSalesLoad(); } }
 function cnInit() { cnSetTab(cnState.tab); if (!cnState.data && !cnState.loading) cnLoad(false); }   // CS팀도 입고 검수를 보므로 목록을 읽는다(2026-11-05)
 function cnSetTab(k) {
   if (((k === 'cost' || k === 'fx') && cnState.data && !cnState.data.can_price) || ((k === 'buy' || k === 'order') && cnState.data && !cnState.data.can_edit) || ![...CN_TABS, CN_TABS_FX].some(t => t[0] === k)) k = 'check';   // 없어진 탭(미출고 잔여 — 2026-10-14)이면 입고 검수로
@@ -7778,8 +7779,67 @@ function cnFabricHtml(sname) {   // 상품 줄 이름 아래 둘째 줄에 들�
 }
 // 입고 검수 상품 이름 옆 거래처 위챗 ID + [복사](2026-12-18 대표 요청). 값 = 주문하기 탭에서 적는 매장 위챗(cn_products.vendor_wechat) — 없으면 아무것도 안 그림
 function cnWxChipHtml(sname) {
-  const wx = String(((((cnState.data || {}).prods || {})[sname]) || {}).wechat || '').trim(); if (!wx) return '';
-  return `<span class="cn-sub" style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;color:#047857;border-radius:99px;padding:1px 4px 1px 8px;" title="거래처 위챗 ID — 주문하기 탭의 '위챗' 칸에서 고쳐요"><i class="fa-brands fa-weixin"></i> ${escHtml(wx)}<button type="button" class="hr-jump" data-wx="${escHtml(wx)}" onclick="event.stopPropagation();cnWxCopy(this.dataset.wx)" style="font-size:.68rem;padding:0 6px;">복사</button></span>`;
+  const d = cnState.data || {}, wx = String((((d.prods || {})[sname]) || {}).wechat || '').trim(); if (!wx) return '';
+  const has = !!(d.wx_qr || {})[wx], need = !has && cnWxNeedQr(wx);
+  const qrBtn = has ? `<button type="button" class="hr-jump" data-wx="${escHtml(wx)}" onclick="event.stopPropagation();cnWxQrOpen(this.dataset.wx)" style="font-size:.68rem;padding:0 6px;" title="위챗 QR 크게 보기 — 휴대폰 위챗 扫一扫으로 찍으면 친구 추가"><i class="fa-solid fa-qrcode"></i> QR</button>`
+    : need ? (d.can_edit && !d.view_only ? `<label class="hr-jump" style="font-size:.68rem;padding:0 6px;cursor:pointer;color:#b91c1c;" onclick="event.stopPropagation()" title="wxid_로 시작하는 ID는 위챗에서 검색이 안 돼요 — 거래처의 '我的二维码' 사진을 올려 주세요"><i class="fa-solid fa-qrcode"></i> QR 등록 필요<input type="file" accept="image/*" style="display:none;" data-wx="${escHtml(wx)}" onchange="cnWxQrPick(this)" /></label>` : '<span style="color:#b91c1c;font-weight:700;" title="wxid_로 시작하는 ID는 위챗에서 검색이 안 돼요 — 관리자·MD가 QR을 올려야 해요">QR 필요</span>') : '';
+  return `<span class="cn-sub" style="display:inline-flex;align-items:center;gap:4px;background:${need ? '#fef2f2' : '#ecfdf5'};color:${need ? '#991b1b' : '#047857'};border-radius:99px;padding:1px 4px 1px 8px;" title="거래처 위챗 ID — 주문하기 탭의 '위챗' 칸에서 고쳐요"><i class="fa-brands fa-weixin"></i> ${escHtml(wx)}<button type="button" class="hr-jump" data-wx="${escHtml(wx)}" onclick="event.stopPropagation();cnWxCopy(this.dataset.wx)" style="font-size:.68rem;padding:0 6px;">복사</button>${qrBtn}</span>`;
+}
+/* 거래처 위챗 QR(2026-12-18 대표 요청 — "wechat ID가 wxid로 시작하는 사람은 QR 등록 필요한 거래처로 알림, 등록할 수 있게").
+   wxid_… = 위챗이 자동으로 붙인 내부 ID라 '친구 추가 › ID 검색'으로 못 찾음 → 거래처의 '我的二维码' 사진을 올려 두고 직원이 휴대폰 위챗 扫一扫으로 찍어 친구 추가.
+   QR은 위챗 ID마다 한 장(cn_wx_qr) — 같은 거래처 상품들이 같이 씀. cn_list.wx_qr = QR이 있는 ID(사진 없이), 사진은 cn_wx_qr {get}로 볼 때만 받음(cnState.wxQr에 기억).
+   올리기·바꾸기·지우기 = 관리자·MD(서버도 같음), 보기 = 메뉴를 보는 사람 모두. */
+const cnWxNeedQr = wx => /^wxid_/i.test(String(wx || '').trim());
+function cnWxAlertPaint() {
+  const box = $('cn-wx-alert'); if (!box) return;
+  const d = cnState.data || {}, prods = d.prods || {}, qr = d.wx_qr || {}, by = new Map();
+  const names = new Set([...(d.lines || []), ...(d.order_lines || [])].map(l => String(l.sname || '').trim()).filter(Boolean));
+  for (const sn of names) { if (cnInactive(sn)) continue; const wx = String(((prods[sn] || {}).wechat) || '').trim(); if (!cnWxNeedQr(wx) || qr[wx]) continue; const a = by.get(wx) || []; a.push(sn); by.set(wx, a); }
+  if (!by.size) { box.innerHTML = ''; return; }
+  const can = d.can_edit && !d.view_only;
+  box.innerHTML = `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:.78rem;">
+    <div style="font-weight:900;color:#991b1b;font-size:.84rem;"><i class="fa-solid fa-qrcode"></i> 위챗 QR 등록이 필요한 거래처 ${fmt(by.size)}곳</div>
+    <div style="color:#7f1d1d;margin:2px 0 6px;">위챗 ID가 <b>wxid_</b>로 시작하면 위챗에서 ID로 검색이 안 돼요. 거래처에 '我的二维码(내 QR 코드)' 캡처를 받아 올려 두면, 직원이 휴대폰 위챗 扫一扫으로 찍어 친구 추가할 수 있어요.</div>
+    ${[...by].sort((a, b) => a[0].localeCompare(b[0])).map(([wx, sns]) => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0;border-top:1px dashed #fecaca;">
+      <span style="font-weight:800;color:#1f2937;"><i class="fa-brands fa-weixin" style="color:#16a34a;"></i> ${escHtml(wx)}</span><span style="color:#6b7280;flex:1;min-width:160px;">상품 ${sns.sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })).map(escHtml).join(', ')}</span>
+      ${can ? `<label class="toggle-btn" style="font-size:.72rem;padding:2px 10px;cursor:pointer;color:#b91c1c;"><i class="fa-solid fa-upload"></i> QR 등록<input type="file" accept="image/*" style="display:none;" data-wx="${escHtml(wx)}" onchange="cnWxQrPick(this)" /></label>` : '<span class="cn-sub">등록은 관리자·MD</span>'}</div>`).join('')}
+  </div>`;
+}
+async function cnWxQrPick(input) {
+  const wx = input.dataset.wx, file = input.files && input.files[0]; input.value = ''; if (!wx || !file) return;
+  if (!/^image\//.test(file.type)) { showToast('사진 파일을 골라 주세요'); return; }
+  try {
+    const x = await cnLabelImgShrink(file);
+    const r = await cnPost('cn_wx_qr_set', { wechat: wx, img: x.img, w: x.w, h: x.h });
+    (cnState.data.wx_qr = cnState.data.wx_qr || {})[wx] = r.qr; (cnState.wxQr = cnState.wxQr || {})[wx] = { img: x.img, w: x.w, h: x.h, by: r.qr.by, at: r.qr.at };
+    showToast(`${wx} 위챗 QR을 올렸어요`); cnTabRender(); cnWxQrOpen(wx);
+  } catch (e) { showToast('QR을 올리지 못했어요: ' + e.message); }
+}
+async function cnWxQrDel(wx) {
+  if (!confirm(`${wx} 위챗 QR을 지울까요?`)) return;
+  try { await cnPost('cn_wx_qr_set', { wechat: wx, img: null }); delete (cnState.data.wx_qr || {})[wx]; delete (cnState.wxQr || {})[wx]; $('cn-wxqr-modal').style.display = 'none'; cnTabRender(); showToast('QR을 지웠어요'); }
+  catch (e) { showToast('지우지 못했어요: ' + e.message); }
+}
+async function cnWxQrOpen(wx) {
+  let m = $('cn-wxqr-modal');
+  if (!m) {
+    m = document.createElement('div'); m.id = 'cn-wxqr-modal';
+    m.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:220;align-items:center;justify-content:center;padding:16px;';
+    m.onclick = ev => { if (ev.target === m) m.style.display = 'none'; };
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && m.style.display === 'flex') m.style.display = 'none'; });
+    document.body.appendChild(m);
+  }
+  const d = cnState.data || {}, can = d.can_edit && !d.view_only;
+  const paint = x => { m.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:440px;width:100%;max-height:92vh;overflow:auto;padding:16px 18px;text-align:center;">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;text-align:left;"><b style="flex:1;font-size:.95rem;color:#1e1b4b;"><i class="fa-brands fa-weixin" style="color:#16a34a;"></i> ${escHtml(wx)}</b><button type="button" class="hr-jump" data-wx="${escHtml(wx)}" onclick="cnWxCopy(this.dataset.wx)">ID 복사</button><button type="button" onclick="this.closest('#cn-wxqr-modal').style.display='none'" style="border:none;background:#f3f4f6;border-radius:8px;padding:4px 10px;cursor:pointer;">✕</button></div>
+      ${x === null ? '<div style="padding:40px 0;color:#6b7280;"><i class="fa-solid fa-spinner fa-spin"></i> 불러오는 중…</div>' : x ? `<img src="${x.img}" alt="${escHtml(wx)} 위챗 QR" style="max-width:100%;max-height:62vh;border-radius:8px;border:1px solid #e5e7eb;" /><div class="cn-sub" style="margin-top:6px;">휴대폰 위챗 → <b>扫一扫(스캔)</b>으로 이 QR을 찍으면 친구 추가 화면이 나와요 · 휴대폰에서 보고 있으면 사진을 저장한 뒤 扫一扫 → 앨범에서 골라요</div><div class="cn-sub">올린 사람 ${escHtml(x.by || '')} ${x.at ? String(x.at).slice(5, 10).replace('-', '/') : ''}</div>` : '<div style="padding:30px 0;color:#b91c1c;">등록된 QR이 없어요</div>'}
+      ${can ? `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;"><label class="toggle-btn" style="cursor:pointer;"><i class="fa-solid fa-upload"></i> ${x ? 'QR 바꾸기' : 'QR 등록'}<input type="file" accept="image/*" style="display:none;" data-wx="${escHtml(wx)}" onchange="cnWxQrPick(this)" /></label>${x ? `<button class="toggle-btn" style="color:#b91c1c;" data-wx="${escHtml(wx)}" onclick="cnWxQrDel(this.dataset.wx)">QR 지우기</button>` : ''}</div>` : ''}</div>`; };
+  m.style.display = 'flex';
+  const cache = (cnState.wxQr = cnState.wxQr || {});
+  if (cache[wx]) { paint(cache[wx]); return; }
+  paint(null);
+  try { const r = await cnPost('cn_wx_qr', { get: [wx] }); const x = (r.qr || {})[wx] || false; if (x && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x.img)) { cache[wx] = x; paint(x); } else paint(false); }
+  catch (e) { m.style.display = 'none'; showToast('QR을 불러오지 못했어요: ' + e.message); }
 }
 function cnWxCopy(v) {
   if (!v) return;
