@@ -1799,6 +1799,7 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
           <span id="cn-mg-chips" class="qp"></span>
           <input id="cn-mg-q" type="search" aria-label="미송 관리에서 찾기" placeholder="품번·색상 찾기" oninput="renderSoon('cnMgRender')" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:.8rem;min-width:160px;" />
+          <button class="toggle-btn" style="margin-left:auto;" onclick="cnMgXlsx(this)" title="지금 보이는 표 그대로(칩·찾기 반영) 엑셀로"><i class="fa-solid fa-file-excel" style="color:#15803d;"></i> 엑셀</button>
         </div>
         <div id="cn-mg-list"></div>
       </div>
@@ -9982,7 +9983,7 @@ function cnMgCalc(dIn) {
   out.askN = issues.filter(x => !x.ask || x.ask.status === 'open').length + manual.filter(m => m.status === 'open').length;
   C.set(d, out); return out;
 }
-const CN_MG_PASS = { todo: r => !!r.recheck || r.st === 'swap' || r.st === 'over' || r.st === 'dup' || r.fuu > 0 || r.fuo > 0 || r.drop > 0 || !!r.linkTo || (r.auto > 0 && !r.acked), prog: r => r.st === 'prog' || r.st === 'pend' || r.st === 'wait', unref: r => r.st === 'unref', done: r => r.st === 'done' || r.st === 'auto', all: () => true };
+const CN_MG_PASS = { noeta: r => cnMgEtaNeed(r) && !r.eta, todo: r => !!r.recheck || r.st === 'swap' || r.st === 'over' || r.st === 'dup' || r.fuu > 0 || r.fuo > 0 || r.drop > 0 || !!r.linkTo || (r.auto > 0 && !r.acked), prog: r => r.st === 'prog' || r.st === 'pend' || r.st === 'wait', unref: r => r.st === 'unref', done: r => r.st === 'done' || r.st === 'auto', all: () => true };
 const cnMgOpt = r => [r.color, r.size === 'FREE' ? '' : r.size].filter(Boolean).join(' / ') || 'FREE';
 const cnMgCan = () => cnCanDisc() && !(cnState.data && cnState.data.view_only);
 function cnMgDueHtml(r) {   // 출고 후 미송 칸 아래: 출고 예정일(지난 것은 빨강) · '불량교환' 같은 글
@@ -10107,10 +10108,8 @@ function cnMgRender() {
       + admgrTile(admgrDot('#f59e0b') + '출고 후 미송', `${fmt(sum(all, 'mis'))}장`, false)
       + admgrTile(admgrDot('#7c3aed') + '미반영', `${fmt(pos(all.filter(r => r.st === 'unref'), 'rem'))}장 <span style="font-size:.72rem;color:#6b7280;">${fmt(all.filter(r => r.st === 'unref').length)}줄</span>`, false)
       + admgrTile(admgrDot('#6b7280') + '자동 정리 (결제 안 됨)', `${fmt(sum(all, 'auto'))}장`, false)}</div>`;
-  $('cn-mg-chips').innerHTML = [['todo', '확인할 것'], ['prog', '진행 중'], ['unref', '미반영'], ['done', '완료'], ['all', '전체']].map(([k, label]) => `<button class="${cnMgState.filter === k ? 'active' : ''}" onclick="cnMgState.filter='${k}';cnMgRender()">${label} ${fmt(all.filter(CN_MG_PASS[k]).length)}</button>`).join('');
-  const q = String(($('cn-mg-q') || {}).value || '').trim().toLowerCase();
-  let rows = all.filter(CN_MG_PASS[cnMgState.filter] || CN_MG_PASS.all);
-  if (q) rows = rows.filter(r => r.sname.toLowerCase().includes(q) || (r.color + ' ' + r.size).toLowerCase().includes(q));
+  $('cn-mg-chips').innerHTML = [['todo', '확인할 것'], ['prog', '진행 중'], ['unref', '미반영'], ['done', '완료'], ['noeta', '출고 예정일 미기입'], ['all', '전체']].map(([k, label]) => `<button class="${cnMgState.filter === k ? 'active' : ''}" onclick="cnMgState.filter='${k}';cnMgRender()">${label} ${fmt(all.filter(CN_MG_PASS[k]).length)}</button>`).join('');
+  const rows = cnMgVisRows(all);
   const ask = cnMgAskHtml(c);
   if (!all.length) { list.innerHTML = `<div class="empty-state"><p>${cnMgMd(CN_MG_FROM)} 이후 주문서·출고 기록이 아직 없어요.</p></div>` + ask; return; }
   if (!rows.length) { list.innerHTML = '<div class="empty-state"><p>조건에 맞는 주문이 없어요.</p></div>' + ask; return; }
@@ -10128,6 +10127,48 @@ function cnMgRender() {
   }
   list.innerHTML = html + '</tbody></table></div>' + ask;
   cnThumbsApply();
+}
+// 지금 표에 보이는 줄(칩·찾기 반영) — 표와 엑셀이 같이 씀
+function cnMgVisRows(all) {
+  const q = String(($('cn-mg-q') || {}).value || '').trim().toLowerCase();
+  let rows = all.filter(CN_MG_PASS[cnMgState.filter] || CN_MG_PASS.all);
+  if (q) rows = rows.filter(r => r.sname.toLowerCase().includes(q) || (r.color + ' ' + r.size).toLowerCase().includes(q));
+  return rows;
+}
+/* 미송 관리 [엑셀](2026-12-18 대표 요청 — "출고 예정일 미기입 품목을 엑셀로, 표 그대로"): 지금 보이는 표(칩·찾기 반영)를 같은 순서·같은 칸으로.
+   품번 줄(합계, 굵게) + 주문 줄. 칸 = 품번 · 옵션 · 주문일 · 주문 · 입고 완료 · 입고 예정 · 추후 체크 · 출고 후 미송 · 정리 · 중국 출고 예정 · 사무실 도착 · 상태 */
+async function cnMgXlsx(btn) {
+  const c = cnMgCalc(), all = c.rows.filter(r => !cnInactive(r.sname)), rows = cnMgVisRows(all);
+  if (!rows.length) { showToast('내보낼 줄이 없어요'); return; }
+  const groups = new Map(); for (const r of rows) { const a = groups.get(r.sname) || []; a.push(r); groups.set(r.sname, a); }
+  const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
+  const md = v => v ? `${Number(String(v).slice(5, 7))}/${Number(String(v).slice(8, 10))}` : '';
+  const txt = h => String(h || '').replace(/<div[^>]*>/g, ' · ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').replace(/^ · /, '').trim();
+  const out = [];
+  for (const n of names) {
+    const rs = groups.get(n).sort((a, b) => (a.color + a.size).localeCompare(b.color + b.size) || a.date.localeCompare(b.date)), s = k => rs.reduce((t, r) => t + r[k], 0);
+    out.push({ head: true, v: [n, `${rs.length}줄`, '', s('ord'), s('done'), s('coming'), s('fuu') + s('fuw'), s('mis'), s('closed') + s('auto'), '', '', ''] });
+    for (const r of rs) {
+      const v = r.eta ? String(r.eta.ship_plan || '').slice(0, 10) : '', a = v ? cnSchedArrive(v) : r.dueCn ? cnSchedArrive(r.dueCn) : null;
+      out.push({ v: [r.sname, cnMgOpt(r), md(r.date), r.ord, r.done, r.coming, r.fuu + r.fuw, r.mis, r.closed + r.auto, v ? cnMdW(v) : r.dueCn ? `(중국 출고서) ${cnMdW(r.dueCn)}` : '', a ? cnMdW(a.office) : '', txt(cnMgStHtml(r))] });
+    }
+  }
+  if (btn) btn.disabled = true;
+  try {
+    await loadXlsxPopulate();
+    const wb = await XlsxPopulate.fromBlankAsync(), ws = wb.sheet(0).name('미송관리');
+    const H = ['품번', '옵션', '주문일', '주문', '입고 완료', '입고 예정', '추후 체크', '출고 후 미송', '정리', '중국 출고 예정', '사무실 도착', '상태'];
+    H.forEach((h, i) => ws.cell(1, i + 1).value(h).style({ bold: true, fill: 'EEF2FF', horizontalAlignment: 'center' }));
+    out.forEach((x, ri) => { x.v.forEach((v, ci) => { if (v !== '' && v != null) ws.cell(2 + ri, ci + 1).value(v); }); if (x.head) ws.range(2 + ri, 1, 2 + ri, H.length).style({ bold: true, fill: 'F8F9FF' }); });
+    [14, 18, 8, 7, 8, 8, 8, 10, 7, 16, 13, 46].forEach((w, i) => ws.column(i + 1).width(w));
+    ws.freezePanes(0, 1);
+    const blob = await wb.outputAsync(), url = URL.createObjectURL(blob), today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+    const lab = { noeta: '_출고예정일미기입', todo: '_확인할것', prog: '_진행중', unref: '_미반영', done: '_완료' }[cnMgState.filter] || '';
+    const a = document.createElement('a'); a.href = url; a.download = `미송관리${lab}_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showToast(`주문 줄 ${fmt(rows.length)}개(품번 ${fmt(names.length)}개)를 엑셀로 저장했어요`);
+  } catch (e) { showToast('엑셀 만들기 실패: ' + e.message); }
+  finally { if (btn) btn.disabled = false; }
 }
 // 상품 내역 창: 주문 줄마다 주문서·출고·추후 체크·출고 후 미송·정리
 function cnMgOpen(sname) {
