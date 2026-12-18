@@ -1309,12 +1309,16 @@ function retGroupsOf(o: Record<string, any>, nrSets: NrSets, cp: RetCoupons): Re
     const pointsReturn = pts > 0 && (full || remain < RET_POINT_MIN) ? pts : 0;
     if (pts > 0 && straddle(RET_POINT_MIN)) M("경계 금액", "남는 금액이 할인 전후로 적립금 기준 3만 원에 걸려요");
     const goods = sum(its, price), goodsDisc = sum(its, disc), addSale = sum(its, addDisc), codeDisc = goodsDisc - addSale;
-    // 회원등급적립 취소(2026-12-14, 화면 표시용 — 환불액에는 들어가지 않는다): 주문의 구매 적립금 = initial_order_amount.point_incentive_amount(실측 5건: 일반 1%·VIP 3% 일치, 적립금 사용 주문 0),
+    // 회원등급적립 취소(2026-12-14, 화면 표시용 — 환불액에는 들어가지 않는다): 주문의 구매 적립금 = initial_order_amount.point_incentive_amount(= '등급 적립'만. 2026-12-17~18 규정 개편 뒤: VIP 2%·VVIP 3%·BLACK VIP 4%, 일반회원 0 — 기본 1%는 구매확정한 상품마다 카페24가 따로 주고 주문 API에는 안 잡힌다. 그 전 주문은 일반 1%·VIP 3%·VVIP 4%·BLACK 5%가 여기에 찍혀 있다),
     //   아직 남은 것 = actual_order_amount.point_incentive_amount. 카페24 창: 전체 반품 = 남은 적립 전액 취소, 부분 반품 = 반올림(적립 × 품목금액/품목합계금액)을 연결 스크립트 1.0.4가 창의 [적용]으로 넣음.
     //   실제로 넣는 값은 창이 계산한 금액이라 이 숫자는 '예상'이다(적립금이 이미 쓸 수 있게 풀린 주문은 창에서 0).
     const incInit = n(init.point_incentive_amount), incNow = n(((o.actual_order_amount ?? {}) as Record<string, any>).point_incentive_amount);
     const allNet = sum(all, price) - sum(all, disc);
     const mileageCancel = incNow <= 0 ? 0 : full ? incNow : Math.min(incNow, allNet > 0 ? Math.round(incInit * (goods - goodsDisc) / allNet) : 0);
+    // 적립금 내역 확인 표시(2026-12-19, 플로우 '적립금제도 확인 사항' 12-18): 구매확정된 상품의 반품 · VIP 이상 고객의 반품만 고객 적립금 내역을 열어 본다 — 이미 들어간 적립금이 보이면 대표에게 알림. 표시만(자동 처리 여부는 바꾸지 않는다)
+    const grade = n(o.group_no_when_ordering), gradeName = ({ 2: "VIP", 8: "VVIP", 9: "BLACK VIP" } as Record<number, string>)[grade] ?? "";
+    const confirmedRet = its.some((it) => !!it.purchaseconfirmation_date || String(it.order_status_before_cs ?? "") === "N50");
+    const pointsCheck = { vip: !!gradeName, grade: gradeName, confirmed: confirmedRet, others_confirmed: others.filter((it) => !!it.purchaseconfirmation_date).length };
     // 자동으로 다루지 않는 쿠폰(직접 확인으로 빠진 것)도 전체 반품이면 쿠폰할인 전액 취소로 계산한다(전체 반품은 과거 기록상 늘 전액 취소) — 예상 환불액(참고)용
     const couponUnknown = coupon.mode === "none" && cpn > 0;
     const couponCancel = coupon.mode === "cancel" ? coupon.amount : (couponUnknown && full ? cpn : 0);
@@ -1352,7 +1356,7 @@ function retGroupsOf(o: Record<string, any>, nrSets: NrSets, cp: RetCoupons): Re
       plan: { fee, coupon: coupon.mode, coupon_amount: coupon.amount, coupon_name: coupon.name, coupon_min: coupon.min, coupon_own_min: coupon.own, coupon_ship: coupon.ship, points_used: pts, points_return: pointsReturn, mileage_cancel: mileageCancel, mileage_total: incInit,
         add_sale: addSale > 0 ? (full ? "T" : "M") : "none", add_sale_amount: addSale, code_disc: codeDisc, refund_type: SELF_REFUND_CODE[main[0] ?? ""] ?? "" },
       calc: { goods, disc: goodsDisc, rest_disc: sum(others, disc), fee, coupon_cancel: couponCancel, ship_paid: shipEff, ship_coupon: shipCpnOk ? shipCpnAmt : 0 },
-      expect: { total, amount: cash, points: pointsReturn }, manual, est,
+      expect: { total, amount: cash, points: pointsReturn }, manual, est, points_check: pointsCheck,
     });
   }
   return groups;
@@ -2375,19 +2379,23 @@ Deno.serve(async (req) => {
       }
       const ok = moved || b.ok === true;
       const txt = (v: unknown, k: number) => String(v ?? "").slice(0, k);
+      // 연결 스크립트 1.0.5가 창에서 읽은 '이미 지급돼 취소할 수 없는 등급 적립금'(참고 — 환불액과 무관). 넘어간 접수에만 남긴다
+      const milPaid = ok ? Math.max(0, num(b.mileage_paid)) : 0;
+      const paidNote = milPaid > 0 ? `이미 지급된 등급 적립금 ${won(milPaid)}은 카페24 창에서 취소할 수 없어요 — 민규·범준 대표에게 알려주세요` : "";
       const result = !ok ? (txt(b.message, 450) || "넘어가지 않음")
         : !moved ? "반품처리중으로 넘김(카페24 반영 대기)"
         : diffs.length ? "반품처리중으로 넘김 · ⚠ 카페24 금액이 예정과 다름 — " + diffs.join(" / ")
         : `${stateOf(order) || "반품처리중"} · 환불 예정 ${won(expect.amount)}${expect.points ? ` · 적립금 반환 ${won(expect.points)}` : ""} · 반품 배송비 ${won(fee)}${couponCancel ? ` · 쿠폰 취소 ${won(couponCancel)}` : ""}${got.has ? " (카페24와 같음)" : ""}`;
+      const resultFull = paidNote ? `${result} · ⚠ ${paidNote}` : result;
       await sbRest("cancel_accept_log", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({
         kind: "ret", order_id: orderId, claim_code: claimCode,
         items: (Array.isArray(b.items) ? b.items : []).slice(0, 50).map((x: any) => ({ code: txt(x?.code, 30), product_name: txt(x?.product_name, 200), option: txt(x?.option, 200), qty: Number(x?.qty) || 0 })),
-        reason_type: txt(b.reason_type, 2) || null, reason_label: txt(job.label, 40) || null, reason: txt(b.reason, 2000) || null, ok, result: result.slice(0, 500),
+        reason_type: txt(b.reason_type, 2) || null, reason_label: txt(job.label, 40) || null, reason: txt(b.reason, 2000) || null, ok, result: resultFull.slice(0, 500),
         expected_amount: expect.amount, refund_amount: moved && got.has ? got.amount : null, points: expect.points,
-        detail: { stage: "ret_moved", fee, coupon: txt(job.coupon, 10), coupon_cancel: couponCancel, add_sale: txt(job.add_sale, 5), add_sale_amount: num(job.add_sale_amount), refund_type: txt(job.refund_type, 2), total: expect.total,
+        detail: { stage: "ret_moved", mileage_paid: milPaid, fee, coupon: txt(job.coupon, 10), coupon_cancel: couponCancel, add_sale: txt(job.add_sale, 5), add_sale_amount: num(job.add_sale_amount), refund_type: txt(job.refund_type, 2), total: expect.total,
           sent: b.sent === true, script: txt(b.script_version, 12), alerts: (Array.isArray(b.alerts) ? b.alerts : []).slice(0, 3).map((a: unknown) => txt(a, 200)), cafe24: moved && got.has ? got : null },
         by_id: authed.id, by_name: authed.name }) }).catch(() => null);
-      return json({ ok, moved, status: stateOf(order), warn: diffs.length ? "카페24에 반영된 금액이 예정과 달라요 — " + diffs.join(" / ") + ". 카페24에서 이 접수를 꼭 확인해주세요" : "", refund_amount: moved && got.has ? got.amount : expect.amount, points: expect.points });
+      return json({ ok, moved, status: stateOf(order), warn: diffs.length ? "카페24에 반영된 금액이 예정과 달라요 — " + diffs.join(" / ") + ". 카페24에서 이 접수를 꼭 확인해주세요" : "", refund_amount: moved && got.has ? got.amount : expect.amount, points: expect.points, note: paidNote });
     }
 
     // ── 해외몰 관리 › 상세 번역 체크 목록용 상품 목록 (2026-12-03): 국문몰에 진열 중인 상품의 번호·이름·등록일. 관리자만, 읽기만, 30분 캐시
