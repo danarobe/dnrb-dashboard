@@ -9282,6 +9282,26 @@ async function cnXlsxSave(name, title, sub, head, rows, widths, totals) {
    · 바코드·옵션 짝 = '중국 사입 / 제작 주문 점검 › 재고·입고 점검 › 중국 상품'과 같은 계산(madeCnCompute — 카페24 연결·셀메이트 상품명·색 약칭 자동 짝·직접 고른 짝 cell_map).
      셀메이트 재고 파일(made_check_files의 cell — 매일 자동화가 올림)을 누를 때마다 새로 읽는다. 짝을 못 찾은 옵션은 D·F를 비우고 노란 줄.
    · 1행 = 머리글, 2행부터 자료(제목 줄 없음 — 그대로 복사해 쓰기 쉽게). 바코드는 글자로 넣는다(앞자리 0·긴 숫자가 바뀌지 않게). */
+/* 중국 옵션 키(cnLKey) → { name: 셀메이트 상품명, row: 셀메이트 줄(opt = 카페24 연동 옵션명·code = 바코드), o } — [입고 등록용 엑셀]과 미송 관리 '카페24 옵션'이 같이 씀.
+   계산 = 주문 점검 › 재고·입고 점검 › 중국 상품과 같은 짝(madeCnCompute — 카페24 연결·셀메이트 상품명·색 약칭 자동 짝·직접 고른 짝 cell_map). madeState.tags(made_products)가 먼저 있어야 한다.
+   자동 짝은 '셀메이트 한 줄에 중국 옵션 하나'라서, 같은 색이 사이즈 표기만 다르게 두 번 올라온 옵션(예: '진회'와 '진회 / FREE')은 한쪽이 비어 있다 —
+   그런 옵션은 색이 맞는 셀메이트 줄이 딱 하나일 때만 그 줄로 본다(FREE·단일 같은 '한 사이즈' 표기는 사이즈 없음으로). 직접 '짝 없음'으로 고른 옵션은 그대로 비움. */
+function cnCellPairMap(d, cellRows) {
+  const keep = madeState.cn, pair = new Map();
+  madeState.cn = d;   // 옵션 짝 계산은 받은 중국 사입 자료로
+  try {
+    const res = madeCnCompute(cellRows, new Map(), new Map());
+    const low = v => String(v || '').replace(/\s+/g, '').toLowerCase();
+    const guess = (o, g) => {
+      const ko = madeCnKo(o.color), words = [ko, ...(MADE_CN_KO[ko] || [])].filter(Boolean).map(low);
+      const zs = String(o.size || '').trim(), z = /^(free|f|프리|단일|one\s*size|os)?$/i.test(zs) ? '' : zs.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hit = g.cellRows.filter(r => { const n = low(r.opt); return words.some(w => n.includes(w)) && (!z || new RegExp(`(^|[^a-z0-9])${z}([^a-z0-9]|$)`).test(String(r.opt || '').toLowerCase())); });
+      return hit.length === 1 ? hit[0] : null;
+    };
+    for (const g of (res ? res.groups : [])) for (const o of g.cnOpts) pair.set(o.k, { name: g.linked ? g.name : '', row: o.idx >= 0 ? g.cellRows[o.idx] : (g.linked && o.how === 'miss' ? guess(o, g) : null), o });
+  } finally { madeState.cn = keep; }
+  return pair;
+}
 async function cnInboundXlsx(btn) {
   const d = cnState.data; if (!d) return;
   const lines = cnCheckRowsForXlsx().filter(l => !l._ordOnly);
@@ -9304,19 +9324,7 @@ async function cnInboundXlsx(btn) {
     const cell = (files || [])[0];
     if (!cell || !Array.isArray(cell.rows) || !cell.rows.length) { showToast('셀메이트 재고 파일이 아직 없어 바코드를 붙일 수 없어요 — 중국 사입 / 제작 주문 점검에서 재고 파일을 먼저 올려 주세요'); return; }
     if (tags) madeState.tags = new Map(tags.map(t => [t.product_no, t]));
-    madeState.cn = d;   // 옵션 짝 계산은 지금 화면의 중국 사입 자료로
-    const res = madeCnCompute(cell.rows, new Map(), new Map());
-    const pair = new Map();   // 중국 옵션 키 → { 셀메이트 상품명, 셀메이트 줄 }
-    // 자동 짝은 '셀메이트 한 줄에 중국 옵션 하나'라서, 같은 색이 사이즈 표기만 다르게 두 번 올라온 옵션(예: '진회'와 '진회 / FREE')은 한쪽이 비어 있다.
-    //   그런 옵션은 색이 맞는 셀메이트 줄이 딱 하나일 때만 그 줄로 본다(FREE·단일 같은 '한 사이즈' 표기는 사이즈 없음으로). 직접 '짝 없음'으로 고른 옵션은 그대로 비움.
-    const low = v => String(v || '').replace(/\s+/g, '').toLowerCase();
-    const guess = (o, g) => {
-      const ko = madeCnKo(o.color), words = [ko, ...(MADE_CN_KO[ko] || [])].filter(Boolean).map(low);
-      const zs = String(o.size || '').trim(), z = /^(free|f|프리|단일|one\s*size|os)?$/i.test(zs) ? '' : zs.toLowerCase().replace(/[^a-z0-9]/g, '');
-      const hit = g.cellRows.filter(r => { const n = low(r.opt); return words.some(w => n.includes(w)) && (!z || new RegExp(`(^|[^a-z0-9])${z}([^a-z0-9]|$)`).test(String(r.opt || '').toLowerCase())); });
-      return hit.length === 1 ? hit[0] : null;
-    };
-    for (const g of (res ? res.groups : [])) for (const o of g.cnOpts) pair.set(o.k, { name: g.linked ? g.name : '', row: o.idx >= 0 ? g.cellRows[o.idx] : (g.linked && o.how === 'miss' ? guess(o, g) : null) });
+    const pair = cnCellPairMap(d, cell.rows);   // 중국 옵션 키 → { 셀메이트 상품명, 셀메이트 줄 }
     const out = use.map(e => {
       const p = pair.get(e.k) || { name: '', row: null }, c24 = [...new Set(((d.c24 || {})[e.l.sname] || []).map(h => String(h.product_name || '').trim()).filter(Boolean))];
       const code = p.row && p.row.code != null ? String(p.row.code).trim() : '';
@@ -10110,6 +10118,7 @@ function cnMgRender() {
       + admgrTile(admgrDot('#6b7280') + '자동 정리 (결제 안 됨)', `${fmt(sum(all, 'auto'))}장`, false)}</div>`;
   $('cn-mg-chips').innerHTML = [['todo', '확인할 것'], ['prog', '진행 중'], ['unref', '미반영'], ['done', '완료'], ['noeta', '출고 예정일 미기입'], ['all', '전체']].map(([k, label]) => `<button class="${cnMgState.filter === k ? 'active' : ''}" onclick="cnMgState.filter='${k}';cnMgRender()">${label} ${fmt(all.filter(CN_MG_PASS[k]).length)}</button>`).join('');
   const rows = cnMgVisRows(all);
+  cnMgC24Load(false); const c24m = cnMgC24Map();
   const ask = cnMgAskHtml(c);
   if (!all.length) { list.innerHTML = `<div class="empty-state"><p>${cnMgMd(CN_MG_FROM)} 이후 주문서·출고 기록이 아직 없어요.</p></div>` + ask; return; }
   if (!rows.length) { list.innerHTML = '<div class="empty-state"><p>조건에 맞는 주문이 없어요.</p></div>' + ask; return; }
@@ -10119,15 +10128,55 @@ function cnMgRender() {
   let html = `<div class="table-wrap"><table class="cn-tbl" style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">품번 / 옵션 · 주문일</th><th>주문<div class="cn-sub">주문서</div></th><th>입고 완료<div class="cn-sub">검수 완료</div></th><th>입고 예정<div class="cn-sub">검수 대기</div></th><th>추후 체크<div class="cn-sub">덜 온 수량</div></th><th>출고 후 미송<div class="cn-sub">중국에 남음</div></th><th>정리<div class="cn-sub">폐기·환불·인정</div></th><th style="text-align:left;">중국 출고 예정<div class="cn-sub">→ 사무실 도착</div></th><th style="text-align:left;">상태</th><th></th></tr></thead><tbody>`;
   for (const n of names) {
     const rs = groups.get(n).sort((a, b) => (a.color + a.size).localeCompare(b.color + b.size) || a.date.localeCompare(b.date)), s = k => rs.reduce((t, r) => t + r[k], 0);
-    html += `<tr style="background:#f8f9ff;cursor:pointer;" data-s="${escHtml(n)}" onclick="cnMgOpen(this.dataset.s)"><td style="text-align:left;"><div style="display:flex;align-items:center;gap:6px;">${cnThumbHtml(n)}<b style="font-weight:800;">${escHtml(n)}</b><span class="cn-sub">${rs.length}줄</span>${cnWxChipHtml(n)}<span class="cn-sub" style="color:#4f46e5;"><i class="fa-solid fa-timeline"></i> 내역</span></div></td>${num(s('ord'))}${num(s('done'))}${num(s('coming'))}${num(s('fuu') + s('fuw'))}${num(s('mis'))}${num(s('closed') + s('auto'))}<td></td><td></td><td></td></tr>`;
+    html += `<tr style="background:#f8f9ff;cursor:pointer;" data-s="${escHtml(n)}" onclick="cnMgOpen(this.dataset.s)"><td style="text-align:left;white-space:normal;"><div style="display:flex;align-items:center;gap:6px;">${cnThumbHtml(n)}<div style="min-width:0;"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><b style="font-weight:800;">${escHtml(n)}</b><span class="cn-sub">${rs.length}줄</span>${cnWxChipHtml(n)}<span class="cn-sub" style="color:#4f46e5;"><i class="fa-solid fa-timeline"></i> 내역</span></div>${(nm => nm.length ? `<div class="cn-sub" style="color:#0f766e;white-space:normal;" title="카페24 상품명"><i class="fa-solid fa-store"></i> ${escHtml(nm.join(' / '))}</div>` : '')(cnMgC24Names(n))}</div></div></td>${num(s('ord'))}${num(s('done'))}${num(s('coming'))}${num(s('fuu') + s('fuw'))}${num(s('mis'))}${num(s('closed') + s('auto'))}<td></td><td></td><td></td></tr>`;
     for (const r of rs) {
       const fuSub = r.fuu || r.fuw ? `<div class="cn-sub">${r.fuu ? `<span style="color:#c2410c;">미정 ${fmt(r.fuu)}</span> ` : ''}${r.fuw ? `<span style="color:#1d4ed8;">올 예정 ${fmt(r.fuw)}</span>` : ''}</div>` : '';
-      html += `<tr><td style="text-align:left;padding-left:30px;cursor:pointer;" data-s="${escHtml(r.sname)}" onclick="cnMgOpen(this.dataset.s)">${cnMgRowLabel(r)}${r.ordColors.size ? `<div class="cn-sub">주문서: ${escHtml([...r.ordColors].join('·'))}</div>` : ''}</td>${num(r.ord)}${num(r.done)}${num(r.coming)}${num(r.fuu + r.fuw, fuSub)}${num(r.mis, cnMgDueHtml(r))}<td style="text-align:right;" title="${escHtml(cnMgClosedTip(r))}">${r.closed + r.auto ? fmt(r.closed + r.auto) : '<span style="color:#d1d5db;">0</span>'}${r.auto ? `<div class="cn-sub">자동 ${fmt(r.auto)}</div>` : ''}</td><td style="text-align:left;white-space:nowrap;">${cnMgEtaHtml(r)}</td><td style="text-align:left;">${cnMgStHtml(r)}</td><td style="text-align:right;white-space:nowrap;">${cnMgBtnHtml(r)}</td></tr>`;
+      html += `<tr><td style="text-align:left;padding-left:30px;cursor:pointer;white-space:normal;min-width:190px;" data-s="${escHtml(r.sname)}" onclick="cnMgOpen(this.dataset.s)">${cnMgRowLabel(r)}${(o => o ? ` <span style="display:inline-block;font-size:.72rem;color:#0f766e;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:0 5px;margin-left:2px;" title="카페24와 연동된 옵션(셀메이트 옵션 이름)">카페24 ${escHtml(o)}</span>` : '')(cnMgC24Opt(r, c24m))}${r.ordColors.size ? `<div class="cn-sub">주문서: ${escHtml([...r.ordColors].join('·'))}</div>` : ''}</td>${num(r.ord)}${num(r.done)}${num(r.coming)}${num(r.fuu + r.fuw, fuSub)}${num(r.mis, cnMgDueHtml(r))}<td style="text-align:right;" title="${escHtml(cnMgClosedTip(r))}">${r.closed + r.auto ? fmt(r.closed + r.auto) : '<span style="color:#d1d5db;">0</span>'}${r.auto ? `<div class="cn-sub">자동 ${fmt(r.auto)}</div>` : ''}</td><td style="text-align:left;white-space:nowrap;">${cnMgEtaHtml(r)}</td><td style="text-align:left;">${cnMgStHtml(r)}</td><td style="text-align:right;white-space:nowrap;">${cnMgBtnHtml(r)}</td></tr>`;
     }
   }
   list.innerHTML = html + '</tbody></table></div>' + ask;
   cnThumbsApply();
 }
+/* 미송 관리 — 카페24 연동 옵션(2026-12-18 대표 요청 "공급사 옵션명 옆에 카페24와 연동된 옵션이 있으면 그 옵션도"):
+   셀메이트 재고 파일 + 옵션 짝(cnCellPairMap — 입고 등록용 엑셀·주문 점검과 같은 짝)으로 찾고, 미송 관리 줄은 품번·색(줄 색 · 주문서 색 · 원래 글자)·사이즈(cnMgSize)로 맞춘다.
+   재고 파일은 10분마다 새로 읽음, 짝은 중국 사입 자료가 바뀌면 다시 계산. 못 읽으면 표는 그대로(옵션 칸만 안 보임). */
+const cnMgC24 = { cell: null, at: 0, loading: false, err: '', d: null, map: null };
+function cnMgC24Load(force) {
+  if (cnMgC24.loading || (!force && cnMgC24.cell && Date.now() - cnMgC24.at < 600000) || (!force && cnMgC24.err && Date.now() - cnMgC24.at < 120000)) return;
+  cnMgC24.loading = true;
+  Promise.all([dbProxy('made_check_files?kind=eq.cell&select=*'), madeState.tags.size ? null : dbProxy('made_products?select=*')]).then(([files, tags]) => {
+    if (tags) madeState.tags = new Map(tags.map(t => [t.product_no, t]));
+    const cell = (files || [])[0];
+    cnMgC24.cell = cell && Array.isArray(cell.rows) ? cell.rows : []; cnMgC24.err = ''; cnMgC24.d = null;
+  }).catch(e => { cnMgC24.err = e.message || 'err'; }).finally(() => {
+    cnMgC24.loading = false; cnMgC24.at = Date.now();
+    if (cnState.tab === 'mg' && $('cn-mg-list')) cnMgRender();
+  });
+}
+function cnMgC24Map() {
+  const d = cnState.data; if (!d || !cnMgC24.cell || !cnMgC24.cell.length) return null;
+  if (cnMgC24.d === d && cnMgC24.map) return cnMgC24.map;
+  const T = v => String(v == null ? '' : v).trim(), map = new Map(), put = (k, row) => { if (!map.has(k)) map.set(k, row); else if (map.get(k) && map.get(k) !== row) map.set(k, null); };
+  try {
+    for (const p of cnCellPairMap(d, cnMgC24.cell).values()) {
+      if (!p.row || !p.o) continue;
+      const ck = String(p.o.k).split('\u0001');
+      const cols = new Set([T(p.o.color), T(ck[1])]), sizes = new Set([cnMgSize(p.o.size), cnMgSize(ck[2])]);
+      for (const mk of p.o.mks || []) { const [c, z] = mk.split('\u0001'); cols.add(T(c)); sizes.add(cnMgSize(z)); }
+      for (const c of cols) for (const z of sizes) put([T(p.o.sname), c, z].join('\u0001'), p.row);
+    }
+  } catch (e) { console.warn('미송 관리 카페24 옵션 짝', e); }
+  cnMgC24.d = d; cnMgC24.map = map;
+  return map;
+}
+// 미송 관리 줄 → 카페24 연동 옵션 이름(셀메이트 옵션) — 없으면 ''
+function cnMgC24Opt(r, map) {
+  if (!map) return '';
+  const cols = [r.color, ...(r.ordColors || []), r.raw && r.raw.color].map(v => String(v == null ? '' : v).trim()), sizes = [r.size, r.raw && cnMgSize(r.raw.size)];
+  for (const c of cols) for (const z of sizes) { const row = map.get([r.sname, c, z].join('\u0001')); if (row) return String(row.opt || '').split(',').map(x => x.trim()).filter(Boolean).join(' / '); }   // 셀메이트는 '오트밀,1사이즈(55~66)' 꼴
+  return '';
+}
+const cnMgC24Names = sname => [...new Set(cnC24Hits(sname).map(h => String(h.product_name || '').trim()).filter(Boolean))];
 // 지금 표에 보이는 줄(칩·찾기 반영) — 표와 엑셀이 같이 씀
 function cnMgVisRows(all) {
   const q = String(($('cn-mg-q') || {}).value || '').trim().toLowerCase();
@@ -10144,23 +10193,23 @@ async function cnMgXlsx(btn) {
   const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   const md = v => v ? `${Number(String(v).slice(5, 7))}/${Number(String(v).slice(8, 10))}` : '';
   const txt = h => String(h || '').replace(/<div[^>]*>/g, ' · ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').replace(/^ · /, '').trim();
-  const out = [];
+  const out = [], c24m = cnMgC24Map();
   for (const n of names) {
     const rs = groups.get(n).sort((a, b) => (a.color + a.size).localeCompare(b.color + b.size) || a.date.localeCompare(b.date)), s = k => rs.reduce((t, r) => t + r[k], 0);
-    out.push({ head: true, v: [n, `${rs.length}줄`, '', s('ord'), s('done'), s('coming'), s('fuu') + s('fuw'), s('mis'), s('closed') + s('auto'), '', '', ''] });
+    out.push({ head: true, v: [n, `${rs.length}줄`, cnMgC24Names(n).join(' / '), '', s('ord'), s('done'), s('coming'), s('fuu') + s('fuw'), s('mis'), s('closed') + s('auto'), '', '', ''] });
     for (const r of rs) {
       const v = r.eta ? String(r.eta.ship_plan || '').slice(0, 10) : '', a = v ? cnSchedArrive(v) : r.dueCn ? cnSchedArrive(r.dueCn) : null;
-      out.push({ v: [r.sname, cnMgOpt(r), md(r.date), r.ord, r.done, r.coming, r.fuu + r.fuw, r.mis, r.closed + r.auto, v ? cnMdW(v) : r.dueCn ? `(중국 출고서) ${cnMdW(r.dueCn)}` : '', a ? cnMdW(a.office) : '', txt(cnMgStHtml(r))] });
+      out.push({ v: [r.sname, cnMgOpt(r), cnMgC24Opt(r, c24m), md(r.date), r.ord, r.done, r.coming, r.fuu + r.fuw, r.mis, r.closed + r.auto, v ? cnMdW(v) : r.dueCn ? `(중국 출고서) ${cnMdW(r.dueCn)}` : '', a ? cnMdW(a.office) : '', txt(cnMgStHtml(r))] });
     }
   }
   if (btn) btn.disabled = true;
   try {
     await loadXlsxPopulate();
     const wb = await XlsxPopulate.fromBlankAsync(), ws = wb.sheet(0).name('미송관리');
-    const H = ['품번', '옵션', '주문일', '주문', '입고 완료', '입고 예정', '추후 체크', '출고 후 미송', '정리', '중국 출고 예정', '사무실 도착', '상태'];
+    const H = ['품번', '옵션', '카페24 상품명 / 옵션', '주문일', '주문', '입고 완료', '입고 예정', '추후 체크', '출고 후 미송', '정리', '중국 출고 예정', '사무실 도착', '상태'];
     H.forEach((h, i) => ws.cell(1, i + 1).value(h).style({ bold: true, fill: 'EEF2FF', horizontalAlignment: 'center' }));
     out.forEach((x, ri) => { x.v.forEach((v, ci) => { if (v !== '' && v != null) ws.cell(2 + ri, ci + 1).value(v); }); if (x.head) ws.range(2 + ri, 1, 2 + ri, H.length).style({ bold: true, fill: 'F8F9FF' }); });
-    [14, 18, 8, 7, 8, 8, 8, 10, 7, 16, 13, 46].forEach((w, i) => ws.column(i + 1).width(w));
+    [14, 18, 30, 8, 7, 8, 8, 8, 10, 7, 16, 13, 46].forEach((w, i) => ws.column(i + 1).width(w));
     ws.freezePanes(0, 1);
     const blob = await wb.outputAsync(), url = URL.createObjectURL(blob), today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
     const lab = { noeta: '_출고예정일미기입', todo: '_확인할것', prog: '_진행중', unref: '_미반영', done: '_완료' }[cnMgState.filter] || '';
