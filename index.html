@@ -15287,7 +15287,7 @@ async function csortRun(startAction, startBody, label) {
     const st = await csortCall(startAction, startBody);
     let r;
     for (let i = 0; i < 80; i++) {
-      prog(`${label} 중이에요… ${fmt(r ? r.progress : 0)} / ${fmt(st.total)}개`);
+      prog(r && r.retry ? `카페24가 몇 개를 다른 자리에 둬서 그 자리부터 다시 보내는 중이에요(${r.retry}번째)… ${fmt(r.progress)} / ${fmt(st.total)}개` : `${label} 중이에요… ${fmt(r ? r.progress : 0)} / ${fmt(st.total)}개`);
       r = await csortCall('sort_step', { run_id: st.run_id });
       if (r.done) break;
     }
