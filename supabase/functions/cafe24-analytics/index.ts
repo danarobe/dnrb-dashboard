@@ -2527,7 +2527,7 @@ Deno.serve(async (req) => {
     //   cn_vendor POST — 사입상품명별 거래처명 수동 입력 (관리자·MD, 2026-10-01 — 입고 건 단위가 아니라 상품마다)
     //   cn_thumbs POST {get:[사입상품명…]} — 그 상품들의 작은 사진(전원, 한 번에 200개 — 화면에 보이는 것만 받게)
     //             POST {thumbs:{사입상품명:dataURL}} — 사진 저장(관리자·MD, 상품당 1장 — 같은 이름은 덮어씀). 목록과 따로 불러 표를 늦추지 않는다 (2026-10-02)
-    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
+    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
       // 관리자 + MD + 물류팀. **CS팀은 볼 필요 없음(2026-10-02 사용자 지정)** — 서버 역할은 logistics→cs로 합쳐져 있어 원래 역할을 다시 본다(soldoutRoleOk와 같은 방식)
       // 미송 확인 목록만 CS팀에도 열림(2026-10-26 사용자 요청 — "미송 확인은 물류팀과 CS팀도") — 그 밖의 중국 사입 자료는 그대로 CS 제외
       // 물류팀도 서버 역할은 cs라 원래 역할을 다시 읽는다(soldoutRoleOk) — 진짜 CS팀만 '보기 전용'
@@ -2535,7 +2535,7 @@ Deno.serve(async (req) => {
       //   그 밖의 액션(실제 수량·메모·불량·검수 완료·입고 완료·폐기·차이 정리 등 모든 저장)은 여기서 403. 사진 저장은 아래 cn_thumbs의 canEdit 검사가 막는다.
       const csView = authed.role === "cs" && !(await soldoutRoleOk(authed));
       const misongOnly = csView;
-      if (csView && !(action === "cn_list" || action === "cn_misong_list" || action === "cn_thumbs" || action === "cn_label_imgs" || action === "cn_mg_eta")) return json({ error: "CS팀은 보기만 할 수 있어요" }, 403);   // cn_mg_eta = 미송 관리 중국 출고 예정일(2026-12-18 대표 — CS팀도 적음)
+      if (csView && !(action === "cn_list" || action === "cn_misong_list" || action === "cn_thumbs" || action === "cn_label_imgs" || action === "cn_mg_eta" || action === "cn_wx_qr")) return json({ error: "CS팀은 보기만 할 수 있어요" }, 403);   // cn_mg_eta = 미송 관리 중국 출고 예정일(2026-12-18 대표 — CS팀도 적음)
       if (!csView && !(authed.role === "staff" || await soldoutRoleOk(authed))) return json({ error: "접근 권한이 없습니다" }, 403);
       const canPrice = authed.role === "admin";   // 단가·비용 = **관리자만** (2026-10-02 사용자 지정 — MD도 안 보이게. 물류팀은 원래 수량만)
       const canEdit = authed.role !== "cs";       // 엑셀 올리기·입고 건 수정·삭제·사진 넣기 = 관리자 + MD (MD는 올릴 수는 있지만 단가·비용은 응답에서 빠진다)
@@ -2605,7 +2605,8 @@ Deno.serve(async (req) => {
         // 라벨 사진(2026-11-24)은 번호·올린 사람·시각만 — 사진 자체는 마우스를 올릴 때 cn_label_imgs {get}으로
         const labelImgP = sbRest("cn_label_imgs?select=id,sname,by_name,at&order=id.asc&limit=5000").catch(() => []);
         // 미송 관리(2026-12-16): 가장 최근에 올린 '출고 후 미송' 시트 하나(단가 없음 — 역할과 관계없이 그대로, CS팀도 보기)
-        const mgMarksP = sbRest("cn_mg_marks?select=*&order=id.asc&limit=5000").catch(() => []);   // 미송 관리의 확인·기다림·중국에 물어볼 것(2026-12-17)
+        const mgMarksP = sbRest("cn_mg_marks?select=*&order=id.asc&limit=5000").catch(() => []);
+        const wxQrP = sbRest("cn_wx_qr?select=wechat,by_name,at&limit=2000").catch(() => []);   // 거래처 위챗 QR이 있는 ID(사진 없이 — 2026-12-18)   // 미송 관리의 확인·기다림·중국에 물어볼 것(2026-12-17)
         const afterMisP = sbRest("cn_after_misong?select=id,file_name,sheet_name,base_date,rows,uploaded_by_name,uploaded_at&order=id.desc&limit=2").catch(() => []);   // [최신, 직전] — 직전 것은 '출고 없이 미송에서 빠짐(취소?)' 찾기용(2026-12-17)
         const [ships, lines, orders, orderLines, prodRows, discards, defects] = await Promise.all([
           sbRest("cn_shipments?select=*&order=id.desc&limit=500"),
@@ -2642,7 +2643,9 @@ Deno.serve(async (req) => {
         const label_imgs: Record<string, { id: number; by: string | null; at: string }[]> = {};
         for (const r of ((await labelImgP) ?? []) as Record<string, any>[]) (label_imgs[String(r.sname)] ||= []).push({ id: Number(r.id), by: r.by_name ?? null, at: r.at });
         const amRows = ((await afterMisP) ?? []) as Record<string, any>[], after_misong = amRows[0] ?? null, after_misong_prev = amRows[1] ?? null, mg_marks = ((await mgMarksP) ?? []) as Record<string, any>[];
-        return json({ ships: outShips, lines: outLines, label_imgs, after_misong, after_misong_prev, mg_marks, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
+        const wx_qr: Record<string, { by: string | null; at: string | null }> = {};
+        for (const r of (((await wxQrP) ?? []) as Record<string, any>[])) wx_qr[String(r.wechat)] = { by: r.by_name ?? null, at: r.at ?? null };
+        return json({ ships: outShips, lines: outLines, label_imgs, wx_qr, after_misong, after_misong_prev, mg_marks, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
       }
       // ── 미송 확인(2026-10-26 사용자 요청) — 중국에서 받은 미송 엑셀(화면이 읽어 단가·합계를 뺀 묶음만 보냄). 최근 2개(지금 + 직전)만 보관
       if (action === "cn_misong_list") {
@@ -3261,6 +3264,31 @@ Deno.serve(async (req) => {
       }
       // 상품별 라벨 사진(2026-11-24 사용자 요청 — 입고 검수에서 상품마다 라벨 사진 첨부, 마우스를 올리면 보기). 관리자·MD만 올리기·지우기.
       //   사진 = 브라우저가 줄인 JPEG data URL(1MB 이하, 진짜 JPEG인지 앞 바이트 확인), 상품당 6장까지(넣은 뒤 다시 세어 넘으면 되돌림 — 동시에 올려도 6장)
+      // 거래처 위챗 QR(2026-12-18 대표 요청): cn_wx_qr {get:[위챗 ID…]} = 사진 받기(메뉴를 보는 사람 모두 — CS 포함) ·
+      //   cn_wx_qr_set {wechat, img|null, w, h} = 올리기·바꾸기·지우기(관리자·MD — 위챗 ID를 적는 사람과 같음). 위챗 ID는 상품 정보(cn_products.vendor_wechat)에 적힌 값만
+      if (action === "cn_wx_qr") {
+        const ids = (Array.isArray(b.get) ? b.get : []).map((x: unknown) => txt(x, 80)).filter(Boolean).slice(0, 50) as string[];
+        if (!ids.length) return json({ ok: true, qr: {} });
+        const rows = ((await sbRest(`cn_wx_qr?select=wechat,img,w,h,by_name,at&wechat=in.(${ids.map((x) => '"' + x.replace(/["\\]/g, "") + '"').map(encodeURIComponent).join(",")})`)) ?? []) as Record<string, any>[];
+        const qr: Record<string, unknown> = {}; for (const r of rows) qr[String(r.wechat)] = { img: r.img, w: r.w, h: r.h, by: r.by_name, at: r.at };
+        return json({ ok: true, qr });
+      }
+      if (action === "cn_wx_qr_set") {
+        if (!canEdit) return json({ error: "위챗 QR은 관리자·MD만 올릴 수 있어요" }, 403);
+        const wechat = txt(b.wechat, 80); if (!wechat) return json({ error: "위챗 ID가 없어요" }, 400);
+        const used = ((await sbRest(`cn_products?select=sname&vendor_wechat=eq.${encodeURIComponent(wechat)}&limit=1`)) ?? []) as unknown[];
+        if (!used.length) return json({ error: "상품 정보에 적힌 위챗 ID가 아니에요 — 새로고침한 뒤 다시 시도해주세요" }, 404);
+        if (b.img === null) { await sbRest(`cn_wx_qr?wechat=eq.${encodeURIComponent(wechat)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }); return json({ ok: true, wechat, qr: null }); }
+        const img = typeof b.img === "string" ? b.img : "";
+        const PRE = "data:image/jpeg;base64,";
+        if (!img.startsWith(PRE) || img.length > 1_400_000 || !/^[A-Za-z0-9+/=]+$/.test(img.slice(PRE.length))) return json({ error: "사진 파일이 올바르지 않아요(1MB 이하 JPEG)" }, 400);
+        let head: string;
+        try { head = atob(img.slice(PRE.length, PRE.length + 8)); } catch { return json({ error: "사진 파일이 올바르지 않아요" }, 400); }
+        if (head.charCodeAt(0) !== 0xff || head.charCodeAt(1) !== 0xd8 || head.charCodeAt(2) !== 0xff) return json({ error: "사진 파일이 올바르지 않아요(JPEG 아님)" }, 400);
+        const dim = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 6000 ? n : null; };
+        await sbRest("cn_wx_qr?on_conflict=wechat", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ wechat, img, w: dim(b.w), h: dim(b.h), by_name: authed.name, at: now }) });
+        return json({ ok: true, wechat, qr: { by: authed.name, at: now } });
+      }
       if (action === "cn_label_img_add") {
         if (!canEdit) return json({ error: "라벨 사진은 관리자·MD만 올릴 수 있어요" }, 403);
         const sname = txt(b.sname, 100);
