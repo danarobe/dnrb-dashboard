@@ -3586,6 +3586,24 @@ Deno.serve(async (req) => {
         if (!row) return json({ error: "입고 건을 찾지 못했어요" }, 404);
         return json({ ok: true, shipment: hideCosts(row) });
       }
+      // 입고마다 '체크 할 것' 메모(2026-12-19 대표 요청) — { id, check_memo, base }. 관리자·MD·물류팀(CS팀은 위 문지기에서 403), 검수 완료한 입고에도 적을 수 있음.
+      //   base = 화면이 마지막으로 본 check_memo_at. 그 사이 다른 사람이 고쳤으면 덮어쓰지 않고 409 + 지금 내용.
+      if (action === "cn_ship" && "check_memo" in b) {
+        const sidM = Number(b.id);
+        if (!Number.isInteger(sidM) || sidM < 1) return json({ error: "입고 건 번호가 올바르지 않아요" }, 400);
+        if (b.check_memo !== null && typeof b.check_memo !== "string") return json({ error: "메모가 올바르지 않아요" }, 400);
+        const memo = String(b.check_memo ?? "").replace(/\r\n?/g, "\n").trim();
+        if (memo.length > 2000) return json({ error: "메모는 2,000자까지 적을 수 있어요" }, 400);
+        const cols = "id,check_memo,check_memo_by_name,check_memo_at";
+        const [curM] = ((await sbRest(`cn_shipments?id=eq.${sidM}&select=${cols}`)) ?? []) as Record<string, any>[];
+        if (!curM) return json({ error: "입고 건을 찾지 못했어요" }, 404);
+        const conflict = (row: Record<string, any>) => json({ error: "그 사이 다른 사람이 메모를 고쳤어요", shipment: row }, 409);
+        if ((curM.check_memo_at ?? null) !== (b.base ?? null)) return conflict(curM);
+        const cond = curM.check_memo_at ? `check_memo_at=eq.${encodeURIComponent(curM.check_memo_at)}` : "check_memo_at=is.null";
+        const [rowM] = ((await sbRest(`cn_shipments?id=eq.${sidM}&${cond}&select=${cols}`, { method: "PATCH", body: JSON.stringify({ check_memo: memo || null, check_memo_by_name: authed.name, check_memo_at: now }) })) ?? []) as Record<string, any>[];
+        if (!rowM) return conflict((((await sbRest(`cn_shipments?id=eq.${sidM}&select=${cols}`)) ?? []) as Record<string, any>[])[0] ?? curM);
+        return json({ ok: true, shipment: rowM });
+      }
       // cn_ship — 입고 건 정보 수정·삭제
       if (!canEdit) return json({ error: "입고 건 수정·삭제는 관리자·MD만 할 수 있어요" }, 403);
       const sid = Number(b.id);

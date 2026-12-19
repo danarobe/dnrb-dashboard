@@ -1767,6 +1767,7 @@
           <button class="toggle-btn" onclick="cnCheckXlsx(this)" title="지금 보이는 표 그대로(입고·칩·찾기 반영) 엑셀로 저장해요"><i class="fa-solid fa-file-excel"></i> 엑셀 저장</button>
         </div>
         <div id="cn-check-list"><div class="empty-state"><p>불러오는 중…</p></div></div>
+        <div id="cn-check-memo" style="margin-top:14px;"></div>
       </div>
       <div id="cn-pane-order" class="cn-pane" style="display:none;">
         <div class="cn-help"><span class="cn-help-k">주문 = 모든 주문서 합</span><span class="cn-help-k">잔여 = 주문 − 중국출고</span><details><summary>사용법</summary><ul><li>엑셀 열: 품번 A · 그림 B · 색상 C · 사이즈 D · 수량 E (<b>−1</b> = 취소)</li><li>줄 오른쪽 칸에 <b style="color:#b91c1c;">환불</b>이라고 적힌 줄은 그 수량을 주문에서 빼요</li><li>파일이 없으면 <b>일자만 먼저 등록</b> → 파일을 올리면 <b style="color:#dc2626;">업로드 필요</b>가 사라져요</li><li><b>▸ 옵션 보기</b> = 주문서에 담긴 수량</li></ul></details></div>
@@ -4244,7 +4245,7 @@ const cnCsOnly = () => !!SESSION && SESSION.role === 'cs';   // CS팀 = '미송 
 // CS팀 보기 전용(2026-11-05 사용자 요청 "입고 검수를 CS팀도 보게, 대신 아무것도 편집 못 하게"): 서버가 저장을 막고(진짜 보호), 화면은 저장하는 칸·버튼을 잠그거나 숨긴다.
 //   저장 함수를 부르는 입력칸·체크칸은 잠그고(값은 보임), 버튼·파일 고르기는 숨긴다. 보기용(펼치기·흐름 보기·사진 크게·엑셀 내려받기)은 그대로.
 //   새 저장 기능을 만들면 이 목록(CN_WRITE_FN)에도 함수 이름을 넣을 것.
-const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
+const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ChkMemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
 function cnViewLock() {
   if (!cnCsOnly()) return;
   document.querySelectorAll('[onclick],[onchange],[oninput],[onkeydown]').forEach(el => {
@@ -6751,7 +6752,7 @@ async function cnLoad(force) {
 async function cnPost(action, body) {
   const res = await fetch(fnUrl('cafe24-analytics', { action }), { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok || j.error) throw new Error(j.error || ('오류 ' + res.status));
+  if (!res.ok || j.error) throw Object.assign(new Error(j.error || ('오류 ' + res.status)), { status: res.status, body: j });
   return j;
 }
 const cnOpt = l => [l.color, l.size].filter(Boolean).join(' / ') || '단일';
@@ -8372,7 +8373,46 @@ async function cnFuAcceptRun(it) {   // 인정 — 서버 cn_swap_accept(관리�
   return true;
 }
 function cnFuAccept(i) { const it = cnFuState.list[i]; if (it) cnFuAcceptRun(it); }
+/* 입고마다 '체크 할 것' 메모(2026-12-19 대표 요청) — 표 맨 아래 칸, [엑셀 저장]하면 엑셀 맨 위에 크게.
+   보이는 입고 = 고른 입고 하나 / '검수할 입고'·'전체' 보기는 검수 완료 전 입고 전부(입고마다 칸 하나). 저장 = 칸을 벗어나면(cn_ship check_memo — 관리자·MD·물류팀, CS팀은 보기만).
+   draft = 아직 저장 안 된 글(다른 저장으로 화면을 다시 그려도 안 없어지게) */
+const cnChkDraft = new Map();
+const cnChkMemoShips = () => { const all = ((cnState.data || {}).ships) || []; return cnIsAll() || cnIsSum() ? cnPendingShips() : all.filter(x => x.id === cnState.shipId); };
+const cnChkMemoText = x => cnChkDraft.has(x.id) ? cnChkDraft.get(x.id) : (x.check_memo || '');
+function cnChkMemoRender() {
+  const box = $('cn-check-memo'); if (!box) return;
+  const ro = cnCsOnly(), list = cnChkMemoShips().filter(x => !ro || x.check_memo), ids = list.map(x => x.id).join(',');
+  if (box.dataset.ids === ids && box.contains(document.activeElement)) return;   // 적는 중이면 칸을 다시 만들지 않음
+  box.dataset.ids = ids;
+  if (!list.length) { box.innerHTML = ''; return; }
+  const multi = cnIsAll() || cnIsSum();
+  box.innerHTML = `<div style="border:2px solid #fca5a5;background:#fffafa;border-radius:12px;padding:12px 14px;"><div style="font-size:1rem;font-weight:800;color:#b91c1c;margin-bottom:6px;"><i class="fa-solid fa-clipboard-check"></i> 체크 할 것 <span style="font-size:.74rem;font-weight:400;color:#6b7280;">[엑셀 저장]하면 엑셀 맨 위에 크게 나와요</span></div>${list.map(x => `<div style="margin-top:8px;">${multi ? `<div style="font-size:.8rem;font-weight:700;color:#3730a3;margin-bottom:3px;">${escHtml(cnShipName(x))}</div>` : ''}${ro ? `<div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.92rem;font-weight:600;">${escHtml(x.check_memo)}</div>` : `<textarea data-id="${x.id}" rows="${Math.min(12, Math.max(3, cnChkMemoText(x).split('\n').length + 1))}" maxlength="2000" oninput="cnChkDraft.set(Number(this.dataset.id),this.value)" onchange="cnChkMemoSave(this)" aria-label="${escHtml(cnShipName(x))} 체크 할 것" placeholder="이 입고에서 체크할 것을 적어 주세요 (Enter = 줄 바꿈, 칸 밖을 누르면 저장)" style="width:100%;box-sizing:border-box;border:1.5px solid #e5e7eb;border-radius:8px;padding:8px 10px;font-size:.92rem;line-height:1.5;font-family:inherit;resize:vertical;background:#fff;">${escHtml(cnChkMemoText(x))}</textarea>`}<div style="font-size:.74rem;color:#6b7280;margin-top:3px;" id="cn-chkm-at-${x.id}">${cnChkMemoAtHtml(x)}</div></div>`).join('')}</div>`;
+}
+const cnChkMemoAtHtml = x => cnChkDraft.has(x.id) ? '<span style="color:#c2410c;">아직 저장 안 됨</span>' : x.check_memo_at ? `${x.check_memo ? '저장됨' : '지움'} · ${escHtml(x.check_memo_by_name || '')} ${escHtml(unshipKst(x.check_memo_at))}` : '';
+async function cnChkMemoSave(el, force) {
+  const id = Number(el.dataset.id), find = () => ((cnState.data || {}).ships || []).find(x => x.id === id), ship = find(); if (!ship) return;
+  const text = el.value, at = () => { const s = $('cn-chkm-at-' + id), x = find(); if (s && x) s.innerHTML = cnChkMemoAtHtml(x); };
+  const take = r => { const x = find(); if (x) Object.assign(x, { check_memo: r.check_memo, check_memo_by_name: r.check_memo_by_name, check_memo_at: r.check_memo_at }); };
+  if (!force && text.trim() === (ship.check_memo || '')) { if (cnChkDraft.get(id) === text) cnChkDraft.delete(id); at(); return; }
+  cnChkDraft.set(id, text);
+  try {
+    const r = await cnPost('cn_ship', { id, check_memo: text, base: ship.check_memo_at || null });
+    take(r.shipment); if (cnChkDraft.get(id) === text) cnChkDraft.delete(id);   // 저장하는 동안 더 적었으면 그 글은 남김
+    at(); showToast(text.trim() ? '체크 할 것 저장' : '체크 할 것을 지웠어요');
+  } catch (e) {
+    if (e.status === 409 && e.body && e.body.shipment) {
+      const cur = e.body.shipment; take(cur);
+      if (confirm(`그 사이 ${cur.check_memo_by_name || '다른 사람'}님이 메모를 고쳤어요.\n\n[지금 저장된 내용]\n${cur.check_memo || '(비어 있음)'}\n\n[내가 적은 내용]\n${text.trim() || '(비어 있음)'}\n\n확인 = 내가 적은 내용으로 바꾸기 / 취소 = 저장된 내용 그대로 두기`)) return cnChkMemoSave(el, true);
+      cnChkDraft.delete(id); el.value = cur.check_memo || ''; at(); return;
+    }
+    at(); showToast('체크 할 것 저장 실패: ' + e.message);
+  }
+}
 function cnCheckRender() {
+  cnCheckRender0();
+  cnChkMemoRender();
+}
+function cnCheckRender0() {
   const d = cnState.data; if (!d) return;
   const ships = d.ships || [];
   cnShipBoardRender();
@@ -9275,16 +9315,37 @@ function cnCheckRowsForXlsx() {   // 입고 검수 표가 보여 주는 옵션 �
   if (q) groups = groups.map(g => g.sname.toLowerCase().includes(q) ? g : { ...g, show: g.show.filter(l => cnOpt(l).toLowerCase().includes(q)) }).filter(g => g.show.length);
   return groups.flatMap(g => g.show);
 }
-async function cnXlsxSave(name, title, sub, head, rows, widths, totals) {
+/* 엑셀 맨 위 '체크 할 것'(2026-12-19 대표 요청 — 인쇄해도 크게): 제목 줄 + 메모 한 줄마다 엑셀 한 줄(표 폭만큼 합친 칸). 쓴 줄 수와 높이를 돌려준다.
+   같이 인쇄 설정 = A4 가로 · 폭을 종이 한 장에 맞춤(안 그러면 합친 칸이 여러 장으로 잘림). xlsx-populate 1.21.0에는 이 설정 함수가 없어 내부 노드에 직접 넣는다(버전을 올리면 확인) */
+function cnXlsxTopMemo(ws, memos, widths) {
+  const W = widths.reduce((t, w) => t + w, 0), n = widths.length; let r = 0, total = 0;
+  const row = (text, size, style) => {
+    const units = [...text].reduce((t, c) => t + (c.charCodeAt(0) > 0x2e7f ? 2 : 1.1), 0) * size / 11 * 1.08, h = Math.min(409, Math.ceil(Math.max(1, Math.ceil(units / (W * 0.97))) * size * 1.45 + 6));
+    r++; total += h; ws.row(r).height(h);
+    ws.range(r, 1, r, n).merged(true).style({ bold: true, fontSize: size, wrapText: true, verticalAlignment: 'center', horizontalAlignment: 'left', ...style });
+    ws.cell(r, 1).value(text);
+  };
+  row('체크 할 것', 36, { fill: 'B91C1C', fontColor: 'FFFFFF' });
+  for (const m of memos) {
+    if (memos.length > 1) row('■ ' + m.name, 24, { fill: 'FEE2E2', fontColor: '7F1D1D' });
+    for (const t of m.text.split('\n')) if (t.trim()) row(t.trimEnd(), 32, { fill: 'FEF9C3', fontColor: '111827' });
+  }
+  r++;   // 표와 사이 한 줄
+  ws._sheetPrNode.children.push({ name: 'pageSetUpPr', attributes: { fitToPage: 1 }, children: [] });
+  ws._node.children.push({ name: 'pageSetup', attributes: { paperSize: 9, orientation: 'landscape', fitToWidth: 1, fitToHeight: 0 }, children: [] });
+  return { rows: r, height: total };
+}
+async function cnXlsxSave(name, title, sub, head, rows, widths, totals, memos) {
   await loadXlsxPopulate();
   const wb = await XlsxPopulate.fromBlankAsync(), ws = wb.sheet(0).name(name.slice(0, 30));
-  ws.cell(1, 1).value(title).style({ bold: true, fontSize: 14 });
-  ws.cell(2, 1).value(sub).style({ fontColor: '6b7280' });
-  head.forEach((h, i) => ws.cell(4, i + 1).value(h).style({ bold: true, fill: 'eef2ff', border: true, horizontalAlignment: 'center', wrapText: true }));
-  rows.forEach((row, ri) => row.forEach((v, ci) => { if (v !== null && v !== undefined && v !== '') ws.cell(5 + ri, ci + 1).value(v); }));
-  if (totals) totals.forEach((v, ci) => { if (v !== null && v !== undefined && v !== '') ws.cell(5 + rows.length, ci + 1).value(v).style({ bold: true, fill: 'f3f4f6' }); });
+  const top = memos && memos.length ? cnXlsxTopMemo(ws, memos, widths) : { rows: 0, height: 0 }, o = top.rows;
+  ws.cell(1 + o, 1).value(title).style({ bold: true, fontSize: 14 });
+  ws.cell(2 + o, 1).value(sub).style({ fontColor: '6b7280' });
+  head.forEach((h, i) => ws.cell(4 + o, i + 1).value(h).style({ bold: true, fill: 'eef2ff', border: true, horizontalAlignment: 'center', wrapText: true }));
+  rows.forEach((row, ri) => row.forEach((v, ci) => { if (v !== null && v !== undefined && v !== '') ws.cell(5 + o + ri, ci + 1).value(v); }));
+  if (totals) totals.forEach((v, ci) => { if (v !== null && v !== undefined && v !== '') ws.cell(5 + o + rows.length, ci + 1).value(v).style({ bold: true, fill: 'f3f4f6' }); });
   widths.forEach((w, i) => ws.column(i + 1).width(w));
-  ws.freezePanes(0, 4);
+  if (top.height <= 180) ws.freezePanes(0, 4 + o);   // 메모가 길면 머리글 고정을 안 함(고정된 줄이 화면을 다 차지해 표를 못 내림)
   const blob = await wb.outputAsync(), url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = `${name}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -9384,8 +9445,9 @@ async function cnCheckXlsx(btn) {
   const totals = ['합계', '', '', `옵션 ${rows.length}개`, '', '', '', '', '', osx.any ? osx.ordered : '', rows.reduce((t, l) => t + l.qty_sent, 0), checked.reduce((t, l) => t + l.qty_actual, 0), osx.any ? osx.net : '', checked.reduce((t, l) => t + cnSentCk(l) - l.qty_actual, 0), `미확인 ${rows.filter(l => !l._ordOnly && (l.qty_actual == null || l._unchecked)).length}개`, '', '', ...(canPrice ? ['', '', '', Math.round(rows.reduce((t, l) => t + l.qty_sent * (Number(l.unit_price) || 0), 0) * 100) / 100] : [])];
   const which = cnIsSum() ? '전체합계' : cnIsAll() ? '검수할입고' : String(((ships.get(cnState.shipId) || {}).order_round || (ships.get(cnState.shipId) || {}).title || '입고')).replace(/[\\/:*?"<>|\s]+/g, '');
   const viewNote = [cnIsSum() ? `입고 ${ships.size}건 전체를 같은 옵션끼리 합계` : cnIsAll() ? `검수 완료 전 입고 ${cnPendingShips().length}건` : (ships.get(cnState.shipId) || {}).title, cnState.filter !== 'all' ? `보기: ${({ todo: '미확인', diff: '차이 있음', def: '불량 있음', remain: '잔여 있음' })[cnState.filter] || cnState.filter}` : '', cnState.lineFilter !== 'all' ? `라인: ${({ made: 'made', normal: '일반', none: '미분류' })[cnState.lineFilter]}` : '', String(($('cn-check-q') || {}).value || '').trim() ? `찾기: ${$('cn-check-q').value.trim()}` : ''].filter(Boolean).join(' · ');
+  const memos = cnChkMemoShips().map(x => ({ name: cnShipName(x), text: cnChkMemoText(x).trim() })).filter(m => m.text);   // 맨 위 '체크 할 것'(방금 적어 아직 저장 중인 글도)
   if (btn) btn.disabled = true;
-  try { await cnXlsxSave(`중국사입_입고검수_${which}_${cnXlsxDay()}`, '중국 사입 — 입고 검수', `${viewNote} · 주문 = 주문서 수량 · 중국출고 = 입고 엑셀의 출고 수량(E열) · 잔여 = 주문 − 중국출고 · 차이 = 중국출고 − 실입고 · ${hireToday()} 저장`, head, out, [24, 11, 14, 14, 14, 8, 7, 22, 9, 8, 11, 9, 11, 11, 9, 10, 12, 24, ...(canPrice ? [10, 11, 12, 11] : [])], totals); showToast(`엑셀로 저장했어요 — 옵션 ${rows.length}개`); }
+  try { await cnXlsxSave(`중국사입_입고검수_${which}_${cnXlsxDay()}`, '중국 사입 — 입고 검수', `${viewNote} · 주문 = 주문서 수량 · 중국출고 = 입고 엑셀의 출고 수량(E열) · 잔여 = 주문 − 중국출고 · 차이 = 중국출고 − 실입고 · ${hireToday()} 저장`, head, out, [24, 11, 14, 14, 14, 8, 7, 22, 9, 8, 11, 9, 11, 11, 9, 10, 12, 24, ...(canPrice ? [10, 11, 12, 11] : [])], totals, memos); showToast(`엑셀로 저장했어요 — 옵션 ${rows.length}개${memos.length ? " · 맨 위에 '체크 할 것'" : ''}`); }
   catch (e) { showToast('엑셀 저장 실패: ' + e.message); }
   finally { if (btn) btn.disabled = false; }
 }
