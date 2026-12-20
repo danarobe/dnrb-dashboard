@@ -10039,11 +10039,13 @@ function cnMgCalc(dIn) {
     r.dueCn = r.evs.filter(e => e.k === 'mis' && e.due).map(e => e.due).sort()[0] || null;   // 출고 후 미송 K열 출고예정일(가장 빠른 것)
     r.discMis = r.rem < 0 && r.ord > 0 && r.disc > 0 && r.mis > 0 ? Math.min(-r.rem, r.disc, r.mis) : 0;   // 폐기(취소)했는데 중국 출고 후 미송엔 아직 있음(시뮬레이션 R3a)
     r.misPart = r.rem < 0 && r.ord > 0 ? Math.min(-r.rem, r.mis) : 0;   // 마이너스 가운데 '출고 후 미송에 아직 남은' 몫 — 실제로 더 온 게 아니라 중국 기록이 안 맞는 것(2026-12-17 검토: 주문 10·받음 8·미송 5)
+    r.misNow = r.mis - r.misPart;   // 화면에 보이는 '출고 후 미송' = 실제로 중국에 남은 수량(2026-12-20 대표 — 중국 시트 30, 18 보냄 → 12). 시트 숫자는 칸 아래에
+    { const a = ['misover|', 'discmis|'].map(k => markOf(k + r.okey, 'ask')).find(m => m && m.status === 'done'); r.misAns = r.misPart && a ? a : null; }   // 중국 답을 받아 닫은 것 → '중국 기록 확인' 대신 '진행 중'
     r.overQ = r.rem < 0 ? -r.rem - r.misPart : 0;   // 실제로 주문보다 더 온 수량
     r.china = r.mis - r.misPart + Math.max(0, r.rem);   // 아직 중국에 있거나 정해지지 않은 수량(주문 점검의 '미송') — 주문보다 많이 적힌 미송 몫(misPart)은 빼고
     r.wait_total = r.coming + r.fuu + r.fuw + r.china;
     r.oldCancel = r.ord < 0 && !r.ships.length && !r.misRaw && !r.closed;   // 짝 없는 취소 줄(관리 시작 전 주문의 취소) — 주문 점검이 예전 식에서 뺀다
-    r.st = r.oldCancel ? 'done' : r.rem < 0 ? (r.swapN ? 'swap' : r.fuo >= -r.rem ? 'prog' : r.misPart >= -r.rem ? 'pend' : r.dupShip >= r.overQ ? 'dup' : 'over')
+    r.st = r.oldCancel ? 'done' : r.rem < 0 ? (r.swapN ? 'swap' : r.fuo >= -r.rem ? 'prog' : r.misPart >= -r.rem ? (!r.misAns ? 'pend' : r.wait_total > 0 ? 'prog' : 'done') : r.dupShip >= r.overQ ? 'dup' : 'over')
       : r.rem > 0 ? (r.swapN ? 'swap' : r.drop ? 'pend' : !r.seen && !r.prevMis ? 'unref' : r.wait ? 'wait' : 'pend')
       : r.after > 0 ? 'prog' : r.auto > 0 ? 'auto' : 'done';
   }
@@ -10116,6 +10118,8 @@ function cnMgStHtml(r) {
   if (r.fuu) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;" title="보냈는데 덜 들어온 수량 — 폐기·환불도 입고 검수 › 추후 체크에서 정해요">추후 체크 상태 미정 ${fmt(r.fuu)} · 입고 검수에서</div>`;
   if (r.fuw) h += `<div class="cn-sub" style="color:#1d4ed8;" title="교환대기·추가입고대기 — 입고 검수 › 추후 체크에서 정해요">덜 온 ${fmt(r.fuw)} 기다림 · 입고 검수에서</div>`;
   if (r.fuo) h += `<div class="cn-sub" style="color:#c2410c;font-weight:700;" title="실입고가 출고 수량보다 많아요 — 입고 검수 추후 체크에서 [인정]">실입고 더 옴 ${fmt(r.fuo)} · 입고 검수에서</div>`;
+  if (r.misAns) h += `<div class="cn-sub" style="color:#15803d;white-space:normal;max-width:220px;">중국 답: ${escHtml(r.misAns.answer || '')}</div>`;
+  else if (r.misPart && !r.discMis) h += `<div class="cn-sub" style="color:#b45309;">중국 시트에 ${fmt(r.misPart)}장 많게 적힘</div>`;
   if (r.discMis) h += `<div class="cn-sub" style="color:#b45309;font-weight:700;">폐기했는데 중국 미송에 ${fmt(r.discMis)}</div>`;
   if (r.oldCancel) h += `<div class="cn-sub" title="이 날짜 이후 같은 옵션 주문이 없어 관리 시작(12/14) 전 주문의 취소로 봐요">예전 주문 취소 줄 ${fmt(-r.ord)} · 주문 점검에서 뺌</div>`;
   if (r.recheck) h += `<div class="cn-sub" style="color:#7c2d12;font-weight:700;">정리 다시 보기 (확인할 것)</div>`;
@@ -10198,7 +10202,7 @@ function cnMgAskHtml(c) {
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;"><b style="color:#3730a3;font-size:.9rem;"><i class="fa-solid fa-circle-question"></i> 중국에 물어볼 것 ${fmt(items.length)}</b><span class="cn-sub">중국 답이 있어야 풀리는 것 — 자동으로 찾은 것은 다음 출고서에서 맞춰지면 저절로 사라져요</span>
       ${items.length ? `<button class="toggle-btn" style="margin-left:auto;font-size:.74rem;" onclick="cnMgAskCopy()" title="아직 안 물어본 것을 위챗에 붙여 넣기 좋게 복사해요"><i class="fa-regular fa-copy"></i> 목록 복사</button>` : ''}</div>
     ${items.length ? `<div class="table-wrap"><table class="cn-tbl" style="width:100%;font-size:.78rem;"><thead><tr><th style="text-align:left;">품번 · 옵션 · 주문일</th><th style="text-align:left;">무엇이 이상한지</th><th>상태</th><th></th></tr></thead><tbody>${items.map(row).join('')}</tbody></table></div>` : '<div class="cn-sub" style="padding:4px 0;">지금은 물어볼 것이 없어요. 표의 <i class="fa-regular fa-comment"></i> 버튼으로 직접 넣을 수 있어요.</div>'}
-    ${done.length ? `<details style="margin-top:6px;font-size:.76rem;"><summary style="cursor:pointer;color:#4f46e5;font-weight:700;">해결된 것 ${fmt(done.length)}</summary>${done.map(x => `<div style="padding:3px 0;border-bottom:1px dashed #e5e7eb;">${lab(x)} — ${escHtml(x.text)}${x.healed ? ' <span class="cn-sub">· 출고서로 맞춰짐</span>' : ''}${x.ask && x.ask.answer ? `<div class="cn-sub">중국 답: ${escHtml(x.ask.answer)} (${who(x.ask)})</div>` : ''}${can && x.ask && !x.healed ? ` <button class="toggle-btn" style="font-size:.68rem;padding:1px 7px;" data-key="${escHtml(x.ask.okey)}" onclick="cnMgReopen(${Number(x.ask.id)})">다시 열기</button>` : ''}</div>`).join('')}</details>` : ''}
+    ${done.length ? `<details style="margin-top:6px;font-size:.76rem;"><summary style="cursor:pointer;color:#4f46e5;font-weight:700;">해결된 것 ${fmt(done.length)}</summary>${done.map(x => `<div style="padding:3px 0;border-bottom:1px dashed #e5e7eb;">${lab(x)} — ${escHtml(x.text)}${x.healed ? ' <span class="cn-sub">· 출고서로 맞춰짐</span>' : ''}${x.r ? `<div class="cn-sub" style="color:#0369a1;">지금 수량: 주문 ${fmt(x.r.ord)} = 입고 완료 ${fmt(x.r.done)} · 입고 예정 ${fmt(x.r.coming)} · 중국에 남음 ${fmt(x.r.misNow)}${x.r.fuu + x.r.fuw ? ` · 추후 체크 ${fmt(x.r.fuu + x.r.fuw)}` : ''}${x.r.closed + x.r.auto ? ` · 정리 ${fmt(x.r.closed + x.r.auto)}` : ''}${x.r.rem > 0 ? ` · 남음 ${fmt(x.r.rem)}` : ''} <button class="toggle-btn" style="font-size:.68rem;padding:1px 7px;" data-k="${escHtml(x.r.okey)}" onclick="cnMgGo(this.dataset.k)">표에서 보기</button></div>` : ''}${x.ask && x.ask.answer ? `<div class="cn-sub">중국 답: ${escHtml(x.ask.answer)} (${who(x.ask)})</div>` : ''}${can && x.ask && !x.healed ? ` <button class="toggle-btn" style="font-size:.68rem;padding:1px 7px;" data-key="${escHtml(x.ask.okey)}" onclick="cnMgReopen(${Number(x.ask.id)})">다시 열기</button>` : ''}</div>`).join('')}</details>` : ''}
   </div>`;
 }
 function cnMgRender() {
@@ -10222,7 +10226,7 @@ function cnMgRender() {
       admgrTile(admgrDot('#f97316') + '아직 안 온 수량', `${fmt(sum(all, 'wait_total'))}장`, false)
       + admgrTile(admgrDot('#0ea5e9') + '입고 예정 (검수 대기)', `${fmt(sum(all, 'coming'))}장`, false)
       + admgrTile(admgrDot('#c2410c') + '추후 체크', `${fmt(sum(all, 'fuu') + sum(all, 'fuw'))}장 <span style="font-size:.72rem;color:#6b7280;">상태 미정 ${fmt(sum(all, 'fuu'))}</span>`, false)
-      + admgrTile(admgrDot('#f59e0b') + '출고 후 미송', `${fmt(sum(all, 'mis'))}장`, false)
+      + admgrTile(admgrDot('#f59e0b') + '출고 후 미송', `${fmt(sum(all, 'misNow'))}장`, false)
       + admgrTile(admgrDot('#7c3aed') + '미반영', `${fmt(pos(all.filter(r => r.st === 'unref'), 'rem'))}장 <span style="font-size:.72rem;color:#6b7280;">${fmt(all.filter(r => r.st === 'unref').length)}줄</span>`, false)
       + admgrTile(admgrDot('#6b7280') + '자동 정리 (결제 안 됨)', `${fmt(sum(all, 'auto'))}장`, false)}</div>`;
   $('cn-mg-chips').innerHTML = [['todo', '확인할 것'], ['prog', '진행 중'], ['unref', '미반영'], ['done', '완료'], ['noeta', '출고 예정일 미기입'], ['all', '전체']].map(([k, label]) => `<button class="${cnMgState.filter === k ? 'active' : ''}" onclick="cnMgState.filter='${k}';cnMgRender()">${label} ${fmt(all.filter(CN_MG_PASS[k]).length)}</button>`).join('');
@@ -10237,10 +10241,10 @@ function cnMgRender() {
   let html = `<div class="table-wrap"><table class="cn-tbl" style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">품번 / 옵션 · 주문일</th><th>주문<div class="cn-sub">주문서</div></th><th>입고 완료<div class="cn-sub">검수 완료</div></th><th>입고 예정<div class="cn-sub">검수 대기</div></th><th>추후 체크<div class="cn-sub">덜 온 수량</div></th><th>출고 후 미송<div class="cn-sub">중국에 남음</div></th><th>정리<div class="cn-sub">폐기·환불·인정</div></th><th style="text-align:left;">중국 출고 예정<div class="cn-sub">→ 사무실 도착</div></th><th style="text-align:left;">상태</th><th></th></tr></thead><tbody>`;
   for (const n of names) {
     const rs = groups.get(n).sort((a, b) => (a.color + a.size).localeCompare(b.color + b.size) || a.date.localeCompare(b.date)), s = k => rs.reduce((t, r) => t + r[k], 0);
-    html += `<tr style="background:#f8f9ff;cursor:pointer;" data-s="${escHtml(n)}" onclick="cnMgOpen(this.dataset.s)"><td style="text-align:left;white-space:normal;"><div style="display:flex;align-items:center;gap:6px;">${cnThumbHtml(n)}<div style="min-width:0;"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><b style="font-weight:800;">${escHtml(n)}</b><span class="cn-sub">${rs.length}줄</span>${cnWxChipHtml(n)}<span class="cn-sub" style="color:#4f46e5;"><i class="fa-solid fa-timeline"></i> 내역</span></div>${(nm => nm.length ? `<div class="cn-sub" style="color:#0f766e;white-space:normal;" title="카페24 상품명"><i class="fa-solid fa-store"></i> ${escHtml(nm.join(' / '))}</div>` : '')(cnMgC24Names(n))}</div></div></td>${num(s('ord'))}${num(s('done'))}${num(s('coming'))}${num(s('fuu') + s('fuw'))}${num(s('mis'))}${num(s('closed') + s('auto'))}<td></td><td></td><td></td></tr>`;
+    html += `<tr style="background:#f8f9ff;cursor:pointer;" data-s="${escHtml(n)}" onclick="cnMgOpen(this.dataset.s)"><td style="text-align:left;white-space:normal;"><div style="display:flex;align-items:center;gap:6px;">${cnThumbHtml(n)}<div style="min-width:0;"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><b style="font-weight:800;">${escHtml(n)}</b><span class="cn-sub">${rs.length}줄</span>${cnWxChipHtml(n)}<span class="cn-sub" style="color:#4f46e5;"><i class="fa-solid fa-timeline"></i> 내역</span></div>${(nm => nm.length ? `<div class="cn-sub" style="color:#0f766e;white-space:normal;" title="카페24 상품명"><i class="fa-solid fa-store"></i> ${escHtml(nm.join(' / '))}</div>` : '')(cnMgC24Names(n))}</div></div></td>${num(s('ord'))}${num(s('done'))}${num(s('coming'))}${num(s('fuu') + s('fuw'))}${num(s('misNow'))}${num(s('closed') + s('auto'))}<td></td><td></td><td></td></tr>`;
     for (const r of rs) {
       const fuSub = r.fuu || r.fuw ? `<div class="cn-sub">${r.fuu ? `<span style="color:#c2410c;">미정 ${fmt(r.fuu)}</span> ` : ''}${r.fuw ? `<span style="color:#1d4ed8;">올 예정 ${fmt(r.fuw)}</span>` : ''}</div>` : '';
-      html += `<tr><td style="text-align:left;padding-left:30px;cursor:pointer;white-space:normal;min-width:190px;" data-s="${escHtml(r.sname)}" onclick="cnMgOpen(this.dataset.s)">${cnMgRowLabel(r)}${(o => o ? ` <span style="display:inline-block;font-size:.72rem;color:#0f766e;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:0 5px;margin-left:2px;" title="카페24와 연동된 옵션(셀메이트 옵션 이름)">카페24 ${escHtml(o)}</span>` : '')(cnMgC24Opt(r, c24m))}${r.ordColors.size ? `<div class="cn-sub">주문서: ${escHtml([...r.ordColors].join('·'))}</div>` : ''}</td>${num(r.ord)}${num(r.done)}${num(r.coming)}${num(r.fuu + r.fuw, fuSub)}${num(r.mis, cnMgDueHtml(r))}<td style="text-align:right;" title="${escHtml(cnMgClosedTip(r))}">${r.closed + r.auto ? fmt(r.closed + r.auto) : '<span style="color:#d1d5db;">0</span>'}${r.auto ? `<div class="cn-sub">자동 ${fmt(r.auto)}</div>` : ''}</td><td style="text-align:left;white-space:nowrap;">${cnMgEtaHtml(r)}</td><td style="text-align:left;">${cnMgStHtml(r)}</td><td style="text-align:right;white-space:nowrap;">${cnMgBtnHtml(r)}</td></tr>`;
+      html += `<tr><td style="text-align:left;padding-left:30px;cursor:pointer;white-space:normal;min-width:190px;" data-okey="${escHtml(r.okey)}" data-s="${escHtml(r.sname)}" onclick="cnMgOpen(this.dataset.s)">${cnMgRowLabel(r)}${(o => o ? ` <span style="display:inline-block;font-size:.72rem;color:#0f766e;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:0 5px;margin-left:2px;" title="카페24와 연동된 옵션(셀메이트 옵션 이름)">카페24 ${escHtml(o)}</span>` : '')(cnMgC24Opt(r, c24m))}${r.ordColors.size ? `<div class="cn-sub">주문서: ${escHtml([...r.ordColors].join('·'))}</div>` : ''}</td>${num(r.ord)}${num(r.done)}${num(r.coming)}${num(r.fuu + r.fuw, fuSub)}${num(r.misNow, (r.misPart ? `<div class="cn-sub" style="color:#b45309;" title="중국이 '출고 후 미송' 시트에 적은 숫자 — 주문보다 많아서 ${fmt(r.misPart)}장을 빼고 세요">중국 시트엔 ${fmt(r.mis)}</div>` : '') + cnMgDueHtml(r))}<td style="text-align:right;" title="${escHtml(cnMgClosedTip(r))}">${r.closed + r.auto ? fmt(r.closed + r.auto) : '<span style="color:#d1d5db;">0</span>'}${r.auto ? `<div class="cn-sub">자동 ${fmt(r.auto)}</div>` : ''}</td><td style="text-align:left;white-space:nowrap;">${cnMgEtaHtml(r)}</td><td style="text-align:left;">${cnMgStHtml(r)}</td><td style="text-align:right;white-space:nowrap;">${cnMgBtnHtml(r)}</td></tr>`;
     }
   }
   list.innerHTML = html + '</tbody></table></div>' + ask;
@@ -10305,10 +10309,10 @@ async function cnMgXlsx(btn) {
   const out = [], c24m = cnMgC24Map();
   for (const n of names) {
     const rs = groups.get(n).sort((a, b) => (a.color + a.size).localeCompare(b.color + b.size) || a.date.localeCompare(b.date)), s = k => rs.reduce((t, r) => t + r[k], 0);
-    out.push({ head: true, v: [n, `${rs.length}줄`, cnMgC24Names(n).join(' / '), '', s('ord'), s('done'), s('coming'), s('fuu') + s('fuw'), s('mis'), s('closed') + s('auto'), '', '', ''] });
+    out.push({ head: true, v: [n, `${rs.length}줄`, cnMgC24Names(n).join(' / '), '', s('ord'), s('done'), s('coming'), s('fuu') + s('fuw'), s('misNow'), s('closed') + s('auto'), '', '', ''] });
     for (const r of rs) {
       const v = r.eta ? String(r.eta.ship_plan || '').slice(0, 10) : '', a = v ? cnSchedArrive(v) : r.dueCn ? cnSchedArrive(r.dueCn) : null;
-      out.push({ v: [r.sname, cnMgOpt(r), cnMgC24Opt(r, c24m), md(r.date), r.ord, r.done, r.coming, r.fuu + r.fuw, r.mis, r.closed + r.auto, v ? cnMdW(v) : r.dueCn ? `(중국 출고서) ${cnMdW(r.dueCn)}` : '', a ? cnMdW(a.office) : '', txt(cnMgStHtml(r))] });
+      out.push({ v: [r.sname, cnMgOpt(r), cnMgC24Opt(r, c24m), md(r.date), r.ord, r.done, r.coming, r.fuu + r.fuw, r.misNow, r.closed + r.auto, v ? cnMdW(v) : r.dueCn ? `(중국 출고서) ${cnMdW(r.dueCn)}` : '', a ? cnMdW(a.office) : '', txt(cnMgStHtml(r))] });
     }
   }
   if (btn) btn.disabled = true;
@@ -10345,9 +10349,9 @@ function cnMgOpen(sname) {
   $('cn-flow-title').textContent = `${sname} — 주문별 미송 내역 (${cnMgMd(CN_MG_FROM)} 주문부터)`;
   $('cn-flow-body').innerHTML = rs.map(r => `<div style="border:1.5px solid #e5e7eb;border-radius:12px;padding:10px 12px;margin-bottom:10px;">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;"><b style="font-size:.9rem;color:#1e1b4b;">${cnMgRowLabel(r)}</b>
-        <span style="font-size:.76rem;color:#374151;">주문 ${fmt(r.ord)} − 입고 완료 ${fmt(r.done)} − 입고 예정 ${fmt(r.coming)} − 추후 체크 ${fmt(r.fuu + r.fuw)} − 출고 후 미송 ${fmt(r.mis)} − 정리 ${fmt(r.closed + r.auto)} = <b>${r.rem < 0 ? '−' + fmt(-r.rem) : fmt(r.rem)}</b></span>
+        <span style="font-size:.76rem;color:#374151;">주문 ${fmt(r.ord)} − 입고 완료 ${fmt(r.done)} − 입고 예정 ${fmt(r.coming)} − 추후 체크 ${fmt(r.fuu + r.fuw)} − 출고 후 미송 ${fmt(r.misNow)}${r.misPart ? `(중국 시트엔 ${fmt(r.mis)})` : ''} − 정리 ${fmt(r.closed + r.auto)} = <b>${(v => v < 0 ? '−' + fmt(-v) : fmt(v))(r.rem + r.misPart)}</b></span>
         <span style="font-size:.76rem;">${cnMgStHtml(r)}</span><span style="margin-left:auto;">${cnMgBtnHtml(r)}</span></div>
-      <div class="table-wrap"><table class="cn-tbl" style="width:100%;font-size:.76rem;"><tbody>${r.evs.filter(e => e.k === 'sh' || e.qty).slice().sort((a, b) => ORD[a.k] - ORD[b.k] || day0(a).localeCompare(day0(b))).map(evHtml).join('')}${r.auto ? `<tr><td></td><td style="text-align:left;color:#6b7280;font-weight:700;">자동 정리</td><td style="text-align:left;">중국이 닫음 · 결제 안 됨${r.acked ? ` · 확인 ${escHtml(r.ack.created_by_name || '')}` : ' · 확인 전'}</td><td style="text-align:right;font-weight:800;">−${fmt(r.auto)}</td></tr>` : ''}</tbody></table></div></div>`).join('')
+      <div class="table-wrap"><table class="cn-tbl" style="width:100%;font-size:.76rem;"><tbody>${r.evs.filter(e => e.k === 'sh' || e.qty).slice().sort((a, b) => ORD[a.k] - ORD[b.k] || day0(a).localeCompare(day0(b))).map(evHtml).join('')}${r.misPart ? `<tr><td></td><td style="text-align:left;color:#b45309;font-weight:700;">중국 시트가 많은 몫</td><td style="text-align:left;">주문보다 많게 적혀서 빼고 세요 → 남은 건 ${fmt(r.misNow)}장</td><td style="text-align:right;font-weight:800;">+${fmt(r.misPart)}</td></tr>` : ''}${r.auto ? `<tr><td></td><td style="text-align:left;color:#6b7280;font-weight:700;">자동 정리</td><td style="text-align:left;">중국이 닫음 · 결제 안 됨${r.acked ? ` · 확인 ${escHtml(r.ack.created_by_name || '')}` : ' · 확인 전'}</td><td style="text-align:right;font-weight:800;">−${fmt(r.auto)}</td></tr>` : ''}</tbody></table></div></div>`).join('')
     + `<div style="font-size:.72rem;color:#6b7280;">자동 정리 = 중국이 그 주문을 '출고완료'로 닫고 출고 후 미송에도 없을 때 덜 나온 수량(결제도 출고 수량만) · 추후 체크 = 입고 검수에서 실입고가 덜 온 수량</div>`;
   $('cn-flow-modal').style.display = 'flex';
 }
@@ -10435,7 +10439,12 @@ async function cnMgAsked(key) {
 async function cnMgAnswer(key) {
   const x = cnMgAskFind(key); if (!x) return;
   const a = prompt(`중국 답을 적어 주세요 — 적으면 '해결'로 닫혀요\n${x.text}`, (x.ask && x.ask.answer) || ''); if (a == null || !a.trim()) return;
-  try { let id = x.ask && x.ask.id; if (!id) { const r = await cnMgMark({ op: 'ask', okey: key, issue: x.text, status: 'asked', ...(x.r ? cnMgBody(x.r) : {}) }); id = r.mark.id; } await cnMgMark({ op: 'ask_upd', id, status: 'done', answer: a.trim() }); cnMgRefresh(); showToast('해결로 닫았어요'); } catch (e) { showToast('적지 못했어요: ' + e.message); }
+  try { let id = x.ask && x.ask.id; if (!id) { const r = await cnMgMark({ op: 'ask', okey: key, issue: x.text, status: 'asked', ...(x.r ? cnMgBody(x.r) : {}) }); id = r.mark.id; } await cnMgMark({ op: 'ask_upd', id, status: 'done', answer: a.trim() }); cnMgRefresh(); { const r = x.r && cnMgRow(x.r.okey); showToast(r && r.wait_total > 0 ? `해결로 닫았어요 — ${[r.coming ? `입고 예정 ${fmt(r.coming)}장` : '', r.fuu + r.fuw ? `추후 체크 ${fmt(r.fuu + r.fuw)}장` : '', r.china ? `중국에 남은 ${fmt(r.china)}장` : ''].filter(Boolean).join(' · ')}은 표의 '전체'에서 볼 수 있어요` : '해결로 닫았어요'); } } catch (e) { showToast('적지 못했어요: ' + e.message); }
+}
+function cnMgGo(key) {   // '해결된 것'에서 그 주문 줄로 — 칩을 '전체'로, 찾기를 비우고 그 줄을 화면 가운데에
+  cnMgState.filter = 'all'; if ($('cn-mg-q')) $('cn-mg-q').value = ''; cnMgRender();
+  const td = [...$('cn-mg-list').querySelectorAll('td[data-okey]')].find(x => x.dataset.okey === key); if (!td) { showToast('표에서 찾지 못했어요'); return; }
+  const tr = td.closest('tr'); setTimeout(() => { tr.scrollIntoView({ block: 'center' }); tr.style.outline = '2px solid #4f46e5'; setTimeout(() => { tr.style.outline = ''; }, 2500); }, 120);
 }
 async function cnMgReopen(id) { try { await cnMgMark({ op: 'ask_upd', id, status: 'asked' }); cnMgRefresh(); } catch (e) { showToast('바꾸지 못했어요: ' + e.message); } }
 async function cnMgAskCopy() {
