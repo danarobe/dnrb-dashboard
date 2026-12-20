@@ -2535,7 +2535,7 @@ Deno.serve(async (req) => {
     //   cn_vendor POST — 사입상품명별 거래처명 수동 입력 (관리자·MD, 2026-10-01 — 입고 건 단위가 아니라 상품마다)
     //   cn_thumbs POST {get:[사입상품명…]} — 그 상품들의 작은 사진(전원, 한 번에 200개 — 화면에 보이는 것만 받게)
     //             POST {thumbs:{사입상품명:dataURL}} — 사진 저장(관리자·MD, 상품당 1장 — 같은 이름은 덮어씀). 목록과 따로 불러 표를 늦추지 않는다 (2026-10-02)
-    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
+    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
       // 관리자 + MD + 물류팀. **CS팀은 볼 필요 없음(2026-10-02 사용자 지정)** — 서버 역할은 logistics→cs로 합쳐져 있어 원래 역할을 다시 본다(soldoutRoleOk와 같은 방식)
       // 미송 확인 목록만 CS팀에도 열림(2026-10-26 사용자 요청 — "미송 확인은 물류팀과 CS팀도") — 그 밖의 중국 사입 자료는 그대로 CS 제외
       // 물류팀도 서버 역할은 cs라 원래 역할을 다시 읽는다(soldoutRoleOk) — 진짜 CS팀만 '보기 전용'
@@ -3431,6 +3431,16 @@ Deno.serve(async (req) => {
         const keep = ((await sbRest("cn_after_misong?select=id&order=id.desc&limit=3")) ?? []) as Record<string, any>[];
         if (keep.length === 3) await sbRest(`cn_after_misong?id=lt.${Number(keep[2].id)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => null);
         return json({ ok: true, after_misong: { id: saved.id, file_name: saved.file_name, sheet_name: saved.sheet_name, base_date: saved.base_date, rows: saved.rows, uploaded_by_name: saved.uploaded_by_name, uploaded_at: saved.uploaded_at } });
+      }
+      // 지금 쓰는(가장 최근) '출고 후 미송' 지우기(2026-12-20) — 입고 엑셀을 지울 때 같은 파일의 시트도 같이, 미송 관리 탭 [지우기]. 화면이 본 것이 가장 최근 것이 아니면 409(다른 사람이 그 사이 새로 올림)
+      if (action === "cn_am_del") {
+        if (!canEdit) return json({ error: "출고 후 미송 지우기는 관리자·MD만 할 수 있어요" }, 403);
+        const id = Number(b.id);
+        if (!Number.isInteger(id) || id < 1) return json({ error: "지울 '출고 후 미송' 번호가 올바르지 않아요" }, 400);
+        const [last] = ((await sbRest("cn_after_misong?select=id&order=id.desc&limit=1")) ?? []) as Record<string, any>[];
+        if (!last || Number(last.id) !== id) return json({ error: "그 사이 '출고 후 미송'이 바뀌었어요 — 새로 불러온 내용을 확인해 주세요" }, 409);
+        const gone = ((await sbRest(`cn_after_misong?id=eq.${id}`, { method: "DELETE" })) ?? []) as unknown[];
+        return json({ ok: true, deleted: gone.length });
       }
       if (action === "cn_upload") {
         if (!canEdit) return json({ error: "엑셀 올리기는 관리자·MD만 할 수 있어요" }, 403);
