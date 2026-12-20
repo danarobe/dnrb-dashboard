@@ -4245,7 +4245,7 @@ const cnCsOnly = () => !!SESSION && SESSION.role === 'cs';   // CS팀 = '미송 
 // CS팀 보기 전용(2026-11-05 사용자 요청 "입고 검수를 CS팀도 보게, 대신 아무것도 편집 못 하게"): 서버가 저장을 막고(진짜 보호), 화면은 저장하는 칸·버튼을 잠그거나 숨긴다.
 //   저장 함수를 부르는 입력칸·체크칸은 잠그고(값은 보임), 버튼·파일 고르기는 숨긴다. 보기용(펼치기·흐름 보기·사진 크게·엑셀 내려받기)은 그대로.
 //   새 저장 기능을 만들면 이 목록(CN_WRITE_FN)에도 함수 이름을 넣을 것.
-const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ChkMemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
+const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ChkMemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|AmPick|AmDelete|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
 function cnViewLock() {
   if (!cnCsOnly()) return;
   document.querySelectorAll('[onclick],[onchange],[oninput],[onkeydown]').forEach(el => {
@@ -8553,14 +8553,18 @@ async function cnShipEdit() {
 }
 async function cnShipDelete() {
   const ship = (cnState.data.ships || []).find(x => x.id === cnState.shipId); if (!ship) return;
-  const ls = cnShipLines(), n = ls.filter(l => l.qty_actual != null).length, nFu = ls.filter(l => l.fu_status || Number(l.gap_closed)).length;
+  const am = cnAmOfShip(ship), ls = cnShipLines(), n = ls.filter(l => l.qty_actual != null).length, nFu = ls.filter(l => l.fu_status || Number(l.gap_closed)).length;
   // 미송 관리에 주는 영향(2026-12-17 — 입고 엑셀을 지우고 다시 올리는 경우): 이 입고의 주문 줄은 다시 미반영·진행 중으로, 그 줄에 한 미송 관리 정리는 남는다
   let mgMsg = '';
   try { const mine = new Set(ls.filter(l => l.order_date && String(l.order_date).slice(0, 10) >= CN_MG_FROM).map(l => l.id));
     if (mine.size) { const rs = cnMgCalc().rows.filter(r => r.ships.some(e => mine.has(e.line.id))), nd = rs.reduce((t, r) => t + r.evs.filter(e => e.k === 'disc').length, 0);
       mgMsg = `\n\n미송 관리: 이 입고의 주문 ${rs.length}줄이 다시 '미반영·진행 중'으로 돌아가요.${nd ? ` 그 줄에 해 둔 폐기·인정 ${nd}건은 남아서, 다시 올린 내용과 안 맞으면 '다시 볼 정리'로 떠요.` : ''}` } } catch (e) { /* 그대로 */ }
-  if (!confirm(`"${ship.title}" 입고 건을 지울까요?\n옵션 줄과 적어 둔 실제 수량${n ? ` ${n}개` : ''}·메모${nFu ? `·추후 체크 상태(옵션 바뀜 인정 포함) ${nFu}줄` : ''}이 모두 지워지고 되돌릴 수 없어요. 같은 출고를 다시 올리면 검수를 다시 적어야 해요.${mgMsg}`)) return;
-  try { await cnPost('cn_ship', { id: ship.id, delete: true }); showToast('입고 건을 지웠어요'); cnState.shipId = 'all'; cnState.costShipId = null; cnState.loading = false; cnLoad(false); }
+  if (!confirm(`"${ship.title}" 입고 건을 지울까요?\n옵션 줄과 적어 둔 실제 수량${n ? ` ${n}개` : ''}·메모${nFu ? `·추후 체크 상태(옵션 바뀜 인정 포함) ${nFu}줄` : ''}이 모두 지워지고 되돌릴 수 없어요. 같은 출고를 다시 올리면 검수를 다시 적어야 해요.${mgMsg}${am ? `\n\n같은 파일로 저장된 '출고 후 미송'(기준 ${cnMgMd(am.base_date)} 출고, ${fmt((am.rows || []).length)}줄)도 같이 지워요 — 미송 관리는 ${cnAmBackTxt()}.` : ''}`)) return;
+  try {
+    await cnPost('cn_ship', { id: ship.id, delete: true });
+    let msg = '입고 건을 지웠어요';
+    if (am) { try { await cnPost('cn_am_del', { id: am.id }); cnMgState.skipped = []; msg = "입고 건과 같은 파일의 '출고 후 미송'을 지웠어요"; } catch (e2) { msg = `입고 건은 지웠지만 '출고 후 미송'은 지우지 못했어요(${e2.message}) — 미송 관리에서 [지우기]를 눌러 주세요`; } }
+    showToast(msg); cnState.shipId = 'all'; cnState.costShipId = null; cnState.loading = false; cnLoad(false); }
   catch (e) { showToast('삭제 실패: ' + e.message); }
 }
 
@@ -9784,7 +9788,7 @@ function cnXlDate(v, ref) {
   if (typeof v === 'number' && v > 30000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
   const t = String(v == null ? '' : v).trim(); if (!t) return null;
   const iso = t.match(/^(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
-  const m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일?/) || t.match(/^(\d{1,2})[.\/](\d{1,2})(?!\d)/); if (!m) return null;
+  const m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일?/) || t.match(/^(\d{1,2})\s*[.\/]\s*(\d{1,2})(?!\d)/); if (!m) return null;
   const mo = Number(m[1]), da = Number(m[2]); if (!(mo >= 1 && mo <= 12 && da >= 1 && da <= 31)) return null;
   const r = String(ref || cnToday()), ry = Number(r.slice(0, 4)), rm = Number(r.slice(5, 7));
   const y = mo - rm > 6 ? ry - 1 : rm - mo > 6 ? ry + 1 : ry;   // 기준 달과 반년 넘게 떨어지면 앞·뒤 해(12월 기준의 1월 = 다음 해)
@@ -9801,6 +9805,13 @@ function cnAmBaseDate(sheets) {
   }
   return best;
 }
+// K열이 숫자로 온 것 → 날짜(2026-12-20 대표 요청 — '12월 17일'·'12.17' 둘 다). 46373 = 날짜 서식 칸, 12.17 = 점으로 적은 날짜.
+//   엑셀은 '12.20'을 숫자로 적으면 12.2로 저장해 12/2와 구분이 안 된다 → 소수 한 자리면 기준 출고일(base)과 같거나 뒤인 쪽, 둘 다 지났으면 늦은 쪽
+function cnDueNum(v, base) {
+  const d = cnXlDate(v, base), m = String(v).match(/^(\d{1,2})\.([123])$/); if (!m || !d) return d;
+  const d0 = Number(m[1]) === 2 && m[2] === '3' ? null : cnXlDate(`${m[1]}.${m[2]}0`, base);
+  return d0 && base && d < base ? d0 : d;
+}
 // '출고 후 미송' 시트 읽기(2026-12-16 대표 설명): A 주문날짜 · B 품번 · D 색상 · E 사이즈 · F 수량 · G 단가(읽지 않음) · K 출고예정일. 머리글 이름으로 열을 찾고 못 찾으면 그 자리.
 function cnAmParse(grid, base) {
   const txt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
@@ -9815,7 +9826,7 @@ function cnAmParse(grid, base) {
   for (let r = hr + 1; r < grid.length; r++) {
     const row = grid[r] || [], nm = txt(row[col.name]);
     if (/^款号$/.test(nm)) continue;   // 중국어 머리글 줄
-    const a = row[col.od], k = txt(row[col.due]);
+    const a = row[col.od], kv = row[col.due], k = txt(typeof kv === 'number' ? cnDueNum(kv, base) || kv : kv);   // 날짜 서식 칸은 숫자(46378 = 12/22)로 온다 — 글자로 바꾸기 전에 날짜로(2026-12-20 고침, 예전엔 '46378'이 그대로 꼬리표로 남았다)
     if (txt(a)) od = cnXlDate(a, base);
     if (nm) { cur = nm; blockDue = k; }   // 묶음 첫 줄(품번이 적힌 줄)의 K = 그 묶음 전체
     const qRaw = row[col.qty], q = typeof qRaw === 'number' ? qRaw : /^\d+$/.test(txt(qRaw)) ? Number(txt(qRaw)) : null;
@@ -9827,6 +9838,28 @@ function cnAmParse(grid, base) {
     if (!od) skipped.push(`${r + 1}행 (${cur}): 주문날짜(A열)를 읽지 못함 — 미송 관리에서 빠져요`);
   }
   return { rows, skipped, headerFound: hr >= 0, qty: rows.reduce((t, x) => t + x.qty, 0) };
+}
+// 이미 저장된 '출고 후 미송' 줄 가운데 출고 예정일이 엑셀 날짜 숫자 글자('46378')로 남은 것 → 날짜로 읽는다(2026-12-20)
+function cnAmDue(r) {
+  const n = String(r.note || '').trim();
+  if (!r.due && /^\d{5}$/.test(n)) { const x = cnXlDate(Number(n)); if (x) return { due: x, note: null }; }
+  return { due: r.due || null, note: r.note || null };
+}
+// 이 입고와 같은 파일로 저장된 (지금 쓰는) '출고 후 미송' — 입고를 지울 때 같이 지운다(2026-12-20 대표 신고 "입고 엑셀을 지웠는데 미송 관리에 남아 있다").
+//   같은 파일의 다른 시트 입고가 남아 있으면, 지우는 입고가 그 미송의 기준 출고일일 때만.
+function cnAmOfShip(ship) {
+  const d = cnState.data || {}, am = d.after_misong, f = x => String(x || '').split(' › ')[0].normalize('NFC').trim(), me = f(ship.file_name);
+  if (!am || !me || me !== f(am.file_name)) return null;
+  const others = (d.ships || []).some(x => x.id !== ship.id && f(x.file_name) === me);
+  return !others || String(ship.ship_date || '').slice(0, 10) === String(am.base_date).slice(0, 10) ? am : null;
+}
+const cnAmBackTxt = () => { const p = (cnState.data || {}).after_misong_prev; return p ? `그 전에 올린 것(기준 ${cnMgMd(p.base_date)} 출고)으로 돌아가요` : "'출고 후 미송'이 없는 상태가 돼요"; };
+async function cnAmDelete() {   // 미송 관리 탭의 '출고 후 미송' [지우기] — 지금 쓰는 것(가장 최근)만
+  const am = (cnState.data || {}).after_misong; if (!am) return;
+  if (!confirm(`지금 쓰는 '출고 후 미송'을 지울까요?\n\n· ${am.file_name || ''} (기준 ${cnMgMd(am.base_date)} 출고, ${fmt((am.rows || []).length)}줄)\n\n지우면 미송 관리와 주문 점검이 ${cnAmBackTxt()}. 입고·주문서·폐기 기록은 그대로예요. 다시 쓰려면 파일을 다시 올려야 해요.`)) return;
+  try { await cnPost('cn_am_del', { id: am.id }); cnMgState.skipped = []; showToast("'출고 후 미송'을 지웠어요"); }
+  catch (e) { showToast('지우지 못했어요: ' + e.message); if (e.status !== 409) return; }
+  cnState.loading = false; cnLoad(false);
 }
 // 출고서 파일(엑셀 한 개)에서 '출고 후 미송' 시트를 찾아 읽는다 — 없으면 null
 function cnAmFromWb(wb, XLSX, sheets) {
@@ -9898,7 +9931,7 @@ function cnMgCalc(dIn) {
     if (open < 0) add('fuo', l, { ...x, qty: -open });   // 실입고가 출고 수량보다 많음(입고 검수 추후 체크에서 인정 전) — 남음 계산에는 안 넣고 분류에만(빈틈 ②)
   }
   const misNoDate = [];
-  for (const r of (am && am.rows) || []) { const od = day(r.order_date); if (!od) { misNoDate.push(r); continue; } if (od >= FROM) add('mis', r, { qty: r.qty, date: od, due: r.due || null, note: r.note || null }); }
+  for (const r of (am && am.rows) || []) { const od = day(r.order_date); if (!od) { misNoDate.push(r); continue; } if (od >= FROM) add('mis', r, { qty: r.qty, date: od, ...cnAmDue(r) }); }
   for (const x of d.discards || []) if (x.mg && x.order_date && day(x.order_date) >= FROM) add('disc', x, { qty: x.qty, date: day(x.order_date), rec: x });
   // 색 이름 짝 — 같은 품번·사이즈 안에서 주문서·정리 색상과 글자 그대로 맞는 중국 쪽 색상이 없으면 한글 부분이 같은 것(하나뿐일 때)으로
   const grp = e => e.sname + '\u0001' + e.size, ours = new Map(), theirs = new Map();
@@ -10175,7 +10208,7 @@ function cnMgRender() {
   const warn = [];
   if (!am) warn.push("아직 올린 '출고 후 미송'이 없어요 — 출고서 파일을 [입고 엑셀 올리기]로 올리면 같이 저장돼요(또는 아래 [출고 후 미송 올리기]).");
   if (c.stale) warn.push(`'출고 후 미송'(기준 ${cnMgMd(am.base_date)} 출고)이 가장 최근 입고(${escHtml(cnShipShort(c.newest))}, ${cnMgMd(c.newest.ship_date)} 출고)보다 오래됐어요 — 최신 출고서의 '출고 후 미송'을 올려 주세요. 그 전까지는 자동 정리를 하지 않아요.`);
-  if (c.amAhead) warn.push(`'출고 후 미송'은 <b>${cnMgMd(am.base_date)} 출고</b> 기준인데 그 날짜까지의 입고가 입고 검수에 없어요(가장 최근 입고 ${escHtml(cnShipShort(c.newest))}, ${cnMgMd(c.newest.ship_date)} 출고) — 그 출고 입고를 지웠거나 아직 안 올렸으면 올려 주세요. 그 전까지 '출고 없이 미송에서 빠짐'·'미송에 없음' 확인은 쉬어요.`);
+  if (c.amAhead) warn.push(`'출고 후 미송'은 <b>${cnMgMd(am.base_date)} 출고</b> 기준인데 그 날짜까지의 입고가 입고 검수에 없어요(가장 최근 입고 ${escHtml(cnShipShort(c.newest))}, ${cnMgMd(c.newest.ship_date)} 출고) — 아직 안 올렸으면 입고 엑셀을 올려 주시고, 잘못 올려서 입고를 지운 거라면 아래 '출고 후 미송'도 [지우기]로 지워 주세요. 그 전까지 '출고 없이 미송에서 빠짐'·'미송에 없음' 확인은 쉬어요.`);
   if (c.undated.length) warn.push(`주문 날짜(A열)를 읽지 못한 입고가 있어요 — ${c.undated.map(s => escHtml(cnShipShort(s))).join(', ')}. 이 입고의 수량은 미송 관리에서 빠져요.`);
   if (c.misNoDate.length) warn.push(`'출고 후 미송'에 주문날짜(A열)가 없는 줄 ${fmt(c.misNoDate.length)}개는 뺐어요.`);
   for (const t of (cnMgState.skipped || []).slice(0, 10)) warn.push(escHtml(t));
@@ -10183,6 +10216,7 @@ function cnMgRender() {
   head.innerHTML = `${warn.length ? `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:8px 12px;font-size:.78rem;color:#991b1b;margin-bottom:10px;">${warn.map(w => `<div><i class="fa-solid fa-triangle-exclamation"></i> ${w}</div>`).join('')}</div>` : ''}
     ${cnMgAlertHtml(c)}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.8rem;color:#374151;margin-bottom:10px;"><span><i class="fa-solid fa-file-excel" style="color:#4f46e5;"></i> 출고 후 미송: ${amCard}</span>
+      ${canUp && am ? `<button type="button" class="toggle-btn" style="font-size:.76rem;color:#b91c1c;" onclick="cnAmDelete()" title="지금 쓰는 '출고 후 미송'을 지우고 그 전에 올린 것으로 돌아가요"><i class="fa-solid fa-trash-can"></i> 지우기</button>` : ''}
       ${canUp ? `<label class="toggle-btn" style="cursor:pointer;margin-left:auto;font-size:.76rem;" title="출고서 파일(엑셀)을 고르면 '출고 후 미송' 시트만 읽어 저장해요 — 입고는 만들지 않아요"><i class="fa-solid fa-file-arrow-up"></i> 출고 후 미송 올리기<input type="file" accept=".xlsx,.xls" style="display:none;" onchange="cnAmPick(this)" /></label>` : ''}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px;">${
       admgrTile(admgrDot('#f97316') + '아직 안 온 수량', `${fmt(sum(all, 'wait_total'))}장`, false)
