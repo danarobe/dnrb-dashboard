@@ -2615,6 +2615,8 @@ Deno.serve(async (req) => {
         // 미송 관리(2026-12-16): 가장 최근에 올린 '출고 후 미송' 시트 하나(단가 없음 — 역할과 관계없이 그대로, CS팀도 보기)
         const mgMarksP = sbRest("cn_mg_marks?select=*&order=id.asc&limit=5000").catch(() => []);
         const wxQrP = sbRest("cn_wx_qr?select=wechat,by_name,at&limit=2000").catch(() => []);   // 거래처 위챗 QR이 있는 ID(사진 없이 — 2026-12-18)   // 미송 관리의 확인·기다림·중국에 물어볼 것(2026-12-17)
+        // 한국 공휴일(근무 관리에 등록된 것, 날짜·이름만) — 미송 관리 사무실 도착일에 공휴일이 끼면 표시(2026-12-20)
+        const holP = sbRest(`wm_holidays?select=date,name&date=gte.${new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)}&date=lte.${new Date(Date.now() + 400 * 864e5).toISOString().slice(0, 10)}&order=date.asc&limit=100`).catch(() => []);
         const afterMisP = sbRest("cn_after_misong?select=id,file_name,sheet_name,base_date,rows,uploaded_by_name,uploaded_at&order=id.desc&limit=2").catch(() => []);   // [최신, 직전] — 직전 것은 '출고 없이 미송에서 빠짐(취소?)' 찾기용(2026-12-17)
         const [ships, lines, orders, orderLines, prodRows, discards, defects] = await Promise.all([
           sbRest("cn_shipments?select=*&order=id.desc&limit=500"),
@@ -2653,7 +2655,7 @@ Deno.serve(async (req) => {
         const amRows = ((await afterMisP) ?? []) as Record<string, any>[], after_misong = amRows[0] ?? null, after_misong_prev = amRows[1] ?? null, mg_marks = ((await mgMarksP) ?? []) as Record<string, any>[];
         const wx_qr: Record<string, { by: string | null; at: string | null }> = {};
         for (const r of (((await wxQrP) ?? []) as Record<string, any>[])) wx_qr[String(r.wechat)] = { by: r.by_name ?? null, at: r.at ?? null };
-        return json({ ships: outShips, lines: outLines, label_imgs, wx_qr, after_misong, after_misong_prev, mg_marks, orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
+        return json({ ships: outShips, lines: outLines, label_imgs, wx_qr, after_misong, after_misong_prev, mg_marks, holidays: (((await holP) ?? []) as Record<string, any>[]).map((r) => ({ date: String(r.date).slice(0, 10), name: r.name ?? "" })), orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
       }
       // ── 미송 확인(2026-10-26 사용자 요청) — 중국에서 받은 미송 엑셀(화면이 읽어 단가·합계를 뺀 묶음만 보냄). 최근 2개(지금 + 직전)만 보관
       if (action === "cn_misong_list") {
