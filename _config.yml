@@ -1,0 +1,7 @@
+# GitHub Pages(사이트)에 내보내지 않을 파일 — 보안 점검 2026-12-21
+#   사이트에는 화면 파일만 있으면 된다. 설계 문서·서버 코드·도구는 저장소에만 두고 사이트 주소로는 열리지 않게 한다.
+exclude:
+  - CLAUDE.md
+  - README.md
+  - supabase
+  - tools
