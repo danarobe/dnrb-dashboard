@@ -5148,19 +5148,22 @@ async function cnXlLabelImgs(wb, ws, list, r0, n, rowPt, col = 10) {   // col = 
 }
 /* 상품 목록 엑셀(2026-12-18 대표 요청·예시 이미지 승인 "이대로 만들어 줘"): A 사입명 · B 상품명(카페24 연결 판매 상품명, 여럿이면 ' / ') · C 옵션('색상 / 사이즈')
    · D 라벨 사진(입고 검수에서 붙인 cn_label_imgs — 주문하기 엑셀 K열과 같은 바둑판) · E 특이사항. 한 줄 = 옵션 하나, A·B·D·E는 상품 줄만큼 세로로 합침.
-   상품 = 입고·주문서에 있는 사입상품명 전부(미진행 표시 제외). 옵션 = 입고 줄·주문서 줄의 색상·사이즈를 화면과 같은 짝(cnLKey)으로 묶고 띄어쓰기·사이즈 공란/F/FREE 차이는 하나로. */
-async function cnProdListXlsx(btn) {
+   상품 = 입고·주문서에 있는 사입상품명 전부(미진행 표시 제외). 옵션 = 입고 줄·주문서 줄의 색상·사이즈를 화면과 같은 짝(cnLKey)으로 묶고 띄어쓰기·사이즈 공란/F/FREE 차이는 하나로.
+   shipId(2026-12-21 대표 요청 "등록한 입고 엑셀 별로도"): 입고 검수의 입고 칸마다 버튼 — 그 입고 엑셀에 있는 줄만(주문서 줄은 안 섞음, 미진행 제외는 같음), 칸·모양은 같고 파일 이름에 입고 이름. */
+async function cnProdListXlsx(btn, shipId) {
   const d = cnState.data; if (!d) { showToast('자료를 아직 못 읽었어요'); return; }
+  const ship = shipId == null ? null : (d.ships || []).find(x => x.id === shipId);
+  if (shipId != null && !ship) { showToast('그 입고를 찾지 못했어요 — 새로고침해 주세요'); return; }
   const SZ = ['XS', 'S', 'M', 'L', 'XL', '2XL', 'XXL', '3XL', 'XXXL', '4XL', 'FREE'], szRank = z => { const i = SZ.indexOf(String(z).toUpperCase()); return i < 0 ? 50 : i; };
   const by = new Map();
-  for (const l of [...(d.lines || []), ...(d.order_lines || [])]) {
+  for (const l of ship ? (d.lines || []).filter(l => l.shipment_id === ship.id) : [...(d.lines || []), ...(d.order_lines || [])]) {
     const sn = String(l.sname || '').trim(); if (!sn || cnInactive(sn)) continue;
     const k = cnLKey(l).split('\u0001'), color = String(k[1] || '').replace(/\s+/g, ''), size = cnMgSize(k[2]);
     let m = by.get(sn); if (!m) by.set(sn, m = new Map());
     const key = color + '\u0001' + size; if (!m.has(key)) m.set(key, { color, size });
   }
   const names = [...by.keys()].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
-  if (!names.length) { showToast('내보낼 상품이 없어요'); return; }
+  if (!names.length) { showToast(ship ? '이 입고에는 내보낼 상품이 없어요(미진행 상품만 있거나 줄이 없음)' : '내보낼 상품이 없어요'); return; }
   if (btn) btn.disabled = true;
   try {
     const okImg = await cnLabelImgsFor(names);
@@ -5185,9 +5188,9 @@ async function cnProdListXlsx(btn) {
     ws.views = [{ state: 'frozen', ySplit: 1 }];
     const buf = await wb.xlsx.writeBuffer(), url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
-    const a = document.createElement('a'); a.href = url; a.download = `중국사입_상품목록_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    const a = document.createElement('a'); a.href = url; a.download = ship ? `중국사입_상품목록_${String(cnShipName(ship) || '입고').replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').trim().slice(0, 60)}_${today}.xlsx` : `중국사입_상품목록_${today}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    showToast(`상품 ${fmt(names.length)}개 · 옵션 ${fmt(r - 2)}줄 · 라벨 사진 ${fmt(nImg)}장을 엑셀로 저장했어요${okImg ? '' : ' · 라벨 사진 일부를 받지 못했어요(그 사진 없이 저장)'}`);
+    showToast(`${ship ? `'${cnShipName(ship)}' ` : ''}상품 ${fmt(names.length)}개 · 옵션 ${fmt(r - 2)}줄 · 라벨 사진 ${fmt(nImg)}장을 엑셀로 저장했어요${okImg ? '' : ' · 라벨 사진 일부를 받지 못했어요(그 사진 없이 저장)'}`);
   } catch (e) { showToast('엑셀 만들기 실패: ' + e.message); }
   finally { if (btn) btn.disabled = false; }
 }
@@ -8433,7 +8436,7 @@ function cnCheckRender0() {
       ${ships.length > 1 ? `<option value="sum"${isSum ? ' selected' : ''}>전체 — 입고 ${ships.length}건 합계 (같은 옵션끼리)</option>` : ''}${pend.length > 1 ? `<option value="all"${isAll ? ' selected' : ''}>검수할 입고 (완료 전 ${pend.length}건)</option>` : ''}${ships.map(x => `<option value="${x.id}"${!isAll && !isSum && x.id === ship.id ? ' selected' : ''}>${cnShipDone(x) ? '✓ ' : ''}${escHtml(x.title)}${x.ship_date ? ' · ' + escHtml(String(x.ship_date).slice(5)) + ' 출고' : ''}${cnShipDone(x) ? ' (검수 완료)' : cnShipArrived(x) ? ' (검수 중)' : ' (입고 대기)'}</option>`).join('')}</select>
     ${isSum ? `<span style="font-size:.76rem;color:#6b7280;">입고 <b>${ships.length}건 전체</b> 합계 · 보기 전용(고치려면 차수 고르기)</span>` : isAll ? `<span style="font-size:.76rem;color:#6b7280;">검수 전 입고 <b>${pend.length}건</b> 합계 · 완료 차수 제외${d.can_price ? " · <b>실질 단가</b> = 단가(KRW) + 100원당 추가 금액" : ''}</span>` : `<span style="font-size:.76rem;color:#6b7280;">${[ship.ship_date ? '중국 출고 ' + escHtml(ship.ship_date) : '', ship.arrival_date ? '입고 예정 <b>' + escHtml(ship.arrival_date) + '</b>' : '', ship.box_count != null ? '<b>' + fmt(ship.box_count) + '박스</b>' : '', '올린 사람 ' + escHtml(ship.created_by_name || '') + ' ' + escHtml(unshipKst(ship.created_at))].filter(Boolean).join(' · ')}${ship.note ? ' · ' + escHtml(ship.note) : ''}</span>`}
     ${d.can_edit && !isAll && !isSum ? `<label class="toggle-btn" style="font-size:.7rem;padding:3px 9px;cursor:pointer;" title="이 입고의 엑셀을 다시 고르면 상품 사진만 작게 줄여 넣어요(수량은 그대로)"><i class="fa-regular fa-image"></i> 사진 넣기<input type="file" accept=".xlsx" style="display:none;" onchange="cnThumbFilePick(this)" /></label><button class="toggle-btn" style="font-size:.7rem;padding:3px 9px;" onclick="cnShipEdit()">정보 수정</button><button class="toggle-btn" style="font-size:.7rem;padding:3px 9px;color:#dc2626;" onclick="cnShipDelete()">삭제</button>` : ''}</div>
-    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">${(isSum ? [] : isAll ? pend : [ship]).map(x => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1.5px solid ${cnShipDone(x) ? '#bbf7d0' : '#e0e7ff'};background:${cnShipDone(x) ? '#f0fdf4' : '#f8f9ff'};border-radius:10px;padding:6px 12px;">${isAll ? `<span style="font-size:.78rem;font-weight:700;color:#3730a3;">${escHtml(cnShipName(x))}</span>` : '<span style="font-size:.78rem;font-weight:700;color:#3730a3;">실물 검수</span>'}${cnShipDoneHtml(x, canUndo)}${cnShipDone(x) ? '<span class="cn-sub" style="display:inline;">이 차수는 고칠 수 없어요 — 고치려면 관리자·MD가 완료를 취소해요</span>' : ''}</div>`).join('')}</div>`;
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">${(isSum ? [] : isAll ? pend : [ship]).map(x => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1.5px solid ${cnShipDone(x) ? '#bbf7d0' : '#e0e7ff'};background:${cnShipDone(x) ? '#f0fdf4' : '#f8f9ff'};border-radius:10px;padding:6px 12px;">${isAll ? `<span style="font-size:.78rem;font-weight:700;color:#3730a3;">${escHtml(cnShipName(x))}</span>` : '<span style="font-size:.78rem;font-weight:700;color:#3730a3;">실물 검수</span>'}${cnShipDoneHtml(x, canUndo)}${cnShipDone(x) ? '<span class="cn-sub" style="display:inline;">이 차수는 고칠 수 없어요 — 고치려면 관리자·MD가 완료를 취소해요</span>' : ''}<button class="toggle-btn" style="font-size:.7rem;padding:3px 10px;margin-left:auto;" onclick="cnProdListXlsx(this,${x.id})" title="이 입고 엑셀에 있는 상품만 — 사입명·카페24 상품명·옵션·라벨 사진·특이사항(미진행 상품 제외)"><i class="fa-solid fa-file-excel" style="color:#15803d;"></i> 이 입고 상품 목록 엑셀</button></div>`).join('')}</div>`;
   $('cn-check-summary').innerHTML = cnCheckSummaryHtml(lines);
   const q = String(($('cn-check-q') || {}).value || '').trim().toLowerCase();
   const pass = CN_CHECK_PASS;
