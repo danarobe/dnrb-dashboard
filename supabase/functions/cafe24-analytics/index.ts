@@ -3057,6 +3057,7 @@ Deno.serve(async (req) => {
       //   cn_defect_del {id} — 지움. 둘 다 관리자·MD·물류팀(CS팀은 위 문지기에서 403).
       //   2026-12-21 대표 요청 "불량 수량·반송 수량을 따로" — qty = 반송 수량(0 = 모두 살림), defect_qty = 불량 수량(새 칸, 반송 ≤ 불량).
       //     cn_defect 에 defect_qty(있으면) · cn_defect_upd {id, defect_qty, qty} = 이미 적은 줄의 두 수량 고치기(예전 줄에 불량 수량 채우기).
+      //     qty 는 null(반송 수량 아직 안 적음)도 됨 — 불량 수량이 있을 때만.
       if (action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd") {
         if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "불량 반송 기록은 관리자·MD·물류팀만 할 수 있어요" }, 403);
         if (action === "cn_defect_del") {
@@ -3066,12 +3067,13 @@ Deno.serve(async (req) => {
           return json({ ok: true, id });
         }
         // 두 수량 검사 — 불량 수량 null 허용(예전 화면·예전 줄), 적었으면 1~100,000 이고 반송 ≤ 불량, 불량이 없으면 반송 1 이상(DB 제약과 같음)
-        const defQ = (bd: Record<string, unknown>): { qty: number; defect_qty: number | null } | string => {
-          const qn = Number(bd.qty), dq = bd.defect_qty == null || bd.defect_qty === "" ? null : Number(bd.defect_qty);
-          if (!Number.isInteger(qn) || qn < 0 || qn > 100_000) return "반송 수량은 0 이상의 정수로 적어 주세요";
+        //   반송 수량 null = 아직 안 적음(2026-12-21 — 기존 수량을 불량으로 옮기며 반송은 비워 둠). 불량 수량이 있을 때만 비울 수 있다.
+        const defQ = (bd: Record<string, unknown>): { qty: number | null; defect_qty: number | null } | string => {
+          const qn = bd.qty == null || bd.qty === "" ? null : Number(bd.qty), dq = bd.defect_qty == null || bd.defect_qty === "" ? null : Number(bd.defect_qty);
+          if (qn != null && (!Number.isInteger(qn) || qn < 0 || qn > 100_000)) return "반송 수량은 0 이상의 정수로 적어 주세요";
           if (dq != null && (!Number.isInteger(dq) || dq < 1 || dq > 100_000)) return "불량 수량은 1 이상의 정수로 적어 주세요";
-          if (dq == null && qn < 1) return "불량 수량을 적어 주세요";
-          if (dq != null && qn > dq) return "반송 수량이 불량 수량보다 많아요";
+          if (dq == null && !(qn != null && qn >= 1)) return "불량 수량을 적어 주세요";
+          if (dq != null && qn != null && qn > dq) return "반송 수량이 불량 수량보다 많아요";
           return { qty: qn, defect_qty: dq };
         };
         const outDef = (row: Record<string, any>) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, shipment_id: row.shipment_id, qty: row.qty, defect_qty: row.defect_qty, found_on: row.found_on, note: row.note, created_by_name: row.created_by_name, created_at: row.created_at });
