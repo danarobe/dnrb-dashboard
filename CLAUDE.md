@@ -32,6 +32,7 @@
 
 ## 0-1. 이어서 할 때 (2026-10-22 세션 인수인계 — 새 컨텍스트는 여기부터)
 
+- **🔒 2026-12-21: 보안 점검(대표 요청 — 외부 해커 관점) → 뷰 `wm_employees_pub` 잠금** — 공개 키(anon)만으로 이 뷰를 읽고 고칠 수 있었다(만든 사람 권한으로 도는 뷰라 `wm_employees`의 RLS를 건너뜀 + anon·authenticated 권한이 남아 있었음). migrations/`20261221123258_wm_employees_pub_lock`: 권한 회수 + `security_invoker = true`. 어디에서도 안 쓰는 뷰라 동작 변화 없음. **교훈: 새 뷰도 표처럼 anon·authenticated 권한을 회수하고 `security_invoker`를 켠다(뷰는 RLS 점검에 안 잡힌다).** 같은 점검에서 찾고 아직 안 고친 것(대표 결정 대기): 약한 비밀번호 계정·최소 4자, 로그인 잠금 횟수가 동시 요청으로 넘어감, `cafe24-oauth`의 status가 로그인 없이 보임·state 고정, 키오스크 기기 등록 코드 시도 제한 없음, 근무 관리 기기 목록의 `last_ip`·`allowed_ips` escape 빠짐, 회의 보드·카톡 보드 표는 누구나 읽고 씀(로그인 없는 앱), CSP·noindex 없음.
 - **↕️ 2026-12-21 (6): 미송 관리 — 특이사항을 '중국 출고 예정' 칸 아래로 · 열 제목 두 줄로**(대표 요청). [＋ 특이사항]·노란 상자는 이제 줄 이름 칸이 아니라 출고 예정일 칸 아래(`.cn-mg-memo-w` 폭 150px — 적는 중에도 표가 안 넓어짐). 표 머리글 = '입고<br>완료'처럼 두 줄(`.cn-mg-tbl`), '출고 후 미송' 칸 아래 'M/D 출고 예정'도 두 줄 → 1280 창에서 표 955 = 칸 폭(예전 989 > 940이라 맨 오른쪽 버튼 칸이 가려졌음). 확인: 프리뷰(실제 cn_list) 1280 창 표 = 칸 폭(적는 중 포함), 특이사항이 출고 예정 칸 안.
 
 - **📝 2026-12-21 (5): 미송 관리 — 주문 줄마다 '특이사항'**(대표 "미송 관리 소메뉴에 특이사항을 기입할 수 있도록"). 표의 주문 줄(주문일 × 옵션) 이름 아래 [＋ 특이사항] → 글칸(Enter·칸 밖 = 저장, Shift+Enter 줄바꿈, Esc 취소, 비우면 지움), 적힌 글은 노란 상자 + 적은 사람·날짜(눌러서 고침). **DB** `cn_mg_marks` kind **'memo'**(note, migrations/`20261221060441_cn_mg_marks_memo`). **서버** `cn_mg_memo {okey, note|null, base, sname,color,size,order_date}` — 주문 줄마다 하나, **이 메뉴를 보는 사람 모두(CS팀 포함 — 출고 예정일과 같이 문지기 허용)**, base(화면이 본 메모 id)가 지금 것과 다르면 409 + 지금 메모(덮어쓰지 않음 — 화면은 '그 사이 바뀐 지금 내용'을 보여 주고 내 글은 칸에 남김). **화면** `cnMgMemoHtml`·`cnMgMemoEdit/Key/Save/Put`, 계산 `r.memo`(cnMgCalc), 적던 글은 `cnMgState.memoDraft`(표를 다시 그려도 유지, 다시 그리며 칸이 빠질 때 오는 blur는 저장 안 함 — `!el.isConnected`), 저장 중엔 '저장 중…'(`memoSaving`), 칩 **'특이사항 있음'**(memo), 엑셀 맨 끝 '특이사항' 칸(파일 이름 _특이사항). **주문서의 주문일·옵션을 바꿔 붙을 줄이 없어진 특이사항**은 위 빨간 상자에 내용과 [지우기](`cnMgMemoOrphanDel`) — 조용히 사라지지 않게. 확인: 프리뷰(실제 cn_list, 저장은 가짜) 실제 클릭·입력으로 저장·고치기·Esc·지우기·409 충돌, 한 줄 저장 중 다른 줄을 적어도 글·커서 유지, 붙을 곳 없는 메모 표시, 엑셀 칸, CS 역할도 버튼 보임, 표 폭은 바꾸기 전과 같음(989 — 1280 창에서 칸 940보다 넓은 것은 예전부터), DB 변경 `--dry` 통과.
@@ -622,7 +623,7 @@ curl -s -X POST "https://api.supabase.com/v1/projects/eeffmbusaqaadeojjlnc/datab
 - `budget_writes` (예산 변경 실행·자정 예약 기록, meta-budget 함수 전용 — RLS on·정책 없음, service_role 직접 접근)
 
 ### 근무관리 테이블 `wm_*` (2026-08-26 신설)
-`wm_employees` / `wm_attendance` / `wm_leaves` / `wm_holidays` / `wm_attendance_edits` / `wm_devices`(키오스크 기기) / `wm_kiosk_log`(감사 로그) + 뷰 `wm_employees_pub`(pin_hash·계좌 제외).
+`wm_employees` / `wm_attendance` / `wm_leaves` / `wm_holidays` / `wm_attendance_edits` / `wm_devices`(키오스크 기기) / `wm_kiosk_log`(감사 로그) + 뷰 `wm_employees_pub`(pin_hash·계좌 제외 — 안 쓰는 뷰, 2026-12-21 anon·authenticated 권한 회수 + security_invoker).
 스키마: `supabase/migrations/0005_wm_tables.sql`. **db 프록시에는 미등록** — 전부 `wm-admin` 함수 경유(급여·계좌가 들어 있어 접근 경로를 하나로 좁힘).
 - **id는 정수 보존 + setval로 원본 nextId에 맞춤**(17/622/113/378/19). 이관 전후 행 단위 대조가 검증 전략의 핵심이라 UUID로 바꾸지 말 것.
 - **`clock_in`/`clock_out`은 `text`**(`'YYYY-MM-DD HH:MM:SS'` KST naive). `salary.js`가 `substring(11,16)`으로 잘라 `'09:00'`과 문자열 비교하므로 `timestamptz`로 바꾸면 조용히 깨진다.
