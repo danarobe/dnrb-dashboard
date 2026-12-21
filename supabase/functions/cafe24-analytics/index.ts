@@ -1518,6 +1518,26 @@ function rfGuardOf(r: Record<string, any>, o: Record<string, any> | null, orderR
   if (paid <= 0) block.push("고객이 낸 금액을 읽지 못했어요");
   else if (prior + me > paid) block.push(`고객이 낸 돈(${won(paid)})보다 많이 환불돼요 — 이미 환불 ${won(prior)} + 이번 ${won(me)} = ${won(prior + me)}`);
   if (staying.length && me > net) ack.push(`고객에게 남는 상품이 ${staying.length}개 있는데, 이번 환불(${won(me)})이 환불하는 상품 값(${won(net)})보다 ${won(me - net)} 많아요`);
+  // 반품 배송비 되돌림(2026-12-21 대표 신고 — 20261208-0000558): 변심 반품으로 반품 배송비를 뺀 주문에서 마지막 남은 옷을 취소하면
+  // 카페24 취소 창이 '주문 전체가 없어졌다'고 보고 뺐던 반품 배송비까지 취소 환불에 얹는다(지난 3개월 같은 모양 6건 중 5건 — 고객이 낸 돈 전부 환불).
+  // 취소 접수의 shipping_fee가 음수 = 배송비를 돌려준다는 뜻(실측 13건). 반품 배송비를 뺀 주문에서 그러면 보내지 않고 '직접 확인'으로 뺀다.
+  const liveClaim = (x: Record<string, any>) => String(x.undone ?? "F") !== "T";
+  const retDeduct = ((o.return ?? []) as Record<string, any>[]).filter(liveClaim).reduce((t, x) => t + Math.max(0, -n(x.shipping_fee)), 0);
+  const cans = ((o.cancellation ?? []) as Record<string, any>[]).filter(liveClaim);
+  const isCancel = its.length > 0 && its.every((it) => String(it.order_status ?? "").startsWith("C"));
+  const isReturn = its.length > 0 && its.every((it) => String(it.order_status ?? "").startsWith("R"));
+  const shipBackOf = (c: Record<string, any>) => Math.max(0, -n(c.shipping_fee));
+  if (retDeduct > 0 && isCancel) {
+    const mine = cans.find((c) => String(c.claim_code) === String(r.refund_code));
+    const back = mine ? shipBackOf(mine) : Math.max(0, me - net);
+    if (back > 0) block.push(`반품 배송비 ${won(retDeduct)}을 뺀 주문인데, 이 취소 환불에 배송비 ${won(back)}이 얹혀 있어요(카페24가 마지막 옷 취소 때 자동으로 되돌려 줌) — 카페24 환불 창에서 금액을 ${won(Math.max(0, me - Math.min(back, retDeduct)))}으로 고친 뒤 환불해 주세요`);
+  }
+  if (retDeduct > 0 && isReturn) {
+    // 이미 환불이 끝난 취소만 센다 — 아직 환불 전인 취소는 위의 차단이 그쪽에서 잡는다(양쪽에서 두 번 빼지 않게)
+    const doneCodes = new Set(orderRefunds.filter((x) => String(x.status ?? "") === "T").map((x) => String(x.refund_code)));
+    const given = cans.filter((c) => doneCodes.has(String(c.claim_code))).reduce((t, c) => t + shipBackOf(c), 0);
+    if (given > 0) ack.push(`이 주문은 취소 환불 때 배송비 ${won(given)}이 이미 고객에게 되돌아갔어요 — 반품 배송비(${won(retDeduct)})를 실제로 받으려면 이번 반품 환불에서 ${won(Math.min(given, retDeduct))}을 더 빼야 해요`);
+  }
   return { block, ack, paid, prior, me, items_net: net };
 }
 
