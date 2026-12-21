@@ -2535,7 +2535,7 @@ Deno.serve(async (req) => {
     //   cn_vendor POST — 사입상품명별 거래처명 수동 입력 (관리자·MD, 2026-10-01 — 입고 건 단위가 아니라 상품마다)
     //   cn_thumbs POST {get:[사입상품명…]} — 그 상품들의 작은 사진(전원, 한 번에 200개 — 화면에 보이는 것만 받게)
     //             POST {thumbs:{사입상품명:dataURL}} — 사진 저장(관리자·MD, 상품당 1장 — 같은 이름은 덮어씀). 목록과 따로 불러 표를 늦추지 않는다 (2026-10-02)
-    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
+    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_mg_memo" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
       // 관리자 + MD + 물류팀. **CS팀은 볼 필요 없음(2026-10-02 사용자 지정)** — 서버 역할은 logistics→cs로 합쳐져 있어 원래 역할을 다시 본다(soldoutRoleOk와 같은 방식)
       // 미송 확인 목록만 CS팀에도 열림(2026-10-26 사용자 요청 — "미송 확인은 물류팀과 CS팀도") — 그 밖의 중국 사입 자료는 그대로 CS 제외
       // 물류팀도 서버 역할은 cs라 원래 역할을 다시 읽는다(soldoutRoleOk) — 진짜 CS팀만 '보기 전용'
@@ -2543,7 +2543,7 @@ Deno.serve(async (req) => {
       //   그 밖의 액션(실제 수량·메모·불량·검수 완료·입고 완료·폐기·차이 정리 등 모든 저장)은 여기서 403. 사진 저장은 아래 cn_thumbs의 canEdit 검사가 막는다.
       const csView = authed.role === "cs" && !(await soldoutRoleOk(authed));
       const misongOnly = csView;
-      if (csView && !(action === "cn_list" || action === "cn_misong_list" || action === "cn_thumbs" || action === "cn_label_imgs" || action === "cn_mg_eta" || action === "cn_wx_qr")) return json({ error: "CS팀은 보기만 할 수 있어요" }, 403);   // cn_mg_eta = 미송 관리 중국 출고 예정일(2026-12-18 대표 — CS팀도 적음)
+      if (csView && !(action === "cn_list" || action === "cn_misong_list" || action === "cn_thumbs" || action === "cn_label_imgs" || action === "cn_mg_eta" || action === "cn_mg_memo" || action === "cn_wx_qr")) return json({ error: "CS팀은 보기만 할 수 있어요" }, 403);   // cn_mg_eta = 미송 관리 중국 출고 예정일(2026-12-18 대표 — CS팀도 적음)
       if (!csView && !(authed.role === "staff" || await soldoutRoleOk(authed))) return json({ error: "접근 권한이 없습니다" }, 403);
       const canPrice = authed.role === "admin";   // 단가·비용 = **관리자만** (2026-10-02 사용자 지정 — MD도 안 보이게. 물류팀은 원래 수량만)
       const canEdit = authed.role !== "cs";       // 엑셀 올리기·입고 건 수정·삭제·사진 넣기 = 관리자 + MD (MD는 올릴 수는 있지만 단가·비용은 응답에서 빠진다)
@@ -3420,6 +3420,24 @@ Deno.serve(async (req) => {
         if (!plan) return json({ ok: true, okey, mark: null });
         const [row] = ((await sbRest("cn_mg_marks", { method: "POST", body: JSON.stringify({ kind: "eta", okey, ship_plan: plan, sname: txt(b.sname, 100), color: txt(b.color, 60), size: txt(b.size, 40), order_date: dateOrNull(b.order_date), created_by: authed.id, created_by_name: authed.name }) })) ?? []) as Record<string, any>[];
         return json({ ok: true, okey, mark: { id: row.id, kind: row.kind, okey: row.okey, ship_plan: row.ship_plan, sname: row.sname, color: row.color, size: row.size, order_date: row.order_date, created_by_name: row.created_by_name, created_at: row.created_at } });
+      }
+      // 미송 관리 — 주문 줄 특이사항(2026-12-21 대표 요청): cn_mg_memo {okey, note|null, base(화면이 본 메모 id, 없으면 null), sname, color, size, order_date}
+      //   주문 줄(okey)마다 하나(cn_mg_marks kind 'memo'). 비우면 지움. 출고 예정일과 같이 이 메뉴를 보는 사람 모두(CS팀 포함 — 위 문지기에서 허용).
+      //   base 가 지금 메모 id 와 다르면 409 + 지금 메모(그 사이 다른 사람이 고침 — 덮어쓰지 않음).
+      if (action === "cn_mg_memo") {
+        const okey = txt(b.okey, 300); if (!okey) return json({ error: "okey가 없어요" }, 400);
+        const raw = String(b.note ?? "").trim(), note = raw.slice(0, 500), ek = encodeURIComponent(okey);
+        if (raw.length > 500) return json({ error: "특이사항은 500자까지 적을 수 있어요" }, 400);
+        const memOut = (r: Record<string, any>) => ({ id: r.id, kind: r.kind, okey: r.okey, note: r.note, sname: r.sname, color: r.color, size: r.size, order_date: r.order_date, created_by_name: r.created_by_name, created_at: r.created_at });
+        const [cur] = ((await sbRest(`cn_mg_marks?kind=eq.memo&okey=eq.${ek}&select=*&order=id.desc&limit=1`)) ?? []) as Record<string, any>[];
+        const base = b.base == null || b.base === "" ? null : Number(b.base);
+        if ((cur ? Number(cur.id) : null) !== base) return json({ error: "그 사이 다른 사람이 이 줄의 특이사항을 고쳤어요", current: cur ? memOut(cur) : null }, 409);
+        if (cur && (cur.note ?? "") === note) return json({ ok: true, okey, mark: memOut(cur), same: true });
+        const gone = cur ? (((await sbRest(`cn_mg_marks?id=eq.${Number(cur.id)}`, { method: "DELETE" })) ?? []) as unknown[]) : [true];
+        if (!gone.length) return json({ error: "그 사이 다른 사람이 이 줄의 특이사항을 고쳤어요", current: null }, 409);
+        if (!note) return json({ ok: true, okey, mark: null });
+        const [row] = ((await sbRest("cn_mg_marks", { method: "POST", body: JSON.stringify({ kind: "memo", okey, note, sname: txt(b.sname, 100), color: txt(b.color, 60), size: txt(b.size, 40), order_date: dateOrNull(b.order_date), created_by: authed.id, created_by_name: authed.name }) })) ?? []) as Record<string, any>[];
+        return json({ ok: true, okey, mark: memOut(row) });
       }
       if (action === "cn_mg_mark") {
         if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "관리자·MD·물류팀만 할 수 있어요" }, 403);
