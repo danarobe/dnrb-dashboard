@@ -1541,6 +1541,47 @@ function rfGuardOf(r: Record<string, any>, o: Record<string, any> | null, orderR
   return { block, ack, paid, prior, me, items_net: net };
 }
 
+// 반품 배송비 되돌림 — 한 주문을 보고 카페24 화면에 띄울 경고를 만든다(shipback_check). rfGuardOf와 같은 기준:
+//   반품 접수 shipping_fee<0 = 반품 배송비 차감, 취소 접수 shipping_fee<0 = 배송비를 돌려줌.
+//   level: none(문제 없음) · now(지금 환불 전인 취소에 배송비가 얹힘 — 금액을 고쳐야) · done(이미 되돌아감, 반품 환불이 남음 — 거기서 더 빼야)
+//          · pre(아직 취소 전 — 남은 옷을 전부 취소하면 얹힐 주문)
+function shipbackOf(o: Record<string, any> | null) {
+  const n = (v: unknown) => Math.round(Number(v ?? 0) || 0);
+  const won = (v: number) => v.toLocaleString("ko-KR") + "원";
+  if (!o) return { level: "none", order_id: "", ret_deduct: 0, lines: [] as string[] };
+  const oid = String(o.order_id ?? "");
+  const live = (x: Record<string, any>) => String(x.undone ?? "F") !== "T";
+  const items = (o.items ?? []) as Record<string, any>[];
+  const rets = ((o.return ?? []) as Record<string, any>[]).filter(live);
+  const cans = ((o.cancellation ?? []) as Record<string, any>[]).filter(live);
+  const refunds = (o.refunds ?? []) as Record<string, any>[];
+  const retDeduct = rets.reduce((t, x) => t + Math.max(0, -n(x.shipping_fee)), 0);
+  if (retDeduct <= 0) return { level: "none", order_id: oid, ret_deduct: 0, lines: [] as string[] };
+  const refundOf = (code: string) => refunds.find((x) => String(x.refund_code) === code) ?? null;
+  const lines: string[] = [];
+  let level = "none";
+  const nowCans = cans.filter((c) => -n(c.shipping_fee) > 0 && refundOf(String(c.claim_code))?.status !== "T");
+  const doneBack = cans.filter((c) => -n(c.shipping_fee) > 0 && refundOf(String(c.claim_code))?.status === "T").reduce((t, c) => t + -n(c.shipping_fee), 0);
+  for (const c of nowCans) {
+    const back = -n(c.shipping_fee), rf = refundOf(String(c.claim_code));
+    const amt = rf ? n(rf.refund_amount) : ((c.refund_amounts ?? []) as Record<string, any>[]).reduce((t, a) => t + n(a.amount), 0);
+    level = "now";
+    lines.push(`이 주문은 반품 배송비 ${won(retDeduct)}을 뺀 주문인데, 취소 환불(${String(c.claim_code)}) ${won(amt)}에 배송비 ${won(back)}이 얹혀 있어요. 환불 금액을 ${won(Math.max(0, amt - Math.min(back, retDeduct)))}으로 고친 뒤 환불해 주세요.`);
+  }
+  const retPending = rets.some((x) => refundOf(String(x.claim_code))?.status !== "T");
+  if (doneBack > 0 && retPending) {
+    if (level === "none") level = "done";
+    lines.push(`이 주문은 취소 환불 때 배송비 ${won(doneBack)}이 이미 고객에게 되돌아갔어요. 반품 배송비(${won(retDeduct)})를 실제로 받으려면 반품 환불에서 ${won(Math.min(doneBack, retDeduct))}을 더 빼야 해요.`);
+  }
+  const cancellable = items.filter((it) => /^N[0-2]/.test(String(it.order_status ?? "")));
+  const kept = items.filter((it) => /^N[3-5]/.test(String(it.order_status ?? "")) || /^E/.test(String(it.order_status ?? "")));
+  if (level === "none" && cancellable.length && !kept.length) {
+    level = "pre";
+    lines.push(`이 주문은 반품 배송비 ${won(retDeduct)}을 뺀 주문이에요. 아직 안 보낸 옷 ${cancellable.length}개를 전부 취소하면 카페24가 그 ${won(retDeduct)}을 취소 환불에 자동으로 얹어요 — 취소 접수 때 환불 금액이 옷값과 같은지 꼭 확인하고, 더 많으면 옷값으로 고쳐 주세요.`);
+  }
+  return { level, order_id: oid, ret_deduct: retDeduct, lines };
+}
+
 Deno.serve(async (req) => {
   const opt = handleOptions(req);
   if (opt) return opt;
@@ -2087,6 +2128,20 @@ Deno.serve(async (req) => {
       const pgPart = pgList.some((x) => x.cancel_status === "M");
       await logRow(true, `환불완료 · ${won(finalAmt)}${row.points ? ` · 적립금 반환 ${won(row.points)}` : ""} · PG ${pgPart ? "부분 취소" : "취소"} 확인`, { refund_amount: finalAmt, detail });
       return json({ ok: true, refund_amount: finalAmt, points: row.points, pg });
+    }
+
+    // ── 반품 배송비 되돌림 경고 (2026-12-21 대표 요청, 읽기 전용) ──
+    //   카페24 관리자 화면에서 직접 취소·환불하면 워크스페이스 환불 목록의 안전장치(rfGuardOf)를 거치지 않는다.
+    //   → 연결 스크립트(danarobe-cafe24-guard)가 카페24 화면에서 주문번호를 보고 이 액션을 불러, 위험한 주문이면 화면 위에 빨간 띠를 띄운다.
+    //   문구는 여기서 만든다(스크립트는 보여 주기만 — 규칙이 바뀌어도 다시 설치할 필요 없음). 카페24에는 읽기만.
+    if (action === "shipback_check") {
+      if (viaAgent || viaCron || viaSecret || !(await cxlRoleOk(authed))) return json({ error: "접근 권한이 없습니다" }, 403);
+      const oid = url.searchParams.get("order_id") ?? "";
+      if (!/^\d{8}-\d{7}$/.test(oid)) return json({ error: "주문번호가 올바르지 않습니다" }, 400);
+      let o: Record<string, any> | null;
+      try { o = ((await apiGet(`${API_BASE}/admin/orders/${oid}?embed=items,return,cancellation,refunds`, token)).order ?? null) as Record<string, any> | null; }
+      catch (e) { return json({ error: "카페24에서 주문을 읽지 못했어요 — " + String(e).slice(0, 150) }, 502); }
+      return json(shipbackOf(o));
     }
 
     // ── 30일 초과 주문의 진행 중 취소·교환·반품 (2026-11-20 사용자 요청, 읽기 전용) ──
