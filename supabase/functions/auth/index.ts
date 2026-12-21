@@ -28,7 +28,9 @@ const TOKEN_TTL = AUTH_MAX_AGE; // 3일 (2026-09-28, 옛 7일) — 새 토큰엔
 // ── 외부 앱 전용 토큰 (aud) — AUTH_SECRET에서 파생한 키로 서명. 표준 토큰과 서명 키가 달라 서로 호환되지 않는다.
 const AUD_ALLOWED = new Set(["ad-dashboard"]);
 async function hmacAud(data: string, aud: string): Promise<string> {
-  const secret = (Deno.env.get("AUTH_SECRET") ?? "") + "|aud:" + aud;
+  const base = Deno.env.get("AUTH_SECRET") ?? "";
+  if (!base) throw new Error("AUTH_SECRET 미설정 — 토큰 서명·검증 불가");   // 비어 있으면 누구나 아는 키로 서명되므로 실패로 닫는다(보안 점검 2026-12-21)
+  const secret = base + "|aud:" + aud;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
   return btoa(String.fromCharCode(...new Uint8Array(sig)));
@@ -45,7 +47,7 @@ async function verifyAudToken(token: string): Promise<AudUser | null> {
   let u: AudUser;
   try { u = JSON.parse(decodeURIComponent(escape(atob(payload)))) as AudUser; } catch { return null; }
   if (!u || !u.aud || !AUD_ALLOWED.has(u.aud)) return null;
-  if (await hmacAud(payload, u.aud) !== sig) return null;
+  if (!safeEqual(await hmacAud(payload, u.aud), sig)) return null;
   if (!u.exp) return null;
   u.exp = authEffectiveExp(u);
   if (u.exp < Date.now()) return null;
@@ -94,6 +96,36 @@ async function getUser(id: string): Promise<Record<string, unknown> | null> {
 // 관리자 계정은 잠그지 않는다. 계정 관리(목록·역할 변경·삭제)는 getUser를 그대로 써서 차단된 계정도 다룰 수 있다.
 // 로그인 세대 번호(app_users.session_gen — 비밀번호를 바꾸면 1 올라감, util authGenOk). 토큰을 만들 때 그 순간의 번호를 싣는다 (2026-11-27)
 const genOf = (u: Record<string, unknown> | null) => { const n = Number(u?.session_gen ?? 0); return Number.isInteger(n) ? n : 0; };
+// 실패 횟수를 DB에서 한 번에 올린다(보안 점검 2026-12-21 — migrations/…_fail_bump). 읽고 나서 +1 하던 예전 방식은 요청을 한꺼번에 보내면 횟수를 넘겨 시도할 수 있었다.
+//   돌려주는 값 = 올린 뒤 횟수. DB 호출이 실패하면 null(로그인 자체를 막지는 않는다 — 그때는 계정 조회도 실패한다).
+async function failBump(key: string, windowMs: number, delta = 1): Promise<number | null> {
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/fail_bump`, {
+      method: "POST",
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_key: key, p_window_ms: windowMs, p_delta: delta }),
+    });
+    if (!r.ok) { console.error("fail_bump 실패", r.status); return null; }
+    const n = await r.json();
+    return typeof n === "number" ? n : null;
+  } catch (e) { console.error("fail_bump 오류", String(e).slice(0, 120)); return null; }
+}
+async function failClear(key: string): Promise<void> {
+  try { await usersRest(`api_cache?cache_key=eq.${encodeURIComponent(key)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }); } catch { /* 무시 */ }
+}
+
+// 새 비밀번호 규칙 (보안 점검 2026-12-21, 옛 4자): 8자 이상 · 아이디와 같거나 너무 흔한 것은 거절. 이미 쓰던 비밀번호로 로그인하는 것은 그대로 된다.
+const PW_MIN = 8;
+const PW_COMMON = new Set(["12345678", "123456789", "1234567890", "11111111", "00000000", "87654321", "password", "password1", "qwer1234", "qwerty123", "1q2w3e4r", "asdf1234", "abcd1234", "a1234567", "danarobe", "danarobe1", "danarobe1234", "dnrb1234", "admin1234"]);
+function pwError(pw: string, id: string): string | null {
+  if (pw.length < PW_MIN) return `비밀번호는 ${PW_MIN}자 이상이어야 합니다`;
+  if (pw.length > 100) return "비밀번호가 너무 깁니다";
+  const low = pw.toLowerCase(), lid = String(id || "").toLowerCase();
+  if (/^(.)\1+$/.test(pw) || PW_COMMON.has(low) || (lid && (low === lid || low === lid + lid || (low.startsWith(lid) && /^[0-9!@#]*$/.test(low.slice(lid.length))))))
+    return "너무 쉬운 비밀번호예요 — 아이디와 같거나 흔한 비밀번호는 쓸 수 없어요";
+  return null;
+}
+
 const isBlocked = (u: Record<string, unknown> | null) => !!u && u.login_blocked === true && String(u.role) !== "admin";
 async function getActiveUser(id: string): Promise<Record<string, unknown> | null> {
   const u = await getUser(id);
@@ -113,18 +145,29 @@ Deno.serve(async (req) => {
       const id = String(body.id ?? "").trim();
       const password = String(body.password ?? "");
       if (!id || !password) return json({ error: "아이디와 비밀번호를 입력해주세요" }, 400);
-      // 무차별 대입 방지 (보안 점검 2026-09-22): 아이디별 10회·IP별 30회 실패 시 15분 잠금 (api_cache 카운터, meta-budget PIN 잠금과 같은 방식)
-      const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim().slice(0, 64) || "noip";
+      // 무차별 대입 방지 (보안 점검 2026-09-22 → 2026-12-21 고침): 15분 동안
+      //   · 같은 곳(IP)에서 같은 아이디로 10번 틀리면 그곳만 잠금 — 남이 일부러 틀려도 다른 곳에서 로그인하는 본인은 안 막힌다
+      //   · 한 아이디가 여러 곳에서 합쳐 50번 틀리면 아이디 전체 잠금 · 한 곳에서 30번(아이디 무관) 틀리면 그곳 잠금
+      //   횟수는 비밀번호를 보기 **전에** DB에서 한 번에 올린다(fail_bump) — 요청을 한꺼번에 보내도 횟수를 넘길 수 없다. 맞으면 되돌린다.
+      //   IP = 게이트웨이가 넣어 주는 값(요청에 x-forwarded-for를 직접 넣어도 바뀌지 않는 것을 2026-12-21 실측).
+      const ipRaw = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+      const ip = /^[0-9a-fA-F:.]{3,45}$/.test(ipRaw) ? ipRaw : "noip";
       const LOCK_MS = 15 * 60 * 1000;
-      const kId = `loginfail:id:${id.toLowerCase().slice(0, 64)}`, kIp = `loginfail:ip:${ip}`;
-      const nId = Number(((await cacheGet(kId, LOCK_MS)) as { n?: number } | null)?.n ?? 0);
-      const nIp = Number(((await cacheGet(kIp, LOCK_MS)) as { n?: number } | null)?.n ?? 0);
-      if (nId >= 10 || nIp >= 30) return json({ error: "로그인 시도가 너무 많아요 — 15분 뒤 다시 시도해주세요" }, 429);
+      const idKey = id.toLowerCase().slice(0, 64);
+      const kIp = `loginfail:ip:${ip}`, kPair = `loginfail:pair:${idKey}|${ip}`, kId = `loginfail:id:${idKey}`;
+      const tooMany = () => json({ error: "로그인 시도가 너무 많아요 — 15분 뒤 다시 시도해주세요" }, 429);
+      const nIp = await failBump(kIp, LOCK_MS);
+      if (nIp !== null && nIp > 30) return tooMany();
+      const nPair = await failBump(kPair, LOCK_MS);
+      if (nPair !== null && nPair > 10) return tooMany();
+      const nId = await failBump(kId, LOCK_MS);
+      if (nId !== null && nId > 50) return tooMany();
       const user = await getUser(id);
       if (!user || !bcrypt.compareSync(password, String(user.password_hash))) {
-        await Promise.all([cacheSet(kId, { n: nId + 1 }), cacheSet(kIp, { n: nIp + 1 })]);
         return json({ error: "아이디 또는 비밀번호가 올바르지 않습니다" }, 401);
       }
+      // 맞았으면 이번 시도는 실패가 아니므로 되돌린다(같은 곳·같은 아이디 기록은 지움)
+      await Promise.all([failClear(kPair), failBump(kId, LOCK_MS, -1), failBump(kIp, LOCK_MS, -1)]);
       // 비밀번호가 맞을 때만 알려 준다(아이디만으로 퇴사 여부를 알 수 없게)
       if (isBlocked(user)) return json({ error: "퇴사 처리된 계정이라 로그인할 수 없어요 — 관리자에게 문의해주세요", blocked: true }, 403);
       const payload = {
@@ -245,7 +288,8 @@ Deno.serve(async (req) => {
         return json({ error: "현재 비밀번호가 올바르지 않습니다" }, 401);
       }
       const newPw = String(body.new_password ?? "");
-      if (newPw.length < 4) return json({ error: "새 비밀번호는 4자 이상이어야 합니다" }, 400);
+      const pwBad = pwError(newPw, me.id);
+      if (pwBad) return json({ error: pwBad }, 400);
       const res = await usersRest(`app_users?id=eq.${encodeURIComponent(me.id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
@@ -278,9 +322,9 @@ Deno.serve(async (req) => {
       const id = String(body.id ?? "").trim();
       const name = String(body.name ?? "").trim();
       const password = String(body.password ?? "");
-      if (!id || !name || password.length < 4) {
-        return json({ error: "아이디·이름을 입력하고 비밀번호는 4자 이상으로 해주세요" }, 400);
-      }
+      if (!id || !name) return json({ error: "아이디·이름을 입력해주세요" }, 400);
+      const pwBad = pwError(password, id);
+      if (pwBad) return json({ error: pwBad }, 400);
       if (await getUser(id)) return json({ error: "이미 존재하는 아이디입니다" }, 409);
       const res = await usersRest("app_users", {
         method: "POST",
@@ -316,7 +360,8 @@ Deno.serve(async (req) => {
       if (!target) return json({ error: "존재하지 않는 아이디입니다" }, 404);
       if (id === me.id) return json({ error: "본인 비밀번호는 '내 비밀번호 변경'에서 바꿔 주세요" }, 400);
       if (String(target.role) === "admin") return json({ error: "관리자 계정의 비밀번호는 여기서 바꿀 수 없습니다" }, 400);
-      if (newPw.length < 4) return json({ error: "새 비밀번호는 4자 이상이어야 합니다" }, 400);
+      const pwBad = pwError(newPw, id);
+      if (pwBad) return json({ error: pwBad }, 400);
       const res = await usersRest(`app_users?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
@@ -346,6 +391,7 @@ Deno.serve(async (req) => {
 
     return json({ error: "unknown action" }, 400);
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    console.error("auth 오류", String(e).slice(0, 300));   // 자세한 내용은 서버 기록에만(보안 점검 2026-12-21)
+    return json({ error: "서버에서 오류가 났어요 — 잠시 뒤 다시 시도해주세요" }, 500);
   }
 });

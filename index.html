@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="referrer" content="no-referrer" />
   <title>DNRB 워크스페이스</title>
   <link rel="icon" type="image/png" href="./icons/favicon-64.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -2774,7 +2776,7 @@
             <input type="password" id="my-pw-new2" onkeydown="if(event.key==='Enter')myChangePw()" style="display:block;margin-top:3px;border:1.5px solid #d1d5db;border-radius:8px;padding:6px 10px;font-size:.8rem;width:150px;" /></label>
           <button class="toggle-btn" style="background:#4f46e5;color:#fff;border-color:#4f46e5;margin-bottom:1px;" onclick="myChangePw()">변경</button>
         </div>
-        <div style="font-size:.68rem;color:#6b7280;margin-top:6px;">4자 이상 · 변경하면 다음 로그인부터 새 비밀번호를 사용합니다. <b>매장 출퇴근 키오스크의 4자리 PIN과는 별개</b>라 서로 영향을 주지 않습니다.</div>
+        <div style="font-size:.68rem;color:#6b7280;margin-top:6px;">8자 이상(아이디와 같거나 흔한 것은 안 돼요) · 변경하면 다음 로그인부터 새 비밀번호를 사용합니다. <b>매장 출퇴근 키오스크의 4자리 PIN과는 별개</b>라 서로 영향을 주지 않습니다.</div>
       </div>
       </div>
     </div>
@@ -3379,7 +3381,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <input type="text" id="user-add-id" placeholder="아이디" style="border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.82rem;outline:none;width:140px;" />
           <input type="text" id="user-add-name" placeholder="이름" style="border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.82rem;outline:none;width:120px;" />
-          <input type="password" id="user-add-pw" placeholder="비밀번호 (4자 이상)" style="border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.82rem;outline:none;width:160px;" />
+          <input type="password" id="user-add-pw" placeholder="비밀번호 (8자 이상)" style="border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.82rem;outline:none;width:160px;" />
           <button class="btn-analyze" style="padding:8px 18px;" onclick="addUser()">추가</button>
         </div>
       </details>
@@ -3431,7 +3433,7 @@
             <button onclick="userPwClose()" style="border:none;background:#f3f4f6;border-radius:8px;padding:4px 10px;font-size:.88rem;cursor:pointer;">✕</button>
           </div>
           <label style="display:block;font-size:.75rem;color:#4b5563;font-weight:600;margin-bottom:8px;">새 비밀번호
-            <input type="password" id="user-pw-new" autocomplete="new-password" placeholder="4자 이상" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.85rem;outline:none;" /></label>
+            <input type="password" id="user-pw-new" autocomplete="new-password" placeholder="8자 이상" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.85rem;outline:none;" /></label>
           <label style="display:block;font-size:.75rem;color:#4b5563;font-weight:600;margin-bottom:8px;">새 비밀번호 확인
             <input type="password" id="user-pw-new2" autocomplete="new-password" onkeydown="if(event.key==='Enter')userPwSave()" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;border:1.5px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:.85rem;outline:none;" /></label>
           <label style="display:flex;align-items:center;gap:6px;font-size:.75rem;color:#6b7280;cursor:pointer;margin-bottom:12px;">
@@ -4592,7 +4594,7 @@ function userPwClose() {
 async function userPwSave() {
   const np = $('user-pw-new').value, np2 = $('user-pw-new2').value;
   if (!__userPwId) return;
-  if (np.length < 4) { showToast('새 비밀번호는 4자 이상이어야 해요'); return; }
+  if (np.length < 8) { showToast('새 비밀번호는 8자 이상이어야 해요'); return; }
   if (np !== np2) { showToast('새 비밀번호가 서로 달라요'); return; }
   const btn = $('user-pw-save'); btn.disabled = true;
   try {
@@ -4606,7 +4608,7 @@ async function userPwSave() {
 
 async function changeMyPassword() {
   const oldPw = prompt('현재 비밀번호를 입력하세요'); if (oldPw === null) return;
-  const newPw = prompt('새 비밀번호를 입력하세요 (4자 이상)'); if (newPw === null) return;
+  const newPw = prompt('새 비밀번호를 입력하세요 (8자 이상)'); if (newPw === null) return;
   try {
     adoptNewToken(await authApi({ action: 'change_password', token: SESSION.token, old_password: oldPw, new_password: newPw }));
     showToast('비밀번호가 변경됐습니다 — 다른 기기는 로그아웃돼요');
@@ -4701,11 +4703,21 @@ function fnUrl(name, params) {
 }
 
 /* 카페24 최초 연동 (OAuth 창 열기) — 카페24 관리자 계정이 필요하므로 관리자 전용 */
-function connectCafe24() {
+async function connectCafe24() {
   if (!isAdmin()) { showToast('카페24 연동은 관리자만 가능합니다'); return; }
   if (!sbReady()) { showToast('config.js에 Supabase 설정을 먼저 입력하세요'); return; }
-  window.open(fnUrl('cafe24-oauth', { action: 'start' }), '_blank');
-  showToast('새 창에서 카페24 로그인 후 돌아와주세요 — 완료되면 이 페이지를 새로고침하세요');
+  // 보안 점검 2026-12-21: 예전엔 로그인 없이 열리는 주소(?action=start)를 바로 열었다. 이제 서버가 관리자 로그인을 확인하고 서명한 state를 붙인 주소를 준다.
+  const tab = window.open('about:blank', '_blank');   // 누른 순간 창부터 열어야 팝업 차단에 안 걸림
+  try {
+    const res = await fetch(fnUrl('cafe24-oauth', { action: 'start_url' }), { method: 'POST', headers: sbHeaders() });
+    const d = await res.json();
+    if (!res.ok || !d.url) throw new Error(d.error || ('오류 ' + res.status));
+    if (tab) { tab.opener = null; tab.location.href = d.url; } else location.href = d.url;
+    showToast('새 창에서 카페24 로그인 후 돌아와주세요 — 완료되면 이 페이지를 새로고침하세요');
+  } catch (e) {
+    if (tab) tab.close();
+    showToast('카페24 연동을 시작하지 못했어요 — ' + e.message);
+  }
 }
 
 /* 상품 등록 전용 카페24 앱 연동 (2026-11-25) — 관리자만. 토큰은 서버 cafe24-product 함수 안에만 있다.
@@ -5408,7 +5420,7 @@ async function soldoutScan() {
   const btn = $('btn-soldout-scan'); btn.disabled = true;
   const onProg = e => { try { const d = JSON.parse(e.detail); $('soldout-list').innerHTML = d.phase === 'verify'
     ? `<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 후보 상품을 셀메이트에서 하나씩 확인하는 중… ${fmt(d.done)} / ${fmt(d.total)} · 찾은 옵션 ${fmt(d.hits)}개</p><p style="font-size:.76rem;color:#6b7280;">상품 수만큼 걸려요(보통 1분 안팎) — 창을 닫지 말고 기다려 주세요</p></div>`
-    : `<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 셀메이트 품절 목록에서 후보 상품 모으는 중… ${d.page}쪽 · 상품 ${fmt(d.products)}개</p></div>`; } catch {} };
+    : `<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 셀메이트 품절 목록에서 후보 상품 모으는 중… ${fmt(d.page)}쪽 · 상품 ${fmt(d.products)}개</p></div>`; } catch {} };
   window.addEventListener('sellmate-scan-progress', onProg);
   $('soldout-result').innerHTML = '';
   $('soldout-list').innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 셀메이트에 접속하는 중…</p></div>';
@@ -20644,7 +20656,7 @@ function pfFeeRender() {
     const amt = mix ? (Number((mix.buckets || {})[r.method]) || 0) : 0, pct = Number(r.rate_pct) || 0;
     return `<tr style="${mix && !amt ? 'opacity:.55;' : ''}"><td style="text-align:left;font-weight:600;">${escHtml(r.label || r.method)}</td>
       <td style="text-align:right;">${mix ? won(amt) : '—'}</td><td style="text-align:right;">${mix && total ? (amt / total * 100).toFixed(1) + '%' : '—'}</td>
-      <td><input type="number" step="0.01" min="0" max="20" value="${pct}" ${ro ? 'disabled' : ''} onchange="pfFeeEdit('${escHtml(r.method)}',this)" style="${inp}width:100%;text-align:right;" /></td>
+      <td><input type="number" step="0.01" min="0" max="20" value="${pct}" ${ro ? 'disabled' : ''} onchange="pfFeeEdit(${jsArg(r.method)},this)" style="${inp}width:100%;text-align:right;" /></td>
       <td style="text-align:right;">${mix ? won(amt * pct / 100) : '—'}</td><td style="text-align:left;font-size:.72rem;color:#6b7280;">${escHtml(r.note || '')}</td></tr>`; }).join('')}</tbody>
     <tfoot><tr style="font-weight:700;background:#f8f9ff;"><td style="text-align:left;">합계</td><td style="text-align:right;">${mix ? won(total) : '—'}</td><td style="text-align:right;">${mix ? '100%' : '—'}</td><td style="text-align:right;">${(f.rate * 100).toFixed(2)}%</td><td style="text-align:right;">${mix ? won(total * f.rate) : '—'}</td><td style="text-align:left;font-size:.72rem;color:#6b7280;">${mix ? '손익에서는 순매출 × 가중 수수료율' : ''}</td></tr></tfoot></table></div>`;
 }
@@ -20793,7 +20805,7 @@ function pfSetRender() {
   const v = pfSetValues(), insSum = (v.ins_pension + v.ins_health + v.ins_care + v.ins_employ + v.ins_accident).toFixed(3);
   el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:4px 24px;">${rows.map(r => `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #eef0f6;font-size:.8rem;">
       <div style="flex:1;"><span style="font-weight:600;color:#374151;">${escHtml(r.label)}</span>${r.note ? `<div style="font-size:.68rem;color:#6b7280;">${escHtml(r.note)}</div>` : ''}</div>
-      <input type="number" step="${r.unit === '원' ? '10' : '0.001'}" min="0" value="${Number(r.value) || 0}" ${ro ? 'disabled' : ''} onchange="pfSetEdit('${escHtml(r.key)}',this)" style="${inp}" /><span style="font-size:.72rem;color:#6b7280;width:18px;">${escHtml(r.unit)}</span></div>`).join('')}</div>
+      <input type="number" step="${r.unit === '원' ? '10' : '0.001'}" min="0" value="${Number(r.value) || 0}" ${ro ? 'disabled' : ''} onchange="pfSetEdit(${jsArg(r.key)},this)" style="${inp}" /><span style="font-size:.72rem;color:#6b7280;width:18px;">${escHtml(r.unit)}</span></div>`).join('')}</div>
     <div style="font-size:.72rem;color:#6b7280;margin-top:6px;">직원 4대보험 회사 부담 합계 ${insSum}% · 법인세는 세전이익을 연 환산해 2억 이하 9% · 2억~200억 19% · 초과 21% 구간세율로 계산한 뒤 기간분으로 나누고 지방소득세를 더해요(이월결손·세액공제 미반영).</div>`;
 }
 async function pfSetEdit(key, el) {
@@ -22114,7 +22126,7 @@ async function wmLoadLeaves() {
     { // 직원별 보기 필터 — 활성 직원 + (선택돼 있던 비활성 직원 유지)
       const f = $('wm-lv-emp'); const keep = f.value;
       f.innerHTML = '<option value="">전체 직원</option>' + (wmState.emps || []).filter(e => e.active !== false || String(e.id) === keep)
-        .map(e => `<option value="${e.id}" ${String(e.id) === keep ? 'selected' : ''}>${e.name} (${e.type === 'employee' ? '직원' : '알바'})</option>`).join('');
+        .map(e => `<option value="${e.id}" ${String(e.id) === keep ? 'selected' : ''}>${escHtml(e.name)} (${e.type === 'employee' ? '직원' : '알바'})</option>`).join('');
     }
     // 직원(월급제) 잔여 연차 요약 — 기존 시스템의 잔여 연차 표시 대응
     $('wm-lv-remaining').innerHTML = (wmState.emps || [])
@@ -22653,10 +22665,10 @@ async function wmLoadDevices() {
       <td style="font-weight:600;">${escHtml(d.label)}${d.pairing_pending ? ' <span style="color:#d97706;font-size:.65rem;">(등록 대기 중)</span>' : ''}${d.active ? '' : ' <span style="color:#dc2626;font-size:.65rem;">(해지됨)</span>'}</td>
       <td style="font-size:.72rem;">${d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}</td>
       <td style="font-size:.72rem;font-family:monospace;">${escHtml(d.last_ip || '-')}</td>
-      <td style="font-size:.72rem;font-family:monospace;">${(d.allowed_ips || []).join('<br>') || '-'}</td>
+      <td style="font-size:.72rem;font-family:monospace;">${(d.allowed_ips || []).map(x => escHtml(x)).join('<br>') || '-'}</td>
       <td style="white-space:nowrap;">
         ${d.active && d.last_ip && !(d.allowed_ips || []).includes(d.last_ip)
-          ? `<button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;background:#16a34a;color:#fff;border-color:#16a34a;" onclick="wmDeviceAllowIp('${d.id}','${d.last_ip}')">현재 IP 승인</button>` : ''}
+          ? `<button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;background:#16a34a;color:#fff;border-color:#16a34a;" onclick="wmDeviceAllowIp(${jsArg(d.id)},${jsArg(d.last_ip)})">현재 IP 승인</button>` : ''}
         ${d.active ? `<button class="toggle-btn" style="font-size:.68rem;padding:2px 8px;color:#dc2626;" onclick="wmDeviceRevoke(${jsArg(d.id)},${jsArg(d.label)})">해지</button>` : ''}
       </td>
     </tr>`).join('');
@@ -23970,7 +23982,7 @@ async function myTripReceiptOpen(id) {
 async function myChangePw() {
   const oldPw = $('my-pw-old').value, np = $('my-pw-new').value, np2 = $('my-pw-new2').value;
   if (!oldPw || !np) { showToast('현재 비밀번호와 새 비밀번호를 입력해주세요'); return; }
-  if (np.length < 4) { showToast('새 비밀번호는 4자 이상이어야 해요'); return; }
+  if (np.length < 8) { showToast('새 비밀번호는 8자 이상이어야 해요'); return; }
   if (np !== np2) { showToast('새 비밀번호가 서로 다릅니다'); return; }
   try {
     adoptNewToken(await authApi({ action: 'change_password', token: SESSION.token, old_password: oldPw, new_password: np }));

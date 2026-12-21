@@ -218,7 +218,11 @@ Deno.serve(async (req) => {
         }
         // 담당자(requester_name)는 로그인 계정 이름으로 서버가 덮어쓴다 — 클라이언트가 바꿀 수 없음 (2026-09-10 사용자 요청: 담당자/주문자 분리,
         // 주문자 orderer_name은 알바 등 타인 이름 입력 가능, 비우면 담당자 이름)
+        // 등록은 새 줄 추가만 — 덮어쓰기(upsert) 금지, 상태·입금 확정 같은 담당자 칸과 번호·시각은 서버 기본값으로(보안 점검 2026-12-21:
+        //   예전엔 등록 요청에 id·status·paid 를 실어 남의 줄을 덮어쓰거나 처음부터 '입금 확정'으로 넣을 수 있었다)
+        if (qsAll.has("on_conflict") || /merge-duplicates/i.test(String(prefer ?? ""))) return json({ error: "허용되지 않은 요청" }, 400);
         for (const r of rows as Record<string, unknown>[]) {
+          for (const k of ["id", "status", "paid", "confirmed_by", "confirmed_at", "created_at"]) delete r[k];
           r.requester_name = me.name;
           const on = String(r.orderer_name ?? "").trim().slice(0, 40);
           r.orderer_name = on || me.name;

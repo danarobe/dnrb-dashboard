@@ -98,8 +98,27 @@ function fmtD(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// 상수 시간 문자열 비교 (보안 점검 2026-12-21 — 서명 비교에 !== 대신. util.ts의 safeEqual과 같은 내용)
+function safeEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(String(a ?? '')), eb = new TextEncoder().encode(String(b ?? ''));
+  let diff = ea.length ^ eb.length;
+  for (let i = 0; i < Math.max(ea.length, eb.length); i++) diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  return diff === 0;
+}
+// 실패 횟수를 DB에서 한 번에 올린다(migrations/…_fail_bump — 요청을 한꺼번에 보내도 횟수를 넘길 수 없게). 실패하면 null.
+async function failBump(key: string, windowMs: number, delta = 1): Promise<number | null> {
+  try {
+    const n = await rest('rpc/fail_bump', { method: 'POST', body: JSON.stringify({ p_key: key, p_window_ms: windowMs, p_delta: delta }) }) as unknown;
+    return typeof n === 'number' ? n : null;
+  } catch (e) { console.error('fail_bump 오류', String(e).slice(0, 120)); return null; }
+}
+const REG_WINDOW_MS = 10 * 60 * 1000;         // 기기 등록 코드: 10분 동안
+const REG_MAX_PER_IP = 5;                     //   한 곳에서 5번,
+const REG_MAX_ALL = 30;                       //   모두 합쳐 30번까지만 시도(8자리 코드 맞히기 방지)
+
 /* ── 세션 토큰: 'wmk:' 접두 서명 (대시보드 토큰과 비호환) ── */
 async function hmac(data: string): Promise<string> {
+  if (!AUTH_SECRET) throw new Error('AUTH_SECRET 미설정');   // 빈 키로 서명되는 사고 방지
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(AUTH_SECRET),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('wmk:' + data));
@@ -114,7 +133,7 @@ async function verifySession(token: string, graceMs = 0): Promise<{ eid: number;
   const dot = (token || '').lastIndexOf('.');
   if (dot < 1) return null;
   const payload = token.slice(0, dot);
-  if (await hmac(payload) !== token.slice(dot + 1)) return null;
+  if (!safeEqual(await hmac(payload), token.slice(dot + 1))) return null;
   try {
     const s = JSON.parse(decodeURIComponent(escape(atob(payload))));
     if (!s.exp || s.exp + graceMs < Date.now()) return null;
@@ -128,7 +147,8 @@ async function sha256hex(s: string): Promise<string> {
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 function clientIp(req: Request): string {
-  return (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
+  const v = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  return /^[0-9a-fA-F:.]{3,45}$/.test(v) ? v : 'unknown';   // IP 모양이 아니면 버린다(보안 점검 2026-12-21)
 }
 async function requireDevice(req: Request): Promise<any | null> {
   const raw = req.headers.get('x-kiosk-token') ?? '';
@@ -167,6 +187,14 @@ Deno.serve(async (req) => {
     if (action === 'register_device') {
       const code = String(body.pairing_code ?? '').trim();
       if (!/^\d{8}$/.test(code)) return json({ error: '등록 코드는 8자리 숫자입니다' }, 400);
+      // 시도 횟수 제한(보안 점검 2026-12-21 — 예전엔 제한이 없어 코드가 살아 있는 10분 동안 무한히 맞혀 볼 수 있었다).
+      //   코드를 보기 전에 횟수부터 올리고, 넘으면 코드 확인도 기록도 하지 않는다(기록 표가 불어나지 않게). 맞으면 되돌린다.
+      const kRegIp = `kioskreg:ip:${ip}`, kRegAll = 'kioskreg:all';
+      const regBusy = () => json({ error: '등록 시도가 너무 많아요. 10분 뒤 다시 시도해 주세요.' }, 429);
+      const nRegIp = await failBump(kRegIp, REG_WINDOW_MS);
+      if (nRegIp !== null && nRegIp > REG_MAX_PER_IP) return regBusy();
+      const nRegAll = await failBump(kRegAll, REG_WINDOW_MS);
+      if (nRegAll !== null && nRegAll > REG_MAX_ALL) return regBusy();
       const [dev] = await rest(`wm_devices?pairing_code=eq.${code}&active=is.true&select=*`);
       if (!dev || !dev.pairing_exp || new Date(dev.pairing_exp).getTime() < Date.now()) {
         await log(null, null, 'register_device', false, ip, { code_prefix: code.slice(0, 2) });
@@ -182,6 +210,7 @@ Deno.serve(async (req) => {
           last_ip: ip, last_seen_at: new Date().toISOString(),
         }),
       });
+      await Promise.all([failBump(kRegIp, REG_WINDOW_MS, -1), failBump(kRegAll, REG_WINDOW_MS, -1)]);
       await log(dev.id, null, 'register_device', true, ip, { label: dev.label });
       return json({ device_token: raw, label: dev.label });
     }
@@ -456,6 +485,7 @@ Deno.serve(async (req) => {
 
     return json({ error: 'unknown action' }, 400);
   } catch (err) {
-    return json({ error: String(err).slice(0, 400) }, 500);
+    console.error('wm-kiosk 오류', String(err).slice(0, 400));   // 자세한 내용은 서버 기록에만(보안 점검 2026-12-21)
+    return json({ error: '서버에서 오류가 났어요. 잠시 뒤 다시 시도해 주세요.' }, 500);
   }
 });

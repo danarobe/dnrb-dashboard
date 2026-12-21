@@ -1,13 +1,15 @@
 // ═══════════════════════════════════════════════
 // 카페24 OAuth 인증 함수
-//   GET ?action=start    → 카페24 인증 페이지로 리다이렉트
-//   GET ?code=...        → 인가 코드 → 토큰 교환 후 저장 (카페24 redirect_uri)
-//   GET ?action=status   → 현재 토큰 상태 확인
+//   POST ?action=start_url (관리자 로그인) → 카페24 동의 화면 주소 {url} — state는 서명·10분 만료
+//   GET ?code=…&state=…   → 카페24가 돌아오는 redirect_uri — 서명된 state가 맞을 때만 토큰 교환·저장
+//   GET ?action=status    (로그인) → 현재 토큰 상태 확인
+//   ⚠ 보안 점검 2026-12-21: 예전에는 로그인 없이 start·status를 부를 수 있었고 state가 고정 글자('dnrb')라 확인하지 않았다.
+//     이제 cafe24-product 와 같은 방식(관리자만 시작 · 서명된 state · 주소에 실려 온 글자는 되돌려 보여 주지 않음).
 //
 // 필요 환경변수 (supabase secrets set):
 //   CAFE24_MALL_ID, CAFE24_CLIENT_ID, CAFE24_CLIENT_SECRET
 // ═══════════════════════════════════════════════
-import { handleOptions, json, getToken, saveToken } from "../_shared/util.ts";
+import { handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID")!;
 const CLIENT_ID = Deno.env.get("CAFE24_CLIENT_ID")!;
@@ -39,6 +41,35 @@ function doneResponse(): Response {
   );
 }
 
+// ── state 서명: 연동 시작을 관리자 로그인으로만 열고, 돌아온 요청이 우리가 보낸 것인지 확인한다 ──
+const b64u = (x: string) => btoa(x).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (x: string) => atob(x.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((x.length + 3) % 4));
+async function stateHmac(data: string): Promise<string> {
+  const secret = Deno.env.get("AUTH_SECRET") ?? "";
+  if (!secret) throw new Error("AUTH_SECRET 미설정");
+  // 로그인 토큰·상품 등록용 state와 섞이지 않게 파생 키 사용
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret + "|cafe24-oauth-state"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
+  return b64u(String.fromCharCode(...new Uint8Array(sig)));
+}
+async function makeState(uid: string): Promise<string> {
+  const body = b64u(unescape(encodeURIComponent(JSON.stringify({ uid, exp: Date.now() + 10 * 60 * 1000 }))));
+  return `${body}.${await stateHmac(body)}`;
+}
+async function readState(st: string): Promise<{ uid: string } | null> {
+  const [body, sig] = String(st || "").split(".");
+  if (!body || !sig || !safeEqual(sig, await stateHmac(body))) return null;
+  try {
+    const o = JSON.parse(decodeURIComponent(escape(unb64u(body))));
+    if (!o.exp || o.exp < Date.now()) return null;
+    return { uid: String(o.uid) };
+  } catch { return null; }
+}
+// 게이트웨이가 text/html을 text/plain으로 바꾸므로 BOM 붙인 일반 텍스트. 내용 추측(sniff)으로 HTML처럼 읽히지 않게 nosniff.
+function textResponse(msg: string, status = 200): Response {
+  return new Response(`\uFEFF${msg}`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" } });
+}
+
 function selfUrl(_req: Request): string {
   // 이 함수 자신의 공개 URL (redirect_uri로 사용)
   // 주의: 엣지 런타임의 req.url은 프록시 내부 주소라 /functions/v1 경로와 https가 빠짐
@@ -56,7 +87,11 @@ async function exchangeToken(params: Record<string, string>): Promise<Record<str
     body: new URLSearchParams(params),
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(`cafe24 token error ${res.status}: ${JSON.stringify(body)}`);
+  if (!res.ok) {
+    // 카페24가 준 오류 본문은 서버 기록에만 남긴다(부른 쪽에는 돌려주지 않음 — 보안 점검 2026-12-21)
+    console.error("cafe24 token error", res.status, JSON.stringify(body).slice(0, 300));
+    throw new Error(`cafe24 token error ${res.status}`);
+  }
   return body;
 }
 
@@ -85,19 +120,27 @@ Deno.serve(async (req) => {
   const code = url.searchParams.get("code");
 
   try {
-    // ① 인증 시작 → 카페24 로그인/동의 화면으로 리다이렉트
-    if (action === "start") {
+    // ① 인증 시작 — 관리자 로그인으로만. 화면이 받은 주소를 새 창에서 연다.
+    if (action === "start_url") {
+      const me = await verifyAuthToken(req);
+      if (!me) return json({ error: "로그인이 필요합니다" }, 401);
+      if (me.role !== "admin") return json({ error: "카페24 연동은 관리자만 할 수 있습니다" }, 403);
       const authorize =
         `${API_BASE}/oauth/authorize?response_type=code` +
         `&client_id=${encodeURIComponent(CLIENT_ID)}` +
-        `&state=dnrb` +
+        `&state=${encodeURIComponent(await makeState(me.id))}` +
         `&redirect_uri=${encodeURIComponent(selfUrl(req))}` +
         `&scope=${encodeURIComponent(SCOPE)}`;
-      return Response.redirect(authorize, 302);
+      return json({ url: authorize });
+    }
+    if (action === "start") {   // 옛 주소(로그인 없이 열리던 길) — 닫음
+      return textResponse("카페24 연동은 워크스페이스에 관리자로 로그인한 뒤 [카페24 연동] 버튼으로 시작해 주세요.", 400);
     }
 
-    // ② 카페24가 code를 들고 돌아옴 → 토큰 교환
+    // ② 카페24가 code를 들고 돌아옴 → 우리가 서명해 보낸 state일 때만 토큰 교환
     if (code) {
+      const who = await readState(url.searchParams.get("state") ?? "");
+      if (!who) return textResponse("연동 요청이 만료됐거나 올바르지 않습니다. 워크스페이스에서 [카페24 연동]을 다시 눌러 주세요.", 400);
       const body = await exchangeToken({
         grant_type: "authorization_code",
         code,
@@ -107,8 +150,10 @@ Deno.serve(async (req) => {
       return doneResponse();
     }
 
-    // ③ 토큰 상태 확인
+    // ③ 토큰 상태 확인 — 로그인한 사람만(화면 맨 위 '카페24: 연동됨' 표시용)
     if (action === "status") {
+      const me = await verifyAuthToken(req);
+      if (!me) return json({ error: "로그인이 필요합니다" }, 401);
       const t = await getToken("cafe24");
       if (!t?.refresh_token) return json({ connected: false });
       const refreshValid = !t.refresh_expires_at || new Date(t.refresh_expires_at) > new Date();
@@ -119,17 +164,18 @@ Deno.serve(async (req) => {
       });
     }
 
-    // ④ 카페24가 오류를 들고 돌아온 경우 (권한 미승인·스코프 불일치·사용자 취소 등) — 원인을 읽을 수 있게 (2026-09-12)
+    // ④ 카페24가 오류를 들고 돌아온 경우 (권한 미승인·스코프 불일치·사용자 취소 등) — 주소에 실려 온 글자는 그대로 되돌려 보여 주지 않고 짧은 오류 코드만
     const oauthErr = url.searchParams.get("error");
     if (oauthErr) {
-      const desc = url.searchParams.get("error_description") ?? "";
-      const hint = /scope/i.test(oauthErr + desc)
+      const codeTxt = /^[a-z_]{1,40}$/.test(oauthErr) ? oauthErr : "unknown";
+      const hint = /scope/.test(codeTxt)
         ? " → 개발자센터 앱의 권한 설정에 요청한 권한(프로모션 읽기 등)이 켜져 있고 저장됐는지 확인한 뒤 다시 연동하세요."
-        : "";
-      return new Response(`\uFEFF카페24 연동 실패: ${oauthErr} ${desc}${hint}`, { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        : " → 워크스페이스에서 [카페24 연동]을 다시 눌러 주세요.";
+      return textResponse(`카페24 연동 실패 (${codeTxt})${hint}`, 400);
     }
-    return json({ error: "unknown action", hint: "?action=start 로 시작해야 합니다", got: Object.fromEntries(url.searchParams) }, 400);
+    return json({ error: "unknown action" }, 400);
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    console.error("cafe24-oauth 오류", String(e).slice(0, 300));   // 자세한 내용은 서버 기록에만
+    return json({ error: "서버에서 오류가 났어요 — 잠시 뒤 다시 시도해주세요" }, 500);
   }
 });

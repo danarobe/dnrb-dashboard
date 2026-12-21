@@ -21,6 +21,12 @@ const rest = (path: string, init: RequestInit = {}) =>
     },
   });
 
+// 알려진 브라우저 푸시 서버(크롬·엣지·파이어폭스·사파리·윈도우)
+const PUSH_HOSTS = [/(^|\.)googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)notify\.windows\.com$/];
+function pushHostOk(endpoint: string): boolean {
+  try { const u = new URL(String(endpoint)); return u.protocol === "https:" && PUSH_HOSTS.some((re) => re.test(u.hostname)); } catch { return false; }
+}
+
 Deno.serve(async (req) => {
   const opt = handleOptions(req);
   if (opt) return opt;
@@ -30,7 +36,8 @@ Deno.serve(async (req) => {
 
   try {
     const { targets, actor_name, message, link_menu, title } = await req.json().catch(() => ({}));
-    const ids = [...new Set((targets ?? []).map((t: unknown) => String(t)).filter(Boolean))].slice(0, 20);
+    // 아이디 모양(영문·숫자·_ . @ -)만 받는다 — 아래 in.(…) 조건에 다른 글자가 섞여 받는 사람이 넓어지지 않게(보안 점검 2026-12-21)
+    const ids = [...new Set((Array.isArray(targets) ? targets : []).map((t: unknown) => String(t)).filter((t: string) => /^[A-Za-z0-9_.@-]{1,64}$/.test(t)))].slice(0, 20) as string[];
     const msg = String(message ?? "").slice(0, 200);
     if (!ids.length || !msg) return json({ error: "targets, message 필수" }, 400);
     void actor_name;   // 클라이언트가 보낸 이름은 무시 — 사칭 방지 (보안 점검 2026-09-22)
@@ -64,6 +71,8 @@ Deno.serve(async (req) => {
         url: `https://danarobe.github.io/dnrb-dashboard/${link ? "#" + link : ""}`,
       });
       await Promise.all(subs.map(async (s: { endpoint: string; p256dh: string; auth: string }) => {
+        // 푸시 주소는 직원 기기가 등록한 값이라, 브라우저 회사의 푸시 서버(https)일 때만 보낸다 — 서버가 엉뚱한 주소로 요청하지 않게(보안 점검 2026-12-21)
+        if (!pushHostOk(s.endpoint)) { console.error("push 주소 건너뜀"); return; }
         try {
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
@@ -79,6 +88,7 @@ Deno.serve(async (req) => {
     }
     return json({ ok: true, saved: ids.length, pushed, removed });
   } catch (e) {
-    return json({ error: String(e).slice(0, 300) }, 500);
+    console.error("notify 오류", String(e).slice(0, 300));
+    return json({ error: "알림을 보내지 못했어요 — 잠시 뒤 다시 시도해주세요" }, 500);
   }
 });
