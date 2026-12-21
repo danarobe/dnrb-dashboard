@@ -2625,7 +2625,7 @@ Deno.serve(async (req) => {
           sbRest("cn_order_lines?select=*&order=order_id.desc,seq.asc&limit=30000"),
           sbRest("cn_products?select=sname,vendor,vendor_loc,vendor_wechat,updated_by_name,updated_at,line,line_by_name,line_at,fabric,fabric_by_name,fabric_at,label,label_by_name,label_at,outer_label,outer_label_by_name,outer_label_at,size_label,size_label_by_name,size_label_at,remark,remark_by_name,remark_at,label_text,label_text_by_name,label_text_at,c24_nos,c24_by_name,c24_at,inactive,inactive_by_name,inactive_at,cell_map&limit=5000"),
           sbRest("cn_discards?select=id,sname,color,size,qty,note,mg,order_date,created_by_name,created_at&order=created_at.asc&limit=20000"),   // 폐기(2026-10-23) — 잔여 = 주문 − 중국출고 − 폐기
-          sbRest("cn_defects?select=id,sname,color,size,shipment_id,qty,defect_qty,found_on,note,created_by_name,created_at&order=found_on.desc,id.desc&limit=20000"),   // 불량 기록(2026-10-26)
+          sbRest("cn_defects?select=id,sname,color,size,shipment_id,qty,defect_qty,wait_qty,saved_qty,done_qty,found_on,note,created_by_name,created_at&order=found_on.desc,id.desc&limit=20000"),   // 불량 기록(2026-10-26)
         ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
         const prods: Record<string, unknown> = {};
         for (const r of prodRows) prods[String(r.sname)] = { vendor: r.vendor ?? null, loc: r.vendor_loc ?? null, wechat: r.vendor_wechat ?? null, by: r.updated_by_name ?? null, at: r.updated_at ?? null, line: r.line ?? null, line_by: r.line_by_name ?? null, line_at: r.line_at ?? null, fabric: r.fabric ?? null, fabric_by: r.fabric_by_name ?? null, fabric_at: r.fabric_at ?? null, label: r.label === true, label_by: r.label_by_name ?? null, label_at: r.label_at ?? null, outer: r.outer_label === true, outer_by: r.outer_label_by_name ?? null, outer_at: r.outer_label_at ?? null, size: r.size_label === true, size_by: r.size_label_by_name ?? null, size_at: r.size_label_at ?? null, c24_nos: Array.isArray(r.c24_nos) ? r.c24_nos : null, c24_by: r.c24_by_name ?? null, c24_at: r.c24_at ?? null, inactive: r.inactive === true, inactive_by: r.inactive_by_name ?? null, inactive_at: r.inactive_at ?? null, remark: r.remark ?? null, remark_by: r.remark_by_name ?? null, remark_at: r.remark_at ?? null, label_text: r.label_text ?? null, label_text_by: r.label_text_by_name ?? null, label_text_at: r.label_text_at ?? null, cell_map: r.cell_map && typeof r.cell_map === "object" ? r.cell_map : null };
@@ -3058,6 +3058,7 @@ Deno.serve(async (req) => {
       //   2026-12-21 대표 요청 "불량 수량·반송 수량을 따로" — qty = 반송 수량(0 = 모두 살림), defect_qty = 불량 수량(새 칸, 반송 ≤ 불량).
       //     cn_defect 에 defect_qty(있으면) · cn_defect_upd {id, defect_qty, qty} = 이미 적은 줄의 두 수량 고치기(예전 줄에 불량 수량 채우기).
       //     qty 는 null(반송 수량 아직 안 적음)도 됨 — 불량 수량이 있을 때만.
+      //   → 2026-12-21 (4) 불량 수량을 반송 대기·살림·반송 완료로 나눔(아래) — qty(반송 수량)는 더 쓰지 않음.
       if (action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd") {
         if (!canEdit && !(await soldoutRoleOk(authed))) return json({ error: "불량 반송 기록은 관리자·MD·물류팀만 할 수 있어요" }, 403);
         if (action === "cn_defect_del") {
@@ -3066,29 +3067,44 @@ Deno.serve(async (req) => {
           if (!gone.length) return json({ error: "이미 지워진 불량 반송 기록이에요 — 새로고침해 주세요" }, 404);
           return json({ ok: true, id });
         }
-        // 두 수량 검사 — 불량 수량 null 허용(예전 화면·예전 줄), 적었으면 1~100,000 이고 반송 ≤ 불량, 불량이 없으면 반송 1 이상(DB 제약과 같음)
-        //   반송 수량 null = 아직 안 적음(2026-12-21 — 기존 수량을 불량으로 옮기며 반송은 비워 둠). 불량 수량이 있을 때만 비울 수 있다.
-        const defQ = (bd: Record<string, unknown>): { qty: number | null; defect_qty: number | null } | string => {
-          const qn = bd.qty == null || bd.qty === "" ? null : Number(bd.qty), dq = bd.defect_qty == null || bd.defect_qty === "" ? null : Number(bd.defect_qty);
-          if (qn != null && (!Number.isInteger(qn) || qn < 0 || qn > 100_000)) return "반송 수량은 0 이상의 정수로 적어 주세요";
-          if (dq != null && (!Number.isInteger(dq) || dq < 1 || dq > 100_000)) return "불량 수량은 1 이상의 정수로 적어 주세요";
-          if (dq == null && !(qn != null && qn >= 1)) return "불량 수량을 적어 주세요";
-          if (dq != null && qn != null && qn > dq) return "반송 수량이 불량 수량보다 많아요";
-          return { qty: qn, defect_qty: dq };
+        // 2026-12-21 (4) 대표 요청: 불량 수량을 '반송 대기'(wait_qty)·'살림'(saved_qty)·'반송 완료'(done_qty)로 나눔 — 세 칸 합 ≤ 불량, 나머지 = 상태 미정(화면 계산).
+        //   예전 '반송 수량'(qty)은 더 받지 않는다(12/04 전 기록에만 남음). 예전 화면(새로고침 안 한 창)이 qty만 보내면 400 — 적은 값이 조용히 버려지지 않게.
+        const ST = ["wait_qty", "saved_qty", "done_qty"] as const;
+        const hasNew = (bd: Record<string, unknown>) => bd.defect_qty !== undefined || ST.some(k => bd[k] !== undefined);
+        if (b.qty !== undefined && !ST.some(k => b[k] !== undefined)) return json({ error: "화면이 새로 바뀌었어요 — 새로고침한 뒤 다시 적어 주세요" }, 400);
+        const intOf = (v: unknown, min: number): number | null | string => { if (v == null || v === "") return null; const n = Number(v); return Number.isInteger(n) && n >= min && n <= 100_000 ? n : "bad"; };
+        const statesOf = (bd: Record<string, unknown>, cur: Record<string, any> | null): { defect_qty: number; wait_qty: number; saved_qty: number; done_qty: number } | string => {
+          const dq = bd.defect_qty === undefined && cur ? cur.defect_qty : intOf(bd.defect_qty, 1);
+          if (dq === "bad" || dq == null) return "불량 수량은 1 이상의 정수로 적어 주세요";
+          const o: Record<string, number> = { defect_qty: Number(dq) };
+          for (const k of ST) {
+            const v = bd[k] === undefined ? (cur ? Number(cur[k]) || 0 : 0) : intOf(bd[k], 0);
+            if (v === "bad") return "반송 대기·살림·반송 완료는 0 이상의 정수로 적어 주세요";
+            o[k] = Number(v) || 0;   // 빈칸 = 0(그 상태 없음) — 나머지는 상태 미정으로 보임
+          }
+          if (o.wait_qty + o.saved_qty + o.done_qty > o.defect_qty) return `반송 대기·살림·반송 완료 합(${o.wait_qty + o.saved_qty + o.done_qty})이 불량 수량(${o.defect_qty})보다 많아요`;
+          return o as { defect_qty: number; wait_qty: number; saved_qty: number; done_qty: number };
         };
-        const outDef = (row: Record<string, any>) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, shipment_id: row.shipment_id, qty: row.qty, defect_qty: row.defect_qty, found_on: row.found_on, note: row.note, created_by_name: row.created_by_name, created_at: row.created_at });
+        const outDef = (row: Record<string, any>) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, shipment_id: row.shipment_id, qty: row.qty, defect_qty: row.defect_qty, wait_qty: row.wait_qty, saved_qty: row.saved_qty, done_qty: row.done_qty, found_on: row.found_on, note: row.note, created_by_name: row.created_by_name, created_at: row.created_at });
         if (action === "cn_defect_upd") {
+          //   cn_defect_upd {id, defect_qty?, wait_qty?, saved_qty?, done_qty?} — 보낸 칸만 바꿈(표에서 칸 하나씩 적음 — 다른 사람이 다른 칸을 고쳤어도 덮어쓰지 않게).
+          //   지금 값을 읽어 합친 뒤 검사하고, 읽은 값 그대로일 때만 바꿈(그 사이 바뀌었으면 한 번 더 읽어 다시).
           const id = Number(b.id); if (!Number.isInteger(id) || id < 1) return json({ error: "id가 올바르지 않아요" }, 400);
-          const v = defQ(b); if (typeof v === "string") return json({ error: v }, 400);
-          if (v.defect_qty == null) return json({ error: "불량 수량을 적어 주세요" }, 400);
-          const [row] = ((await sbRest(`cn_defects?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qty: v.qty, defect_qty: v.defect_qty }) })) ?? []) as Record<string, any>[];
-          if (!row) return json({ error: "지워진 불량 반송 기록이에요 — 새로고침해 주세요" }, 404);
-          return json({ ok: true, defect: outDef(row) });
+          if (!hasNew(b)) return json({ error: "바꿀 수량이 없어요" }, 400);
+          for (let i = 0; i < 2; i++) {
+            const [cur] = ((await sbRest(`cn_defects?id=eq.${id}&select=id,defect_qty,wait_qty,saved_qty,done_qty`)) ?? []) as Record<string, any>[];
+            if (!cur) return json({ error: "지워진 불량 반송 기록이에요 — 새로고침해 주세요" }, 404);
+            const v = statesOf(b, cur); if (typeof v === "string") return json({ error: v }, 400);
+            const cond = `id=eq.${id}&defect_qty=${cur.defect_qty == null ? "is.null" : "eq." + cur.defect_qty}&wait_qty=eq.${cur.wait_qty}&saved_qty=eq.${cur.saved_qty}&done_qty=eq.${cur.done_qty}`;
+            const [row] = ((await sbRest(`cn_defects?${cond}`, { method: "PATCH", body: JSON.stringify({ ...v, qty: null }) })) ?? []) as Record<string, any>[];
+            if (row) return json({ ok: true, defect: outDef(row) });
+          }
+          return json({ error: "다른 사람이 방금 같은 기록을 고쳤어요 — 새로고침해 주세요" }, 409);
         }
-        const sname = txt(b.sname, 100), qv = defQ(b);
+        //   cn_defect {sname, color, size, shipment_id?, defect_qty(필수), wait_qty?, saved_qty?, done_qty?, found_on?, note}
+        const sname = txt(b.sname, 100), qv = statesOf(b, null);
         if (!sname) return json({ error: "사입상품명이 없어요" }, 400);
         if (typeof qv === "string") return json({ error: qv }, 400);
-        const qn = qv.qty;
         const found = b.found_on == null || b.found_on === "" ? new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) : dateOrNull(b.found_on);
         if (!found) return json({ error: "반송일 형식이 올바르지 않아요" }, 400);
         let shipId: number | null = null;
@@ -3099,7 +3115,7 @@ Deno.serve(async (req) => {
           if (!sh) return json({ error: "없는 입고예요 — 새로고침해 주세요" }, 404);
         }
         if (!(await snameKnown(sname)).length) return json({ error: "입고 내역·주문서에 없는 사입상품명이에요 — 새로고침한 뒤 다시 시도해주세요" }, 404);
-        const [row] = await sbRest("cn_defects", { method: "POST", body: JSON.stringify({ sname, color: txt(b.color, 60), size: txt(b.size, 40), shipment_id: shipId, qty: qn, defect_qty: qv.defect_qty, found_on: found, note: txt(b.note, 200), created_by: authed.id, created_by_name: authed.name }) }) as Record<string, any>[];
+        const [row] = await sbRest("cn_defects", { method: "POST", body: JSON.stringify({ sname, color: txt(b.color, 60), size: txt(b.size, 40), shipment_id: shipId, qty: null, ...qv, found_on: found, note: txt(b.note, 200), created_by: authed.id, created_by_name: authed.name }) }) as Record<string, any>[];
         return json({ ok: true, defect: outDef(row) });
       }
       if (action === "cn_discard" || action === "cn_discard_del") {
