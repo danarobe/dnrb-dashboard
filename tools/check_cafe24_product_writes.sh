@@ -76,7 +76,11 @@ A=supabase/functions/cafe24-product/catsort.ts
 acode=$(grep -v '^\s*//' "$A")
 echo "$acode" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위반: catsort.ts 가 카페24 주소·토큰을 직접 다룹니다"; bad=1; }
 [ "$(echo "$acode" | grep -c 'fetch(')" = 1 ] && echo "$acode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: catsort.ts 의 fetch 가 판매 수량 집계 한 곳이 아닙니다"; bad=1; }
-echo "$acode" | grep -q 'if (user.role !== "admin") return json' || { echo "위반: catsort.ts 의 관리자 검사가 없습니다"; bad=1; }
+echo "$acode" | grep -q 'if (user.role !== "admin" && user.role !== "staff") return json' || { echo "위반: catsort.ts 의 역할 검사(관리자 + MD/컨텐츠)가 없습니다"; bad=1; }
+# MD/컨텐츠(staff)에게 연 것은 카테고리별 진열(sort_*)뿐(2026-12-22 대표 요청) — 설정 저장은 관리자만, 오늘출발 분류는 역할 규칙(sortRoleOk)이 막는다
+[ "$(echo "$code" | grep -c 'u.role === "staff"')" = 1 ] && echo "$code" | grep 'u.role === "staff"' | grep -q 'if (action && action.startsWith("sort_") && u.role === "staff") return await handleCatsort(action, req, url, { id: u.id, name: u.name, role: "staff" }, SORT_DEPS);' || { echo "위반: MD/컨텐츠 예외가 카테고리별 진열(sort_*) 한 곳이 아닙니다"; bad=1; }
+echo "$acode" | grep -A1 'if (action === "sort_config") {' | grep -q 'if (user.role !== "admin") return json' || { echo "위반: 진열 설정 저장(sort_config)의 관리자 검사가 없습니다"; bad=1; }
+[ "$(echo "$acode" | grep -c 'if (lock) return json({ error: lock, blocked: true }, 403);')" = 2 ] || { echo "위반: 적용·고정 전에 역할별 분류 잠금(deps.lock)을 보는 곳이 두 군데가 아닙니다"; bad=1; }
 # ⑧ 오늘출발 자동화(2026-12-16): 쓰기 통로 c24pTodayWrite 의 고정값·확인 절차가 그대로인지
 ts=$(grep -n "^async function c24pTodayWrite" "$F" | cut -d: -f1); te=$(awk -v s="$ts" 'NR>s && /^}/ {print NR; exit}' "$F")
 [ -n "$ts" ] && [ -n "$te" ] || { echo "위반: c24pTodayWrite 함수가 없습니다"; bad=1; ts=1; te=1; }
@@ -100,7 +104,7 @@ echo "$h" | grep -q 'TODAY_GUARDS.add(g);' && echo "$h" | grep -q 'if (!sortRole
 grep -q '^export const TODAY_CS_ACTIONS = \["today_status", "today_request", "today_state", "today_preview"\];$' supabase/functions/cafe24-product/today.ts || { echo "위반: CS팀이 쓸 수 있는 오늘출발 액션이 바뀌었습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'TODAY_CS_ACTIONS.includes(action) && await isCsTeam(u)')" = 1 ] || { echo "위반: CS팀 예외의 역할 확인이 바뀌었습니다"; bad=1; }
 # CS팀이 자기 PC에서 직접 실행(2026-12-16): 역할 'cs-today' 는 한 곳에서만 붙고, 쓰기는 오늘출발(64)만. 강행(force)·일부만(only)·되돌리기는 이 길에 없다
-grep -q '^const sortRoleOk = (role: string, catNo: number) => role === "admin" || (role === "cs-today" \&\& catNo === TODAY_CAT);' "$F" || { echo "위반: 쓰기 통로의 역할 규칙(sortRoleOk)이 바뀌었습니다"; bad=1; }
+grep -q '^const sortRoleOk = (role: string, catNo: number) => role === "admin" || (role === "staff" \&\& catNo !== TODAY_CAT) || (role === "cs-today" \&\& catNo === TODAY_CAT);' "$F" || { echo "위반: 쓰기 통로의 역할 규칙(sortRoleOk)이 바뀌었습니다"; bad=1; }
 [ "$(echo "$code" | grep -c 'role: "cs-today"')" = 1 ] && echo "$code" | grep -B1 -A1 'role: "cs-today"' | grep -q 'TODAY_PC_ACTIONS.includes(action) && await isCsTeam(u)' || { echo "위반: 'cs-today' 역할을 붙이는 곳이 바뀌었습니다"; bad=1; }
 grep -q '^export const TODAY_PC_ACTIONS = \["today_pc_start", "today_pc_beat", "today_pc_apply", "today_pc_step", "today_pc_fail"\];$' supabase/functions/cafe24-product/today.ts || { echo "위반: PC 실행 액션 목록이 바뀌었습니다"; bad=1; }
 grep -q 'return await startApply(deps, req, user, { file_name: name });' supabase/functions/cafe24-product/today.ts || { echo "위반: PC 실행의 적용 시작에 다른 값이 넘어갑니다"; bad=1; }

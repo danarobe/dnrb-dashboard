@@ -2522,7 +2522,8 @@
             <input type="number" id="csort-cfg-best" min="0" max="10" value="4" style="width:64px;border:1.5px solid #d1d5db;border-radius:8px;padding:5px 8px;font-size:.85rem;"> 위까지는 아래 목록의 2페이지에 섞어 넣어요. <span style="color:#9ca3af;">0이면 이 규칙을 쓰지 않아요.</span></div>
           <div><label for="csort-cfg-page">쇼핑몰 분류 화면 한 페이지에</label>
             <input type="number" id="csort-cfg-page" min="4" max="100" value="12" style="width:64px;border:1.5px solid #d1d5db;border-radius:8px;padding:5px 8px;font-size:.85rem;"> 개씩 보여요. <span style="color:#9ca3af;">쇼핑몰 디자인에서 개수를 바꾸면 여기도 맞춰 주세요(지금 12개).</span></div>
-          <button class="btn-analyze" onclick="csortCfgSave()" style="padding:7px 16px;font-size:.82rem;">저장</button>
+          <button class="btn-analyze" id="csort-cfg-save" onclick="csortCfgSave()" style="padding:7px 16px;font-size:.82rem;">저장</button>
+          <div id="csort-cfg-ro" style="display:none;color:#6b7280;line-height:1.7;">설정은 관리자만 바꿀 수 있어요. 바꾸고 싶은 값이 있으면 관리자에게 알려 주세요.</div>
         </div>
       </details>
     </div>
@@ -3628,6 +3629,7 @@ function loadSession() {
 }
 const isStaff = () => SESSION?.role === 'staff' || SESSION?.role === 'marketer';   // 마케터 = MD와 동일 권한 (표시명만 다름)
 const isAdmin = () => SESSION?.role === 'admin';
+const dispAllowed = () => isAdmin() || isStaff();   // 카테고리별 진열 = 관리자 + MD/컨텐츠 (2026-12-22 대표 요청 — 설정 저장만 관리자)
 const isCS    = () => SESSION?.role === 'cs' || SESSION?.role === 'logistics';   // 물류팀 = CS와 동일 권한 (2026-08-27, 표시명만 다름)
 const ROLE_LABEL = { admin: '관리자', staff: 'MD/컨텐츠', marketer: 'MD/컨텐츠', cs: 'CS팀', logistics: '물류팀' };   // 2026-11-10 마케터·MD → 'MD/컨텐츠' 하나로(계정 역할도 staff로 합침, marketer는 옛 값 호환)
 
@@ -4336,7 +4338,7 @@ function applyRole() {
   $('menu-board').style.display = isAdmin() ? '' : 'none';   // 대표 회의보드 = 관리자 전용 (사용자 결정 2026-08-19)
   $('menu-proj').style.display = isAdmin() ? '' : 'none';    // 프로젝트 관리 = 관리자 전용 (사용자 결정 2026-08-19)
   $('menu-cr').style.display = isAdmin() && !isCS() ? '' : 'none';
-  $('menu-disp').style.display = isAdmin() && !isCS() ? '' : 'none';
+  $('menu-disp').style.display = dispAllowed() ? '' : 'none';   // 카테고리별 진열 = 관리자 + MD/컨텐츠 (2026-12-22)
   $('menu-autodisp').style.display = isAdmin() && !isCS() ? '' : 'none';   // 자동 진열(2026-12-16 되살림) = 관리자만
   $('menu-today').style.display = todayAllowed() ? '' : 'none';   // 오늘출발 자동화(2026-12-16) = 관리자 + CS팀(CS팀은 실행·보기만)
   $('menu-gmall').style.display = isAdmin() ? '' : 'none';   // 해외몰 관리(2026-12-03) = 관리자만
@@ -15346,7 +15348,8 @@ const __renderSoonT = {};
 function renderSoon(name, ms) { clearTimeout(__renderSoonT[name]); __renderSoonT[name] = setTimeout(() => { if (typeof window[name] === 'function') window[name](); }, ms || 200); }
 
 /* ──────────────────────────────
-   카테고리별 진열 (#disp, 관리자) — 2026-12-15 대표 결정으로 새로 만듦
+   카테고리별 진열 (#disp, 관리자 + MD/컨텐츠) — 2026-12-15 대표 결정으로 새로 만듦
+   · 2026-12-22 대표 요청으로 MD/컨텐츠도 씀(미리보기·적용·되돌리기·고정·시즌 제외). 설정 저장은 관리자만(서버 can_config), 오늘출발 분류는 MD 적용 불가(서버 locked)
    · 예전: 점수제(조회당 기대마진·보정 반품률) + 설정 20여 개 + 엑셀 내려받기·올리기 → 상품팀이 "이해하기 어렵다"
    · 지금: ① 신상(진열·판매 켠 지 N일 이하) → ② 최근 7일 판매량 순 → ③ 판매 없음(최근 등록 순) → ④ 시즌 제외. 버튼으로 카페24에 바로 적용.
    · 화면은 계산하지 않는다 — 순서·이유(why)는 모두 서버(cafe24-product sort_preview). 화면은 미리보기에서 받은 순서와 서명(sig)을 그대로 돌려보내고,
@@ -15373,7 +15376,7 @@ function csortName(no) { const c = csortCat(no); if (!c) return '분류 ' + no; 
 function csortOpt(c) { return `<option value="${c.no}">${escHtml(c.name + (c.ok ? '' : ' · 자동정렬'))}</option>`; }
 
 async function csortInit(force) {
-  if (!isAdmin()) return;
+  if (!dispAllowed()) return;
   if (csortState.loading || (csortState.loaded && !force)) return;
   csortState.loading = true;
   try {
@@ -15383,6 +15386,9 @@ async function csortInit(force) {
     $('csort-rule-fresh').textContent = ru.fresh_days; $('csort-cfg-fresh').value = ru.fresh_days;
     $('csort-rule-best').textContent = ru.best_skip > 1 ? `1~${ru.best_skip}` : ru.best_skip === 1 ? '1' : '(쓰지 않음) 0'; $('csort-cfg-best').value = ru.best_skip;
     $('csort-rule-page').textContent = ru.page_size; $('csort-cfg-page').value = ru.page_size;
+    const canCfg = !!csortState.st.can_config;   // 설정 저장은 관리자만 — MD/컨텐츠는 값만 봄
+    ['csort-cfg-fresh', 'csort-cfg-best', 'csort-cfg-page'].forEach(id => { $(id).disabled = !canCfg; });
+    $('csort-cfg-save').style.display = canCfg ? '' : 'none'; $('csort-cfg-ro').style.display = canCfg ? 'none' : '';
     csortFillMain(); csortLastPaint();
   } catch (e) {
     $('csort-catinfo').innerHTML = csortBox('bad', `분류 목록을 불러오지 못했어요 — ${escHtml(e.message)} <button class="toggle-btn" style="display:inline-flex;border:1px solid #fecaca;margin-left:8px;" onclick="csortInit(true)">다시 불러오기</button>`);
@@ -15420,6 +15426,7 @@ function csortCatInfoPaint() {
     : '아직 적용한 적 없음';
   let html = `<b style="color:#111827;">${escHtml(csortName(no))}</b> <span style="color:#6b7280;">(분류 번호 ${no})</span> — ${lastTxt}`;
   if (c && !c.ok) html += '<div style="margin-top:8px;">' + csortBox('warn', "이 분류는 카페24 진열방식이 <b>'사용자지정'이 아니라서(자동정렬)</b> 순서를 보내도 카페24가 정한 순서로 보여요. 그래서 여기서는 적용하지 않아요. 카페24 관리자에서 이 분류의 진열방식을 '사용자지정'으로 바꾸면 쓸 수 있어요.") + '</div>';
+  if (c && c.ok && (s.locked || []).includes(Number(no))) html += '<div style="margin-top:8px;">' + csortBox('warn', '이 분류는 관리자만 적용할 수 있어요. 미리보기로 순서를 보는 것은 돼요.') + '</div>';
   el.innerHTML = html;
 }
 function csortBusy(on) {
@@ -15763,7 +15770,7 @@ async function csortLogDetail(id, det) {
   } catch (e) { box.textContent = '순서 목록을 불러오지 못했어요 — ' + e.message; }
 }
 
-/* 시즌 제외 — 상품 단위(모든 분류 공통), 표 disp_season_out(db 프록시, 관리자만). 바꾸면 미리보기를 다시 만든다 */
+/* 시즌 제외 — 상품 단위(모든 분류 공통), 표 disp_season_out(db 프록시, 관리자 + MD/컨텐츠). 바꾸면 미리보기를 다시 만든다 */
 async function csortSeasonLoad() {
   csortState.season = await dbProxy('disp_season_out?select=*&order=created_at.desc') || [];
   return csortState.season;
@@ -15810,6 +15817,7 @@ async function csortSeasonRestoreAll() {
   } catch (e) { showToast('' + e.message); }
 }
 async function csortCfgSave() {
+  if (!(csortState.st && csortState.st.can_config)) { showToast('설정은 관리자만 바꿀 수 있어요'); return; }
   const v = Number($('csort-cfg-fresh').value), b = Number($('csort-cfg-best').value), pg = Number($('csort-cfg-page').value);
   if (!Number.isInteger(v) || v < 1 || v > 30) { showToast('신상 기간은 1~30일로 적어 주세요'); return; }
   if (!Number.isInteger(b) || b < 0 || b > 10) { showToast('Best Sellers 순위는 0~10으로 적어 주세요'); return; }
@@ -24073,7 +24081,8 @@ function showMenu(key) {
     || (key === 'cxl' && !cxlAllowed())                   // 취소·반품 접수 = 관리자 + 허용 목록 (2026-10-08)
     || (key === 'upcal' && !upcalAllowed())               // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23)
     || (key === 'gif' && !gifAllowed())                   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26) + 허용 목록 (2026-12-04)
-    || (['users', 'autodisp', 'disp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall'].includes(key) && !isAdmin())
+    || (key === 'disp' && !dispAllowed())                 // 카테고리별 진열 = 관리자 + MD/컨텐츠 (2026-12-22)
+    || (['users', 'autodisp', 'stable', 'profit', 'board', 'proj', 'wm', 'gmall'].includes(key) && !isAdmin())
     || (key === 'today' && !todayAllowed());   // admgr은 MD·마케터도 진입(테스트 소재 탭만, 2026-08-27), wm = 근무 관리 (급여·계좌 포함)
   if (denied) { showToast('접근 권한이 없습니다'); key = 'home'; }
   document.querySelectorAll('.page-sec').forEach(el => { el.style.display = 'none'; });
@@ -24150,7 +24159,7 @@ function renderHomeShortcuts() {
   const tiles = [
     { key: 'rwatch', icon: 'fa-arrows-rotate', name: '순반품률 파악', desc: '반품률 높은 상품 점검', show: isAdmin() || isStaff() },
     { key: 'autodisp', icon: 'fa-ranking-star', name: '자동 진열', desc: 'Best Sellers 매일 자동 갱신', show: isAdmin() },
-    { key: 'disp',   icon: 'fa-table-cells-large', name: '카테고리별 진열', desc: '신상·판매량 순으로 진열 적용', show: isAdmin() },
+    { key: 'disp',   icon: 'fa-table-cells-large', name: '카테고리별 진열', desc: '신상·판매량 순으로 진열 적용', show: dispAllowed() },
     { key: 'adv',    icon: 'fa-bullhorn', name: '광고 효율', desc: 'Meta 광고 성과·소재', show: isAdmin() || isStaff() },
     { key: 'profit', icon: 'fa-coins', name: '순익 시나리오', desc: '기간 순이익 계산', show: isAdmin() },
     { key: 'meet',   icon: 'fa-clipboard-list', name: '광고/상품 회의록', desc: '팀 안건·회의 기록', show: !isCS() },
