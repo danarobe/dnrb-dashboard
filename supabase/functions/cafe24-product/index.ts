@@ -21,7 +21,7 @@
 //   GET  ?action=compare&product_no=&ref=  (관리자·상품관리) 우리가 만든 상품과 엑셀로 만든 상품의 설정 칸 비교
 //   POST ?action=upload_image  (상품관리) {npm_id, data(base64), mime} → 상세 본문용 사진을 카페24에 올리고 주소 — 이 시스템이 만든 상품만
 //   POST ?action=set_photos    (상품관리) {npm_id, urls[], thumb(data URI gif)} → 상세설명(사진 순서대로) + 대표이미지(gif, 대표이미지등록) — 3단계(2026-11-25)
-//   GET/POST ?action=sort_*    (관리자 로그인만) 카테고리별 진열 — 분류 일반상품 목록 순서를 '신상 → 최근 7일 판매량 순'으로(2026-12-15). 내용은 catsort.ts, 쓰기는 아래 c24pSortWrite
+//   GET/POST ?action=sort_*    (관리자 + MD/컨텐츠 로그인 — 2026-12-22, 설정 저장은 관리자만) 카테고리별 진열 — 분류 일반상품 목록 순서를 '신상 → 최근 7일 판매량 순'으로(2026-12-15). 내용은 catsort.ts, 쓰기는 아래 c24pSortWrite
 //   GET/POST ?action=today_*   (관리자 로그인만) 오늘출발 자동화 — 셀메이트 가용재고 기준으로 '오늘출발' 분류 넣기·빼기 + 요약설명의 당일 출고 문장 + 순서(2026-12-16). 내용은 today.ts, 쓰기는 아래 c24pTodayWrite
 //   GET/POST ?action=autod_sub_*  (관리자 로그인만) 중분류 자동 넣기 — 기획 대분류에만 있고 중분류에 없는 상품을 맞는 중분류에 넣고, 대분류에서 빠진 상품은 중분류에서도 뺀다(2026-12-16). 내용은 subcat.ts, 쓰기는 아래 c24pSubWrite
 //   상품관리 서버는 x-sync-secret = **전용 비밀키 CAFE24P_SYNC_SECRET**으로 부른다(다른 연동의 NPM_SYNC_SECRET과 따로 — 보안 검토 2026-11-25) — 이 세 액션과 lookups만
@@ -268,7 +268,7 @@ async function c24pWrite(method: "POST" | "PUT", path: string, body: Record<stri
 //   ① 주소는 PUT /admin/categories/{분류}/products 하나, 한 번에 상품 1개
 //   ② display_group = 1(일반상품), shop_no = 1(한국몰) 고정, 보내는 칸은 product_no·sequence 둘뿐
 //      — 추천상품(2)·신상품(3) 영역, 자동정렬·고정 설정(auto_sort·fixed_sort), 다른 몰에는 값을 보낼 수 없다. 분류에 넣거나 빼지 않는다(POST·DELETE 없음)
-//   ③ sortGuard 가 만든 확인 정보가 있어야만 보낸다: 관리자 · 그 분류의 일반상품 진열방식이 '사용자지정'(U) ·
+//   ③ sortGuard 가 만든 확인 정보가 있어야만 보낸다: 관리자(2026-12-22부터 MD/컨텐츠도 — 오늘출발 분류 64 빼고) · 그 분류의 일반상품 진열방식이 '사용자지정'(U) ·
 //      보내는 상품은 그 분류의 일반상품 목록에 이미 있는 것 · 순서 번호는 1 ~ 상품 수 · 3분 안
 //   ④ 보낸 것은 c24p_log 에 기록(성공은 모아서 한 번에, 실패는 바로). tools/check_cafe24_product_writes.sh 가 이 모양을 배포 전에 검사한다.
 const SORT_GROUP = 1;
@@ -296,9 +296,12 @@ async function sortCat(catNo: number): Promise<SortCat | null> {
   const type = String((c.product_display_scope === "G" ? c.normal_product_display_type : c.product_display_type) ?? "");
   return { no: catNo, name: String(c.category_name ?? "").trim(), full_name: parts.length ? parts.join(" › ") : String(c.category_name ?? "").trim(), use_display: c.use_display === "T", type, ok: type === "U" };
 }
-const sortRoleOk = (role: string, catNo: number) => role === "admin" || (role === "cs-today" && catNo === TODAY_CAT);   // cs-today = CS팀이 자기 PC에서 오늘출발 실행(64번만)
+const sortRoleOk = (role: string, catNo: number) => role === "admin" || (role === "staff" && catNo !== TODAY_CAT) || (role === "cs-today" && catNo === TODAY_CAT);   // staff = MD/컨텐츠는 카테고리별 진열만(2026-12-22 대표 요청) — 오늘출발 분류(64)는 빼고 · cs-today = CS팀이 자기 PC에서 오늘출발 실행(64번만)
+// 이 역할이 이 분류에 적용할 수 없으면 그 까닭(화면에 그대로 보여 줌), 있으면 null — 판정은 sortRoleOk 하나
+const sortLock = (role: string, catNo: number): string | null => sortRoleOk(role, catNo) ? null
+  : role === "staff" && catNo === TODAY_CAT ? "오늘출발 분류는 오늘출발 자동화가 순서를 정해요. 이 분류는 관리자만 적용할 수 있어요." : "이 분류는 적용할 권한이 없어요.";
 async function sortGuard(catNo: number, user: SortUser): Promise<SortGuard> {
-  if (!sortRoleOk(user.role, catNo) || user.id === "npm") throw new Error("관리자만 적용할 수 있습니다");
+  if (!sortRoleOk(user.role, catNo) || user.id === "npm") throw new Error(sortLock(user.role, catNo) ?? "관리자만 적용할 수 있습니다");
   const cat = await sortCat(catNo);
   if (!cat) throw new Error("카페24에 없는 분류예요");
   if (!cat.ok) throw new Error("이 분류는 카페24 진열방식이 '사용자지정'이 아니라서 순서를 바꾸지 않습니다");
@@ -338,7 +341,7 @@ async function c24pSortWrite(catNo: number, productNo: number, sequence: number,
   await writeLog({ by_name: who.name, npm_id: null, method: "PUT", path, status: res.status, ok: false, note: `진열 순서 — 상품 ${productNo} → ${sequence}번째: ` + JSON.stringify(out.error ?? out).slice(0, 400) });
   throw new Error(`카페24 ${res.status}: ${JSON.stringify(out.error ?? out).slice(0, 300)}`);
 }
-const SORT_DEPS: SortDeps = { get: c24Get, sb, list: sortList, cat: sortCat, guard: sortGuard, write: c24pSortWrite, flush: sortLogFlush, sign: (d: string) => hmac("catsort|" + d) };
+const SORT_DEPS: SortDeps = { get: c24Get, sb, list: sortList, cat: sortCat, lock: sortLock, guard: sortGuard, write: c24pSortWrite, flush: sortLogFlush, sign: (d: string) => hmac("catsort|" + d) };
 
 // ═══ 오늘출발 자동화 — 세 번째 쓰기 통로: 요약설명의 '당일 출고' 문장 + '오늘출발' 분류 소속 (2026-12-16 대표 승인) ═══
 //   ① 주소는 PUT /admin/products/{상품} 하나, 한 번에 상품 1개, 한국몰(shop_no 1) 고정
@@ -865,12 +868,14 @@ Deno.serve(async (req) => {
         if (action && TODAY_PC_ACTIONS.includes(action) && await isCsTeam(u)) {
           try { return await handleTodayPc(action, req, { id: u.id, name: u.name, role: "cs-today" }, TODAY_DEPS); } catch (e) { return json({ error: userMsg(e) }, 500); }
         }
+        // 예외 셋: MD/컨텐츠(staff)는 카테고리별 진열(sort_*)만(2026-12-22 대표 요청) — 설정 저장·오늘출발 분류(64)는 관리자. 자동 진열·오늘출발·상품 등록은 그대로 관리자만
+        if (action && action.startsWith("sort_") && u.role === "staff") return await handleCatsort(action, req, url, { id: u.id, name: u.name, role: "staff" }, SORT_DEPS);
         return json({ error: "관리자만 쓸 수 있습니다" }, 403);
       }
       user = u;
     }
 
-    // 카테고리별 진열(2026-12-15) — 관리자 로그인만(상품관리 서버 비밀키로는 못 부른다). 내용은 catsort.ts
+    // 카테고리별 진열(2026-12-15) — 관리자 로그인(MD/컨텐츠는 위 예외 셋으로 들어온다. 상품관리 서버 비밀키로는 못 부른다). 내용은 catsort.ts
     if (action && action.startsWith("sort_")) {
       if (viaSync || user.id === "npm") return json({ error: "권한 없음" }, 403);
       return await handleCatsort(action, req, url, user, SORT_DEPS);

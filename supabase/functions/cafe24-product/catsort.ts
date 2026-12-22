@@ -49,6 +49,7 @@ export type SortDeps = {
   sb(path: string, init?: RequestInit): Promise<Response>;
   list(catNo: number, group: 1 | 2 | 3): Promise<SortRow[]>;
   cat(catNo: number): Promise<SortCat | null>;
+  lock(role: string, catNo: number): string | null;   // 이 역할이 이 분류에 적용할 수 없으면 그 까닭(MD/컨텐츠는 오늘출발 분류 불가 — 2026-12-22)
   guard(catNo: number, user: SortUser): Promise<SortGuard>;
   write(catNo: number, productNo: number, sequence: number, guard: SortGuard, who: { name: string }): Promise<void>;
   flush(): Promise<void>;
@@ -254,7 +255,7 @@ async function startRun(deps: SortDeps, user: SortUser, kind: "apply" | "revert"
 }
 
 export async function handleCatsort(action: string, req: Request, url: URL, user: SortUser, deps: SortDeps): Promise<Response> {
-  if (user.role !== "admin") return json({ error: "관리자만 쓸 수 있습니다" }, 403);
+  if (user.role !== "admin" && user.role !== "staff") return json({ error: "관리자·MD만 쓸 수 있습니다" }, 403);   // staff = MD/컨텐츠 (2026-12-22 대표 요청)
   const body = req.method === "POST" ? await req.json().catch(() => ({})) as Record<string, unknown> : {};
   const catNo = Number(body.category_no ?? url.searchParams.get("category_no") ?? 0);
   const needCat = () => Number.isInteger(catNo) && catNo > 0 && catNo < 1e7;
@@ -276,6 +277,8 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
         return { no: Number(c.category_no), name: String(c.category_name ?? "").trim(), depth: Number(c.category_depth), parent: Number(c.parent_category_no), use_display: c.use_display === "T", type, ok: type === "U" };
       }),
       rule: await loadRule(deps), last,
+      locked: cats.map((c) => Number(c.category_no)).filter((n) => deps.lock(user.role, n) !== null),   // 이 사람이 적용할 수 없는 분류
+      can_config: user.role === "admin",
     });
   }
 
@@ -287,12 +290,16 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
     const target = plan.items.map((x) => x.no);
     const lr = await deps.sb(`catsort_runs?category_no=eq.${catNo}&progress=gt.0&select=id,kind,by_name,at,status,ok,total,note&order=at.desc&limit=1`);
     const { g1: _g, ...rest } = plan;
+    const lock = deps.lock(user.role, catNo);
+    if (lock && !rest.blocked) rest.blocked = { reason: "role", message: lock };
     return json({ ...rest, ts, sig: await deps.sign(sigData(catNo, user.id, ts, target)), last: lr.ok ? ((await lr.json())[0] ?? null) : null });
   }
 
   if (action === "sort_start" || action === "sort_revert_start") {
     if (req.method !== "POST") return json({ error: "POST만" }, 405);
     if (!needCat()) return json({ error: "분류를 골라 주세요" }, 400);
+    const lock = deps.lock(user.role, catNo);
+    if (lock) return json({ error: lock, blocked: true }, 403);
     const cat = await deps.cat(catNo);
     if (!cat) return json({ error: "카페24에 없는 분류예요" }, 404);
     if (!cat.ok) return json({ error: "이 분류는 카페24 진열방식이 '사용자지정'이 아니라서 적용할 수 없어요", blocked: true }, 409);
@@ -413,6 +420,8 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
   if (action === "sort_pin" || action === "sort_unpin") {
     if (req.method !== "POST") return json({ error: "POST만" }, 405);
     if (!needCat()) return json({ error: "분류를 골라 주세요" }, 400);
+    const lock = deps.lock(user.role, catNo);
+    if (lock) return json({ error: lock, blocked: true }, 403);
     if (action === "sort_unpin") {
       const list = Array.isArray(body.product_nos) ? body.product_nos.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0) : [];
       if (!list.length || list.length > 1000) return json({ error: "고정을 풀 상품을 골라 주세요" }, 400);
@@ -448,6 +457,7 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
   }
 
   if (action === "sort_config") {
+    if (user.role !== "admin") return json({ error: "설정은 관리자만 바꿀 수 있어요" }, 403);
     if (req.method !== "POST") return json({ error: "POST만" }, 405);
     const rule = await loadRule(deps);
     const pick = (k: "fresh_days" | "page_size" | "best_skip", lo: number, hi: number, msg: string) => {

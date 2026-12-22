@@ -20,7 +20,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   ad_meeting_notes: ["admin", "staff"],
   ad_note_comments: ["admin", "staff"],   // 공유 회의 기록 댓글
   ad_note_likes: ["admin", "staff"],      // 공유 회의 기록 좋아요
-  disp_season_out: ["admin"],   // 진열 시즌 제외 목록 (관리자 전용 메뉴)
+  disp_season_out: ["admin", "staff"],   // 진열 시즌 제외 목록 (카테고리별 진열 — 관리자 + MD/컨텐츠, 2026-12-22 대표 요청)
   return_watch: ["admin", "staff"],   // 반품 관리 상품 (관리자 + MD)
   ad_test_state: ["admin", "staff"],  // 테스트 소재 숨김·추가소재권장·메모 (2026-08-27 다시 admin+staff — 광고관리자에서 MD·마케터에게 테스트 소재 탭만 열어줌)
   best_ads: ["admin", "staff"],   // 베스트소재 모음 — 광고세트 단위. MD·마케터도 열람·제거 가능 (2026-08-28 사용자 지정 — 담기는 광고세트 탭이 admin 전용이라 admin만)
