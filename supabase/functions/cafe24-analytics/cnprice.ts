@@ -1,9 +1,10 @@
 // 중국 사입 단가 판정 (2026-12-23 대표 "다른 상품에도 이런 문제가 생기면 절대 안 돼")
 //   사고: 12/21 출고 엑셀에 9008의 단가가 다른 품번의 단가로 적혀 와서 공급가가 실제의 1/5로, 마진율이 터무니없이 높게 나옴.
-//   규칙: 품번마다 입고를 출고일 순으로 보며 '믿는 단가'를 이어 간다. 새 단가가 그동안 믿은 단가 어느 것과도 10% 넘게 다르면 **의심 단가** —
+//   규칙: 품번마다 입고를 **올린 순서(입고 번호)** 로 보며 '믿는 단가'를 이어 간다. 새 단가가 그동안 믿은 단가 어느 것과도 10% 넘게 다르면 **의심 단가** —
 //         (예전에 믿은 단가로 돌아온 것은 의심하지 않는다 — 한 번 내렸다가 되돌아온 품번이 실제로 있음)
 //         관리자가 '맞아요'(cn_price_checks verdict ok)라고 하기 전까지 계산에 쓰지 않고 믿는 단가를 그대로 쓴다. 'typo' = 오타로 확인(계속 안 씀).
 //   공급가(종합 판매 데이터·상품 분석·에이전트)·상품 관리 시스템 원가·화면의 단가 미리 채우기가 모두 이 판정 하나를 쓴다.
+//   출고일은 사람이 적는 값이라(비었거나 옛 날짜일 수 있음) 믿을지 정하는 데 쓰지 않는다 — 공급가로 쓸 '가장 최근 입고'를 고를 때만 쓴다.
 //   낸 돈 계산(cnFxModel의 물건값 합계)은 서류 그대로 — 의심 단가도 실제로 청구된 금액이라 빼지 않는다.
 export const CN_PRICE_GAP = 0.1;
 type Row = Record<string, any>;
@@ -23,7 +24,10 @@ export function cnPriceJudge(ships: Row[], lines: Row[], checks: Row[]) {
   const trusted = new Map<string, number[]>();   // 품번마다 믿은 단가 모두
   const yuanBy = new Map<string, { yuan: number; day: string; once: boolean }>(), bad = new Set<Row>(), alerts: CnPriceAlert[] = [];
   for (const [sname, m] of bySname) {
-    const ids = [...m.keys()].sort((a, b) => (day.get(a) ?? "").localeCompare(day.get(b) ?? "") || a - b);
+    const ids = [...m.keys()].sort((a, b) => a - b);
+    const later = (a: number, b: number) => ((day.get(a) ?? "").localeCompare(day.get(b) ?? "") || a - b) > 0;   // a가 b보다 나중 출고인지(날짜 없음 = 가장 옛날)
+    const lastId = ids.reduce((x, y) => later(y, x) ? y : x);
+    let use: { id: number; yuan: number } | null = null;   // 믿는 단가가 있는 입고 중 가장 최근 출고
     const vOf = (p: number) => verdict.get(sname + "\u0001" + p);
     const mine = new Map<number, CnPriceAlert>();
     const seen: number[] = [];
@@ -35,12 +39,12 @@ export function cnPriceJudge(ships: Row[], lines: Row[], checks: Row[]) {
       const ref: { yuan: number; day: string } | null = base ?? (prices.some((p) => !typo(p)) ? { yuan: Math.max(...prices.filter((p) => !typo(p))), day: d } : null);
       const good = prices.filter((p) => !typo(p) && (ok(p) || (ref != null && !cnPriceFar(p, ref.yuan)) || seen.some((t) => !cnPriceFar(p, t))));
       seen.push(...good);
-      if (good.length) base = { yuan: Math.max(...good), day: d };   // 한 입고에서 옵션마다 다르면 가장 높은 값(예전 규칙 그대로)
+      if (good.length) { base = { yuan: Math.max(...good), day: d }; if (!use || later(id, use.id)) use = { id, yuan: base.yuan }; }   // 한 입고에서 옵션마다 다르면 가장 높은 값(예전 규칙 그대로)
       for (const l of rows) {
         const p = Number(l.unit_price); if (good.includes(p)) continue;
         bad.add(l);
         const a = mine.get(p) ?? { sname, price: p, base: ref?.yuan ?? 0, base_day: ref?.day ?? "", ship_ids: [], day: d, qty: 0, line_ids: [], verdict: vOf(p)?.verdict ?? null, by_name: vOf(p)?.by_name ?? null, latest: false };
-        a.day = d; a.latest = id === ids[ids.length - 1]; a.qty += Number(l.qty_sent) || 0;
+        a.day = d; a.latest = id === lastId; a.qty += Number(l.qty_sent) || 0;
         if (ref) { a.base = ref.yuan; a.base_day = ref.day; }
         if (!a.ship_ids.includes(id)) a.ship_ids.push(id);
         if (l.id != null) a.line_ids.push(Number(l.id));
@@ -48,7 +52,7 @@ export function cnPriceJudge(ships: Row[], lines: Row[], checks: Row[]) {
       }
     }
     trusted.set(sname, seen);
-    if (base) yuanBy.set(sname, { ...base, once: ids.length === 1 });
+    if (use) yuanBy.set(sname, { yuan: use.yuan, day: day.get(use.id) ?? "", once: ids.length === 1 });
     alerts.push(...mine.values());
   }
   alerts.sort((a, b) => b.day.localeCompare(a.day) || a.sname.localeCompare(b.sname));
