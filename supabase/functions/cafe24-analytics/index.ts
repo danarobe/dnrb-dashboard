@@ -12,6 +12,7 @@
 //   카테고리     — Admin API (scope: mall.read_category)
 // ═══════════════════════════════════════════════
 import { cacheGet, cacheSet, handleOptions, json, getToken, saveToken, verifyAuthToken, safeEqual } from "../_shared/util.ts";
+import { cnPriceFar, cnPriceJudge, cnPriceWarn } from "./cnprice.ts";
 
 const MALL_ID = Deno.env.get("CAFE24_MALL_ID")!;
 const CLIENT_ID = Deno.env.get("CAFE24_CLIENT_ID")!;
@@ -1084,28 +1085,23 @@ function cnLineWon(fx: ReturnType<typeof cnFxModel>, shipId: unknown, unitPrice:
   return { won: Math.round(r != null ? base * (1 + r) : base), ratio: r, vat: Math.round(base * vr) };
 }
 
-async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean; yuan: number | null }>> {
-  const [ships, lines, prodRows, buys, remits] = await Promise.all([
+async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean; yuan: number | null; warn: (supply: number, supplyC24: number) => string | null }>> {
+  const [ships, lines, prodRows, buys, remits, priceChecks] = await Promise.all([
     sbRest("cn_shipments?select=id,costs,ship_date,doc&limit=500"),
     sbRest("cn_lines?select=shipment_id,sname,qty_sent,unit_price&limit=20000"),
     sbRest("cn_products?select=sname,c24_nos&limit=5000"),
     sbRest("cn_fx_buys?select=*&limit=5000"),
     sbRest("cn_remits?select=*&limit=5000"),
-  ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
+    sbRest("cn_price_checks?select=*&limit=5000"),
+  ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
   const fx = cnFxModel(ships, lines, buys, remits);   // 2026-10-22: 고정 200원 → 환전 내역 선입선출 1위안 원가 × 출고 서류 총 합계(에이전시 10% 등 포함)
   // 단가(위안) = 그 품번이 들어온 **가장 최근 입고**(출고일, 같으면 입고 번호)의 단가, 한 입고에서 옵션마다 다르면 가장 높은 값 — cn_export(상품 관리 시스템 원가)와 같은 규칙
-  const shipDay = new Map((ships ?? []).map((s) => [Number(s.id), String(s.ship_date ?? "")]));
-  const yuanBy = new Map<string, { day: string; id: number; yuan: number }>();
-  for (const l of lines ?? []) {
-    const name = String(l.sname ?? ""), y = Number(l.unit_price), id = Number(l.shipment_id); if (!name || l.unit_price == null || !(y > 0)) continue;
-    const day = shipDay.get(id) ?? "", cur = yuanBy.get(name);
-    if (!cur || day > cur.day || (day === cur.day && id > cur.id)) yuanBy.set(name, { day, id, yuan: y });
-    else if (day === cur.day && id === cur.id && y > cur.yuan) cur.yuan = y;
-  }
+  //   단, 지난 단가와 10% 넘게 다른 단가(엑셀 오타 의심)는 확인 전까지 쓰지 않는다(2026-12-23, cnprice.ts)
+  const judge = cnPriceJudge(ships, lines, priceChecks), yuanBy = judge.yuanBy;
   const by = new Map<string, { cost: { sum: number; qty: number; vat: number }; all: { sum: number; qty: number; vat: number } }>();
   for (const l of lines ?? []) {
     const name = String(l.sname ?? ""), q = Number(l.qty_sent) || 0;
-    if (!name || l.unit_price == null || q <= 0) continue;
+    if (!name || l.unit_price == null || q <= 0 || judge.bad.has(l)) continue;   // 의심 단가 줄은 실질 단가 평균에서도 뺀다
     const g = by.get(name) ?? { cost: { sum: 0, qty: 0, vat: 0 }, all: { sum: 0, qty: 0, vat: 0 } };
     const { won, ratio: r, vat } = cnLineWon(fx, l.shipment_id, l.unit_price);
     g.all.sum += q * won; g.all.qty += q; g.all.vat += q * vat;
@@ -1125,12 +1121,12 @@ async function cnRealCostByProduct(token: string, noCache: boolean): Promise<Map
       acc.set(no, a);
     }
   }
-  const out = new Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean; yuan: number | null }>();
+  const out = new Map<number, { won: number; vat: number; snames: string[]; qty: number; with_cost: boolean; yuan: number | null; warn: (supply: number, supplyC24: number) => string | null }>();
   for (const [no, a] of acc) {
     const use = a.cost.qty > 0 ? a.cost : a.all;
     // 품번이 여럿 묶인 카페24 상품은 가장 높은 단가(상품 관리 시스템과 같음)
     const ys = a.snames.map((n) => yuanBy.get(n)?.yuan ?? 0).filter((y) => y > 0), yuan = ys.length ? Math.max(...ys) : null;
-    if (use.qty > 0) out.set(no, { won: Math.round(use.sum / use.qty), vat: Math.round(use.vat / use.qty), snames: a.snames, qty: use.qty, with_cost: a.cost.qty > 0, yuan });
+    if (use.qty > 0) out.set(no, { won: Math.round(use.sum / use.qty), vat: Math.round(use.vat / use.qty), snames: a.snames, qty: use.qty, with_cost: a.cost.qty > 0, yuan, warn: (sup, c24Sup) => cnPriceWarn(a.snames, judge, sup, c24Sup) });
   }
   return out;
 }
@@ -1614,7 +1610,7 @@ Deno.serve(async (req) => {
     // performance는 역할에 따라 응답이 달라서(비관리자 order_amount=0) 키에 역할 포함.
     const qsKey = new URLSearchParams(url.search);
     qsKey.delete("nocache"); qsKey.sort();
-    const cacheKey = `an:${qsKey.toString()}` + (action === "performance" ? `:${authed.role}:cn7` : "") + (action === "cancelwatch" ? ":r2" : "");   // r1 = 취소 사유·옵션 포함, r2 = cancel_items(신청 단위) 포함(2026-11-05)   // cn7 = 중국 사입 공급가 = 단가 × 250원(2026-12-08)   // cn6 = 취소만 수량 cancel_only_qty(2026-11-04)   // cn5 = MD에게 roas_amt(2026-10-30)   // cn3 = 환전 내역·출고 서류 총 합계 반영(2026-10-22)   // cn1 = 중국 사입 실질 단가 반영(2026-10-16) 전 캐시를 쓰지 않게
+    const cacheKey = `an:${qsKey.toString()}` + (action === "performance" ? `:${authed.role}:cn8` : "") + (action === "cancelwatch" ? ":r2" : "");   // r1 = 취소 사유·옵션 포함, r2 = cancel_items(신청 단위) 포함(2026-11-05)   // cn7 = 중국 사입 공급가 = 단가 × 250원(2026-12-08)   // cn6 = 취소만 수량 cancel_only_qty(2026-11-04)   // cn5 = MD에게 roas_amt(2026-10-30)   // cn3 = 환전 내역·출고 서류 총 합계 반영(2026-10-22)   // cn1 = 중국 사입 실질 단가 반영(2026-10-16) 전 캐시를 쓰지 않게
     const noCache = url.searchParams.get("nocache") === "1";
     // 저장 시간: 분석용 조회는 30분(2026-10-01 사용자 결정 — 첫 조회가 6~35초라 다시 기다리는 일을 줄임, 그동안 새 주문·취소는 미반영),
     //   미발송 목록은 10분 그대로(물류팀 실시간 작업 — 화면 새로고침 버튼은 nocache). api_cache 행은 1시간 뒤 자동 삭제.
@@ -2610,7 +2606,7 @@ Deno.serve(async (req) => {
     //   cn_vendor POST — 사입상품명별 거래처명 수동 입력 (관리자·MD, 2026-10-01 — 입고 건 단위가 아니라 상품마다)
     //   cn_thumbs POST {get:[사입상품명…]} — 그 상품들의 작은 사진(전원, 한 번에 200개 — 화면에 보이는 것만 받게)
     //             POST {thumbs:{사입상품명:dataURL}} — 사진 저장(관리자·MD, 상품당 1장 — 같은 이름은 덮어씀). 목록과 따로 불러 표를 늦추지 않는다 (2026-10-02)
-    if (action === "cn_list" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_sub_add" || action === "cn_sub_undo" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_mg_memo" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
+    if (action === "cn_list" || action === "cn_price_check" || action === "cn_price_pre" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_sub_add" || action === "cn_sub_undo" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_mg_memo" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
       // 관리자 + MD + 물류팀. **CS팀은 볼 필요 없음(2026-10-02 사용자 지정)** — 서버 역할은 logistics→cs로 합쳐져 있어 원래 역할을 다시 본다(soldoutRoleOk와 같은 방식)
       // 미송 확인 목록만 CS팀에도 열림(2026-10-26 사용자 요청 — "미송 확인은 물류팀과 CS팀도") — 그 밖의 중국 사입 자료는 그대로 CS 제외
       // 물류팀도 서버 역할은 cs라 원래 역할을 다시 읽는다(soldoutRoleOk) — 진짜 CS팀만 '보기 전용'
@@ -2639,27 +2635,22 @@ Deno.serve(async (req) => {
       //   비용 시트가 있는 입고가 하나라도 있으면 그 줄들만으로). 품번이 묶이는 경우(6800·6800短款)를 그쪽에서 다시 합칠 수 있게 합계(sum)·수량(qty)도 같이 준다.
       if (action === "cn_export") {
         if (!viaSecret) return json({ error: "접근 권한이 없습니다" }, 403);
-        const [ships, lines, prodRows, buys, remits] = await Promise.all([
+        const [ships, lines, prodRows, buys, remits, priceChecks] = await Promise.all([
           sbRest("cn_shipments?select=id,costs,ship_date,doc&limit=500"),
           sbRest("cn_lines?select=shipment_id,seq,sname,color,size,qty_sent,unit_price&order=shipment_id.asc,seq.asc&limit=20000"),
           sbRest("cn_products?select=sname,fabric,line,label&limit=5000"),
           sbRest("cn_fx_buys?select=*&limit=5000"),
           sbRest("cn_remits?select=*&limit=5000"),
-        ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
+          sbRest("cn_price_checks?select=*&limit=5000"),
+        ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
         const fx = cnFxModel(ships, lines, buys, remits);   // 2026-10-22: 화면 cnRealWon과 같은 계산(환전 내역 선입선출 + 출고 서류 총 합계)
         const meta = new Map(prodRows.map((r) => [String(r.sname), r]));
         const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "FREE", "F"];
         const koOnly = (v: unknown) => { const raw = String(v ?? "").trim(); const ko = raw.replace(/\p{Script=Han}/gu, "").replace(/\s+/g, " ").trim(); return ko || raw; };   // "黑灰검회" → "검회" (한글이 없으면 원래 글자 그대로)
         // 위안 단가(2026-12-02 사용자 결정 — 상품 관리 시스템의 원가는 '주문 단가 × 250원'으로 고정): 그 품번이 들어온 **가장 최근 입고**(출고일, 같으면 입고 번호)의 단가.
         //   한 입고 안에서 옵션마다 단가가 다르면 가장 높은 값. 실질 단가(cost)는 그대로 같이 준다(워크스페이스 마진 계산은 실질 단가 그대로).
-        const shipDay = new Map(ships.map((s) => [Number(s.id), String(s.ship_date ?? "")]));
-        const yuanBy = new Map<string, { day: string; id: number; yuan: number }>();
-        for (const l of lines) {
-          const name = String(l.sname ?? ""), y = Number(l.unit_price), id = Number(l.shipment_id); if (!name || l.unit_price == null || !(y > 0)) continue;
-          const day = shipDay.get(id) ?? "", cur = yuanBy.get(name);
-          if (!cur || day > cur.day || (day === cur.day && id > cur.id)) yuanBy.set(name, { day, id, yuan: y });
-          else if (day === cur.day && id === cur.id && y > cur.yuan) cur.yuan = y;
-        }
+        //   엑셀 오타로 의심되는 단가는 확인 전까지 쓰지 않는다(2026-12-23, cnprice.ts — 워크스페이스 공급가와 같은 판정)
+        const judge = cnPriceJudge(ships, lines, priceChecks), yuanBy = judge.yuanBy;
         const by = new Map<string, { colors: string[]; sizes: string[]; cost: { sum: number; qty: number }; all: { sum: number; qty: number }; qty: number }>();
         for (const l of lines) {
           const name = String(l.sname ?? ""); if (!name) continue;
@@ -2667,7 +2658,7 @@ Deno.serve(async (req) => {
           const col = koOnly(l.color); if (col && !g.colors.includes(col)) g.colors.push(col);
           const sz = String(l.size ?? "").trim(); if (sz && !g.sizes.includes(sz)) g.sizes.push(sz);
           const q = Number(l.qty_sent) || 0; g.qty += q;
-          if (l.unit_price != null && q > 0) {
+          if (l.unit_price != null && q > 0 && !judge.bad.has(l)) {
             const { won, ratio: r } = cnLineWon(fx, l.shipment_id, l.unit_price);
             g.all.sum += q * won; g.all.qty += q;
             if (r != null) { g.cost.sum += q * won; g.cost.qty += q; }
@@ -2720,17 +2711,19 @@ Deno.serve(async (req) => {
           ({ c24, c24_warn } = cnMatchC24(names, (name) => (prods[name] as Record<string, any> | undefined)?.c24_nos, await cnC24Load()));
         } catch (e) { c24_error = "카페24 상품 목록을 읽지 못했어요 — " + String(e).slice(0, 150); }
         // 환전 모델(관리자만 — 2026-10-22): 환전·송금 내역 + 입고마다 1위안 원가·물건값 1위안당 원화(base)·들여오는 비용 비율(ratio). 화면 실질 단가가 이 값을 쓴다.
-        let fx = null;
+        let fx = null, price_alerts: unknown[] | null = null, price_base: Record<string, { yuan: number; day: string }> | null = null;   // 단가 오타 의심 목록 · 품번마다 믿는 단가(2026-12-23)
         if (canPrice) {
-          const [buys, remits] = await Promise.all([sbRest("cn_fx_buys?select=*&limit=5000"), sbRest("cn_remits?select=*&limit=5000")]) as [Record<string, any>[], Record<string, any>[]];
+          const [buys, remits, priceChecks] = await Promise.all([sbRest("cn_fx_buys?select=*&limit=5000"), sbRest("cn_remits?select=*&limit=5000"), sbRest("cn_price_checks?select=*&limit=5000")]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[]];
           fx = cnFxModel(ships, lines, buys, remits);
+          const judge = cnPriceJudge(ships, lines, priceChecks);
+          price_alerts = judge.alerts; price_base = Object.fromEntries([...judge.yuanBy].map(([k, v]) => [k, { yuan: v.yuan, day: v.day }]));
         }
         const label_imgs: Record<string, { id: number; by: string | null; at: string }[]> = {};
         for (const r of ((await labelImgP) ?? []) as Record<string, any>[]) (label_imgs[String(r.sname)] ||= []).push({ id: Number(r.id), by: r.by_name ?? null, at: r.at });
         const amRows = ((await afterMisP) ?? []) as Record<string, any>[], after_misong = amRows[0] ?? null, after_misong_prev = amRows[1] ?? null, mg_marks = ((await mgMarksP) ?? []) as Record<string, any>[];
         const wx_qr: Record<string, { by: string | null; at: string | null }> = {};
         for (const r of (((await wxQrP) ?? []) as Record<string, any>[])) wx_qr[String(r.wechat)] = { by: r.by_name ?? null, at: r.at ?? null };
-        return json({ ships: outShips, lines: outLines, label_imgs, wx_qr, after_misong, after_misong_prev, mg_marks, holidays: (((await holP) ?? []) as Record<string, any>[]).map((r) => ({ date: String(r.date).slice(0, 10), name: r.name ?? "" })), orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx });
+        return json({ ships: outShips, lines: outLines, label_imgs, wx_qr, after_misong, after_misong_prev, mg_marks, holidays: (((await holP) ?? []) as Record<string, any>[]).map((r) => ({ date: String(r.date).slice(0, 10), name: r.name ?? "" })), orders: orders ?? [], order_lines: orderLines ?? [], discards: discards ?? [], defects: defects ?? [], prods, c24, c24_warn, c24_error, can_price: canPrice, can_edit: canEdit, view_only: csView, fx, price_alerts, price_base });
       }
       // ── 미송 확인(2026-10-26 사용자 요청) — 중국에서 받은 미송 엑셀(화면이 읽어 단가·합계를 뺀 묶음만 보냄). 최근 2개(지금 + 직전)만 보관
       if (action === "cn_misong_list") {
@@ -3605,6 +3598,33 @@ Deno.serve(async (req) => {
         if (!last || Number(last.id) !== id) return json({ error: "그 사이 '출고 후 미송'이 바뀌었어요 — 새로 불러온 내용을 확인해 주세요" }, 409);
         const gone = ((await sbRest(`cn_after_misong?id=eq.${id}`, { method: "DELETE" })) ?? []) as unknown[];
         return json({ ok: true, deleted: gone.length });
+      }
+      // 올리기 전 단가 견주기(2026-12-23) — {items:[{sname, price}]} → 지난 단가와 10% 넘게 다른 것(diff)·견줄 지난 단가가 없는 것(fresh). 저장 없음, 금액은 관리자에게만
+      if (action === "cn_price_pre") {
+        if (!canEdit) return json({ error: "엑셀 올리기는 관리자·MD만 할 수 있어요" }, 403);
+        const items = (Array.isArray(b.items) ? b.items as Record<string, any>[] : []).slice(0, 3000).map((r) => ({ sname: txt(r?.sname, 100), price: Number(r?.price) })).filter((r) => r.sname && r.price > 0);
+        const [ships, lines, checks] = await Promise.all([sbRest("cn_shipments?select=id,ship_date&limit=500"), sbRest("cn_lines?select=id,sname,shipment_id,unit_price,qty_sent&limit=20000"), sbRest("cn_price_checks?select=*&limit=5000")]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[]];
+        const judge = cnPriceJudge(ships, lines, checks), ok = new Set((checks ?? []).filter((c) => c.verdict === "ok").map((c) => c.sname + "\u0001" + Number(c.price)));
+        const diff: unknown[] = [], fresh: string[] = [];
+        for (const it of items) {
+          const t = judge.trusted.get(it.sname!) ?? [], base = judge.yuanBy.get(it.sname!);
+          if (!t.length || !base) { fresh.push(it.sname!); continue; }
+          if (ok.has(it.sname + "\u0001" + it.price) || t.some((p) => !cnPriceFar(it.price, p))) continue;
+          diff.push(canPrice ? { sname: it.sname, price: it.price, base: base.yuan, base_day: base.day } : { sname: it.sname });
+        }
+        return json({ diff, fresh: [...new Set(fresh)] });
+      }
+      // 단가 확인(2026-12-23) — {sname, price, verdict: ok(단가가 정말 바뀜) | typo(엑셀 오타) | null(확인 취소)}. 관리자만, 실제 입고 줄에 있는 단가만
+      if (action === "cn_price_check") {
+        if (!canPrice) return json({ error: "단가 확인은 관리자만 할 수 있어요" }, 403);
+        const sname = txt(b.sname, 100), price = Number(b.price), verdict = b.verdict ?? null;
+        if (!sname || !(price > 0 && price <= 10_000_000) || !(verdict === null || verdict === "ok" || verdict === "typo")) return json({ error: "품번·단가를 확인해 주세요" }, 400);
+        const q = `sname=eq.${encodeURIComponent(sname)}`;
+        const hit = ((await sbRest(`cn_lines?${q}&unit_price=eq.${price}&select=id&limit=1`)) ?? []) as unknown[];
+        if (!hit.length) return json({ error: "그 단가로 들어온 입고 줄이 없어요 — 새로고침해 주세요" }, 404);
+        if (verdict === null) await sbRest(`cn_price_checks?${q}&price=eq.${price}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+        else await sbRest("cn_price_checks?on_conflict=sname,price", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ sname, price, verdict, by_name: authed.name, at: now }]) });
+        return json({ ok: true });
       }
       if (action === "cn_upload") {
         if (!canEdit) return json({ error: "엑셀 올리기는 관리자·MD만 할 수 있어요" }, 403);
@@ -5507,7 +5527,7 @@ Deno.serve(async (req) => {
         product_no: number; product_name: string;
         paid_qty: number; order_amount: number; cancel_qty: number; cancel_only_qty: number;
         price: number; supply_price: number;
-        supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_real?: number;
+        supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_price_warn?: string | null; cn_real?: number;
       };
       const map = new Map<number, Perf>();
       for (const r of sales) {
@@ -5563,7 +5583,7 @@ Deno.serve(async (req) => {
           for (const row of map.values()) {
             const c = cn.get(row.product_no); if (!c || !(Number(c.yuan) > 0)) continue;
             row.supply_c24 = row.supply_price; row.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); row.cost_src = "cn"; row.cn_snames = c.snames; row.cn_with_cost = c.with_cost;
-            row.cn_yuan = Number(c.yuan); row.cn_real = c.won;   // 실질 단가 = 참고 표시만
+            row.cn_yuan = Number(c.yuan); row.cn_price_warn = c.warn(row.supply_price, row.supply_c24); row.cn_real = c.won;   // 실질 단가 = 참고 표시만
           }
         } catch (e) { cnCostError = "중국 사입 단가를 읽지 못해 카페24 공급가로 계산했어요 — " + String(e).slice(0, 120); }
       }
@@ -5593,7 +5613,7 @@ Deno.serve(async (req) => {
     type Row = {
       product_no: number; product_name: string;
       views: number; order_count: number; order_qty: number; order_amount: number; rate: number;
-      price?: number; supply_price?: number; supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_real?: number;
+      price?: number; supply_price?: number; supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_price_warn?: string | null; cn_real?: number;
     };
     const map = new Map<number, Row>();
     const rowOf = (no: number, name: string): Row => {
@@ -5640,7 +5660,7 @@ Deno.serve(async (req) => {
           const c = cn.get(r.product_no); if (!c || r.supply_price === undefined || !(Number(c.yuan) > 0)) continue;
           // 2026-12-08: 공급가 = 단가(위안) × 250원 고정(종합 판매 데이터와 같음), 실질 단가(cn_real)는 참고 값
           r.supply_c24 = r.supply_price; r.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); r.cost_src = "cn"; r.cn_snames = c.snames; r.cn_with_cost = c.with_cost;
-          r.cn_yuan = Number(c.yuan); r.cn_real = c.won;
+          r.cn_yuan = Number(c.yuan); r.cn_real = c.won; r.cn_price_warn = c.warn(r.supply_price, r.supply_c24);
         }
       }
     } catch (e) { costError = "마진율 계산용 상품 정보를 읽지 못했어요 — " + String(e).slice(0, 120); }
