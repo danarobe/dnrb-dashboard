@@ -23,6 +23,7 @@
 //                                                  "일부만 보내면 나머지 초기화" 함정을 의도적으로 제거)
 //   employee_active   { id, active }              소프트 삭제/복구 (하드 삭제 없음 — 급여 기록 보존)
 //   employee_reveal   { id }                      주민번호 전체 (감사 로그 employee_reveal) — 2026-11-10 인사 명부
+//   employee_log      { id }                      그 사람의 변경 기록 최근 50건(감사 로그 읽기만) — 2026-12-23 인사 명부 '변경 기록'
 //   (employee_upsert에 phone·rrn 2026-11-10: phone = 010 번호(빈 값 = 지움), rrn = 주민번호(암호화 저장, 빈 값 = 지움, 안 보내면 그대로))
 //   employee_hide     { id, hidden }              '삭제' = 직원 관리 목록에서만 숨김(+퇴사 처리). 기록은 그대로. hidden:false = 되살리기
 //   set_pin           { employee_id, pin }        4자리 → bcrypt 저장 (4단계 배포용)
@@ -628,6 +629,13 @@ Deno.serve(async (req) => {
       if (!row) return json({ error: '직원 없음' }, 404);
       await auditLog(me.id, 'employee_reveal', id, { name: row.name });
       return json({ rrn: fmtRrn(await piiDec(row.rrn_enc)) });
+    }
+
+    // 변경 기록(2026-12-23 인사 명부) — 이미 쌓이는 감사 로그를 읽기만(쓰기 없음). 관리자 전용 함수라 값 그대로 — 화면이 계좌번호·주민번호는 값 없이 '바뀜'만 보여 준다
+    if (action === 'employee_log') {
+      const id = Number(body.id);
+      if (!Number.isInteger(id) || id <= 0) return json({ error: '직원 번호 오류' }, 400);
+      return json(await rest(`wm_kiosk_log?employee_id=eq.${id}&action=in.(employee_create,employee_update,employee_reveal,employee_activate,employee_deactivate,employee_hide,employee_unhide,employee_link,set_pin)&select=actor,action,detail,at&order=at.desc&limit=50`));
     }
 
     // 소프트 삭제/복구 — 하드 삭제 없음. 기존 Express DELETE는 출퇴근·휴가 기록까지
