@@ -2374,6 +2374,22 @@
         · 국문몰은 읽기만 하고 바꾸지 않아요.
       </div>
       <div id="gmall-worker" style="display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.7;background:#fef2f2;border:1px solid #fecaca;"></div>
+      <!-- 카페24 로그인(2026-12-23 — 카페24가 로그인 뒤에 2단계 인증을 요구하게 돼서): 버튼을 누르면 대표 맥 화면에 카페24 로그인 창이 뜨고, 인증번호는 사람이 넣는다 -->
+      <div style="border:1px solid #c7d2fe;background:#f8f9ff;border-radius:14px;padding:16px 18px;margin-bottom:14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
+          <div style="flex:1;min-width:240px;">
+            <b style="font-size:.95rem;color:#111827;"><i class="fa-solid fa-key" style="color:#4f46e5;"></i> 카페24 로그인</b>
+            <div style="font-size:.78rem;color:#6b7280;margin-top:6px;line-height:1.7;">
+              · 카페24가 로그인할 때 <b>2단계 인증(문자·이메일 인증번호)</b>을 요구해요. 인증번호는 맥이 대신 받을 수 없어요.<br>
+              · 이 버튼을 누르면 <b>대표 맥 화면에 카페24 로그인 창</b>이 떠요. 거기서 문자나 이메일을 골라 인증번호를 넣으면 창이 알아서 닫혀요(5분 기다려요).<br>
+              · 아래 버튼들을 눌렀을 때 로그인이 풀려 있어도 <b>같은 창이 저절로 떠요</b> — 인증을 마치면 하던 일을 이어서 해요.
+            </div>
+          </div>
+          <button class="toggle-btn" id="gmall-c24_login-btn" onclick="gmallRun('c24_login')" style="background:#4f46e5;color:#fff;border-color:#4f46e5;font-weight:700;padding:9px 18px;font-size:.92rem;"><i class="fa-solid fa-key"></i> 카페24 로그인</button>
+        </div>
+        <div id="gmall-c24_login-status" style="border-radius:10px;padding:10px 14px;margin-top:12px;font-size:.8rem;line-height:1.7;background:#f9fafb;border:1px solid #e5e7eb;">불러오는 중…</div>
+        <div id="gmall-c24_login-hist" style="margin-top:10px;"></div>
+      </div>
       <div style="border:1px solid #e5e7eb;border-radius:14px;padding:16px 18px;margin-bottom:14px;">
         <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;">
           <div style="flex:1;min-width:240px;">
@@ -16708,6 +16724,7 @@ function todayPaint() {
    · 대만몰(shop5, 번체)은 2026-12-14 추가 — 세 버튼 모두 맥 쪽 코드가 대만몰까지 처리한다(이름·옵션 번역의 대만몰 몫은 ~/daily-ops/src/namesync-zh.js)
    버튼을 더 붙이려면 GMALL_JOBS 에 한 줄 + 화면에 gmall-<kind>-btn/-status/-hist 세 칸 + 맥 worker.js 의 JOBS 에 한 줄. */
 const GMALL_JOBS = [
+  { kind: 'c24_login', label: '카페24 로그인', icon: 'fa-key', tip: '대표 맥 화면에 카페24 로그인 창을 띄워요 — 거기서 2단계 인증번호를 넣으면 돼요 (5분 기다려요)' },
   { kind: 'disp_sync', label: '진열 동기화', tip: '상품 진열·판매 상태와 진열 순서 설정을 국문몰 기준으로 맞추고, 손님 화면을 비교해요 (약 1분)' },
   { kind: 'board_sync', label: '게시판 동기화', tip: '국문몰 출고일 안내를 번역해 일문몰·영문몰·대만몰에 올리고, 공지·FAQ가 달라졌는지 확인해요 (약 20초~1분)' },
   { kind: 'name_sync', label: '이름·옵션 번역', tip: '해외몰에서 아직 한국어로 남은 상품 이름·옵션만 번역해 넣어요 (상품 하나에 약 30초)' },
@@ -16749,7 +16766,7 @@ function gmallRender() {
     btn.disabled = !can || anyBusy || !alive || gmallState.loading;
     btn.style.opacity = btn.disabled ? '.6' : '1';
     btn.title = !can ? '대표 계정만 누를 수 있어요' : !alive ? '대표 맥의 대기 프로그램이 꺼져 있어요 (2분 넘게 신호 없음)' : busy ? '지금 실행 중이에요' : anyBusy ? '다른 작업이 실행 중이에요 — 끝나면 누를 수 있어요' : j.tip;
-    btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : `<i class="fa-solid fa-rotate"></i> ${j.label}`;
+    btn.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 실행 중' : `<i class="fa-solid ${j.icon || 'fa-rotate'}"></i> ${j.label}`;
     const lines = [];
     if (r && busy) {
       lines.push(`<b><i class="fa-solid fa-spinner fa-spin" style="color:#047857;"></i> ${j.label} 실행 중</b> — ${escHtml(r.requested_by_name || r.requested_by || '')}님이 ${autoWhen(r.requested_at)} 요청${r.started_at ? '' : ' · 맥이 받기를 기다리는 중'}${r.step ? ` · 지금: <b>${escHtml(r.step)}</b>` : ''}`);
