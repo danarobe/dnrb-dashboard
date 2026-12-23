@@ -4289,7 +4289,7 @@ const cnCsOnly = () => !!SESSION && SESSION.role === 'cs';   // CS팀 = '미송 
 // CS팀 보기 전용(2026-11-05 사용자 요청 "입고 검수를 CS팀도 보게, 대신 아무것도 편집 못 하게"): 서버가 저장을 막고(진짜 보호), 화면은 저장하는 칸·버튼을 잠그거나 숨긴다.
 //   저장 함수를 부르는 입력칸·체크칸은 잠그고(값은 보임), 버튼·파일 고르기는 숨긴다. 보기용(펼치기·흐름 보기·사진 크게·엑셀 내려받기)은 그대로.
 //   새 저장 기능을 만들면 이 목록(CN_WRITE_FN)에도 함수 이름을 넣을 것.
-const CN_WRITE_FN = /\bcn(ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|DefCell|DefMove|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ChkMemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|AmPick|AmDelete|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
+const CN_WRITE_FN = /\bcn(PriceCheckSet|ShipArrivedSet|ShipDoneSet|DefAdd|DefDel|DefCell|DefMove|C24Save|C24Open|C24Find|C24Toggle|DocEdit|DiscardAsk|DiscardUndo|UploadSave|ThumbFilePick|SwapFix|ShipOrderSet|ShipEdit|ShipDelete|RemarkSave|MemoSave|ChkMemoSave|ManualShip|LineSet|LabelSet|InactiveSet|GapUndo|GapClose|FillSame|FilePick|FabricSave|CostFilePick|CostClear|ActSave|ActKey|MisongSet|MisongPick|OrderPick|OrderSave|OrderReplacePick|OrderReplaceSave|OrderEditOpen|OrderEditSave|OrderDelete|LabelImgPick|LabelImgDel|WxQrPick|WxQrDel|AmPick|AmDelete|CellMap[A-Za-z]*|Fu[A-Za-z]+|SwapKeep)\(/;
 function cnViewLock() {
   if (!cnCsOnly()) return;
   document.querySelectorAll('[onclick],[onchange],[oninput],[onkeydown]').forEach(el => {
@@ -5071,7 +5071,7 @@ function cnBuyProducts() {   // [{ sname, opts:[{key,color,size}], price(최근 
     if (cnInactive(l.sname)) return;
     const p = m.get(l.sname) || { sname: l.sname, opts: new Map(), price: null, priceShip: -1, order };
     const k = cnLKey(l); if (!p.opts.has(k)) p.opts.set(k, { key: k, color: l.color || '', size: l.size || '' });
-    if (l.unit_price != null && (l.shipment_id || 0) > p.priceShip) { p.price = Number(l.unit_price); p.priceShip = l.shipment_id || 0; }
+    if (l.unit_price != null && !cnPriceBad(l) && (l.shipment_id || 0) > p.priceShip) { p.price = Number(l.unit_price); p.priceShip = l.shipment_id || 0; }
     m.set(l.sname, p);
   };
   for (const l of d.lines || []) add(l, 0);
@@ -6762,13 +6762,81 @@ function cnPriceAlerts() {
   }
   return out;
 }
+/* 단가 오타 막기(2026-12-23 — 12/21 출고 엑셀에 9008의 단가가 다른 품번 값으로 적혀 와 공급가가 틀리게 나온 일). 판정은 서버(cafe24-analytics/cnprice.ts) 한 곳:
+   지난 단가와 10% 넘게 다른 단가는 관리자가 '맞아요'라고 하기 전까지 공급가·마진율·실질 단가 평균·주문하기 단가에 쓰지 않는다. d.price_alerts(관리자에게만) = 의심 단가 목록.
+   서류 금액(입고 표의 단가·금액, 환전 탭의 물건값)은 중국이 청구한 그대로 보여 준다. */
+function cnPriceBad(l) {
+  const d = cnState.data; if (!d || !d.price_alerts || !d.price_alerts.length || l.id == null) return false;
+  if (d.__badFor !== d.price_alerts) { d.__bad = new Set(d.price_alerts.flatMap(a => a.line_ids)); d.__badFor = d.price_alerts; }
+  return d.__bad.has(l.id);
+}
+const cnPriceBadTag = ' <span title="지난 단가와 많이 달라 공급가·마진율 계산에는 쓰지 않아요 (맨 위 빨간 상자에서 확인)" style="display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:0 5px;font-size:.64rem;font-weight:800;white-space:nowrap;">단가 확인</span>';
+function cnPriceTypoHtml() {
+  const all = ((cnState.data || {}).price_alerts || []), list = all.filter(a => !a.verdict), done = all.filter(a => a.verdict);
+  if (!all.length) return '';
+  const row = a => { const i = all.indexOf(a), days = String(a.day || '').slice(5).replace('-', '/');
+    return `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;">
+      <span><b>${escHtml(a.sname)}</b> — ${escHtml(days)} 출고 엑셀 <b>${cnYuan(a.price)}</b> · 지난 단가 <b>${cnYuan(a.base)}</b> <span style="color:#6b7280;">(${fmt(a.qty)}장${a.ship_ids.length > 1 ? ` · 입고 ${a.ship_ids.length}건` : ''}${a.latest ? '' : ' · 그 뒤 입고는 정상이라 공급가에는 영향 없음'})</span></span>
+      ${a.verdict ? `<span style="color:#6b7280;">엑셀 오타로 확인함${a.by_name ? ' · ' + escHtml(a.by_name) : ''}</span><button class="toggle-btn" style="font-size:.7rem;padding:2px 9px;" onclick="cnPriceCheckSet(${i},null)">확인 취소</button>`
+        : `<button class="toggle-btn" style="font-size:.72rem;padding:3px 10px;background:#b91c1c;color:#fff;border-color:#b91c1c;" onclick="cnPriceCheckSet(${i},'typo')">엑셀 오타예요</button><button class="toggle-btn" style="font-size:.72rem;padding:3px 10px;" onclick="cnPriceCheckSet(${i},'ok')">${cnYuan(a.price)} 맞아요</button>`}</div>`; };
+  const past = done.length ? `<details style="margin-top:6px;color:#374151;"><summary style="cursor:pointer;">엑셀 오타로 확인한 단가 ${fmt(done.length)}개</summary>${done.map(row).join('')}</details>` : '';
+  if (!list.length) return `<div style="font-size:.76rem;margin-bottom:10px;">${past}</div>`;
+  return `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.8rem;color:#7f1d1d;">
+    <div style="font-weight:800;"><i class="fa-solid fa-triangle-exclamation"></i> 엑셀 단가가 지난번과 많이 다른 상품 ${fmt(list.length)}개 — 확인하기 전까지 지난 단가로 계산해요</div>
+    ${list.map(row).join('')}
+    <div style="margin-top:6px;color:#6b7280;">단가가 정말 바뀐 것이면 '맞아요'를 눌러 주세요. 그때부터 공급가(단가 × 250원)와 마진율에 들어가요.</div>${past}</div>`;
+}
+async function cnPriceCheckSet(i, verdict) {
+  const a = ((cnState.data || {}).price_alerts || [])[i]; if (!a) return;
+  if (verdict === 'ok' && !confirm(`${a.sname} 단가: ${cnYuan(a.base)} → ${cnYuan(a.price)}\n정말 바뀐 것이 맞나요?\n\n${a.latest ? `공급가가 ${fmt(Math.round(a.base * 250))}원 → ${fmt(Math.round(a.price * 250))}원으로 바뀌고, 마진율도 따라 바뀌어요.` : '실질 단가 평균에 이 입고가 들어가요. 공급가는 가장 최근 단가 그대로예요.'}`)) return;
+  try {
+    await cnPost('cn_price_check', { sname: a.sname, price: a.price, verdict });
+    showToast(verdict === 'ok' ? '맞는 단가로 저장했어요' : verdict === 'typo' ? '엑셀 오타로 저장했어요 — 지난 단가로 계산해요' : '확인을 취소했어요');
+    cnState.loading = false; await cnLoad(true);
+  } catch (e) { showToast('저장 실패: ' + e.message); }
+}
+// 올리기 전 견주기 — ① 지난 입고의 단가(서버 cn_price_pre) ② 처음 온 품번은 같은 파일의 다른 시트('출고 후 미송'·다른 출고 시트) ③ 같은 시트 안에서 옵션끼리
+const cnPriceFar = (a, b) => Math.abs(a / b - 1) > 0.1 + 1e-9;
+function cnFilePrices(f, skipIndex) {   // 품번 → 이 파일의 다른 시트에 적힌 단가들
+  const out = new Map(), txt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const put = (n, v) => { const p = typeof v === 'number' ? v : /^\d+(\.\d+)?$/.test(txt(v)) ? Number(txt(v)) : 0; if (n && p > 0) out.set(n, (out.get(n) || new Set()).add(p)); };
+  if (!f) return out;
+  for (const s of f.sheets) {
+    if (s.index === skipIndex) continue;
+    if (s.kind === 'ship') { for (const l of (s.parsed || {}).lines || []) put(l.sname, l.unit_price); continue; }
+    if (!s.grid || !/미송/.test(s.name)) continue;
+    let hr = -1, ni = -1, pi = -1;
+    for (let r = 0; r < Math.min(s.grid.length, 10) && hr < 0; r++) { const c = (s.grid[r] || []).map(txt); ni = c.indexOf('품번'); pi = c.indexOf('단가'); if (ni >= 0 && pi >= 0) hr = r; }
+    let cur = ''; if (hr >= 0) for (let r = hr + 1; r < s.grid.length; r++) { const row = s.grid[r] || []; if (txt(row[ni])) cur = txt(row[ni]); put(cur, row[pi]); }
+  }
+  return out;
+}
+async function cnUploadPriceCheck(p) {   // p.priceWarn = [{sname, why}] — 관리자가 아니면 금액 없이
+  const show = !!(cnState.data && cnState.data.can_price), by = new Map();
+  for (const l of p.lines) if (Number(l.unit_price) > 0) by.set(l.sname, (by.get(l.sname) || new Set()).add(Number(l.unit_price)));
+  const items = [...by].flatMap(([sname, set]) => [...set].map(price => ({ sname, price })));
+  const warn = [], add = (sname, why) => { if (!warn.some(w => w.sname === sname)) warn.push({ sname, why }); };
+  const r = await cnPost('cn_price_pre', { items });
+  for (const x of r.diff || []) add(x.sname, show ? `이번 ${cnYuan(x.price)} · 지난 단가 ${cnYuan(x.base)}` : '지난 단가와 많이 달라요');
+  const file = cnFilePrices(cnState.upFile, p.sheetIndex);
+  for (const n of r.fresh || []) { const o = [...(file.get(n) || [])], bad = [...by.get(n)].find(v => o.length && o.every(q => cnPriceFar(v, q))); if (bad) add(n, show ? `이번 ${cnYuan(bad)} · 같은 파일의 다른 시트 ${o.map(cnYuan).join(', ')}` : '같은 파일의 다른 시트와 단가가 달라요'); }
+  for (const [n, set] of by) { const lo = Math.min(...set), hi = Math.max(...set); if (cnPriceFar(lo, hi)) add(n, show ? `이 시트 안에서 옵션마다 달라요 (${[...set].map(cnYuan).join(', ')})` : '이 시트 안에서 옵션마다 단가가 많이 달라요'); }
+  return warn;
+}
+function cnUploadPriceHtml(p) {
+  const st = 'border-radius:10px;padding:8px 12px;font-size:.8rem;margin-bottom:8px;';
+  if (p.priceErr) return `<div style="${st}background:#fffbeb;color:#92400e;">단가를 지난번과 견주지 못했어요 (${escHtml(p.priceErr)}). 저장해도 많이 다른 단가는 공급가 계산에 쓰지 않아요.</div>`;
+  if (!p.priceWarn) return '<div style="font-size:.78rem;color:#6b7280;margin-bottom:8px;">단가를 지난번과 견주는 중…</div>';
+  if (!p.priceWarn.length) return '<div style="font-size:.78rem;color:#166534;margin-bottom:8px;"><i class="fa-solid fa-circle-check"></i> 지난 단가와 크게 다른 상품이 없어요</div>';
+  return `<div style="${st}border:1.5px solid #fca5a5;background:#fef2f2;color:#7f1d1d;"><b><i class="fa-solid fa-triangle-exclamation"></i> 단가가 이상한 상품 ${fmt(p.priceWarn.length)}개 — 중국에 엑셀이 맞는지 확인해 주세요</b>${p.priceWarn.map(w => `<div style="margin-top:3px;">· <b>${escHtml(w.sname)}</b> — ${escHtml(w.why)}</div>`).join('')}</div>`;
+}
 function cnPriceAlertPaint() {
   const box = $('cn-price-alert'); if (!box) return;
   const list = cnPriceAlerts();
-  box.innerHTML = !list.length ? '' : `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.8rem;color:#7f1d1d;">
+  box.innerHTML = cnPriceTypoHtml() + (!list.length ? '' : `<div style="border:1.5px solid #fca5a5;background:#fef2f2;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.8rem;color:#7f1d1d;">
     <div style="font-weight:800;"><i class="fa-solid fa-triangle-exclamation"></i> 실질 단가를 확인해야 하는 입고 ${fmt(list.length)}건 — 이 입고로 들어온 상품의 실질 단가·마진율이 틀리게 나올 수 있어요</div>
     ${list.map(x => `<div style="margin-top:5px;">· <b>${escHtml(x.sh.title || '')}</b>${x.sh.ship_date ? ` <span style="color:#6b7280;">(${escHtml(x.sh.ship_date)} 출고)</span>` : ''} — ${x.why.map(escHtml).join(' · ')}</div>`).join('')}
-    <div style="margin-top:6px;color:#6b7280;">'원&gt;달러&gt;위안 환전' 탭에서 그 입고의 출고 서류 합계(물건값·에이전시·경비·총 합계)를 서류와 맞춰 주세요.</div></div>`;
+    <div style="margin-top:6px;color:#6b7280;">'원&gt;달러&gt;위안 환전' 탭에서 그 입고의 출고 서류 합계(물건값·에이전시·경비·총 합계)를 서류와 맞춰 주세요.</div></div>`);
 }
 /* 배송 일정표(2026-12-03 사용자 요청 "중국 사입/제작 관리에 일정을 알 수 있게") — 중국 출고 요일별 한국 입항·사무실 도착 요일.
    고정 일정이라 화면에만 둔다(DB 없음). 일정이 바뀌면 CN_SCHED 한 곳만 고치면 표와 '오늘 출고분' 날짜가 같이 바뀐다.
@@ -7019,6 +7087,8 @@ async function cnSheetChoose(index) {   // 고른 시트로 '올릴 내용 확�
   if (cnState.upFile !== f || f.want !== index) return;   // 읽는 사이 취소했거나 다른 시트·파일을 골랐으면 그만
   cnState.pending = { file_name: multi ? `${f.file_name} › ${s.name.trim()}`.normalize('NFC') : f.file_name, sheet: s.name, sheetIndex: s.index, title: keepTitle != null ? keepTitle : titleAuto, titleAuto, note: keepNote, ship_date: arr.ship || guessDate, arrival_date: arr.arrival || '', box_count: arr.boxes != null ? arr.boxes : fb ? Number(fb[1]) : '', costs: s.costs, thumbs: s.thumbs, ...parsed };
   cnUploadPanelRender();
+  const p = cnState.pending;   // 단가 견주기 — 끝나면 그 칸만 다시 그린다(적던 글자 유지)
+  p.priceP = cnUploadPriceCheck(p).then(w => { p.priceWarn = w; }, e => { p.priceErr = e.message || '오류'; }).then(() => { const el = $('cn-up-price'); if (el && cnState.pending === p) el.innerHTML = cnUploadPriceHtml(p); });
 }
 function cnUploadCancel() { cnState.pending = null; cnState.upFile = null; cnUploadPanelRender(); }
 function cnSheetPickHtml() {   // 읽을 시트 고르기 — 시트가 둘 이상인 파일에서만
@@ -7065,6 +7135,7 @@ function cnUploadPanelRender() {
     ${showPrice ? `<div style="font-size:.8rem;color:#374151;margin-bottom:8px;">${p.doc ? `<i class="fa-solid fa-file-invoice" style="color:#4f46e5;"></i> 출고 서류 합계: 물건값 <b>${cnYuan(p.doc.goods)}</b>${p.doc.agency != null ? ` + 에이전시 <b>${cnYuan(p.doc.agency)}</b>` : ''}${(p.doc.items || []).map(x => ` + ${escHtml(x.name)} <b>${cnYuan(x.cny)}</b>`).join('')} = 총 합계 <b>${cnYuan(p.doc.total)}</b>${p.doc.blocks > 1 ? ` <span style="color:#4f46e5;">· 합계 묶음 ${p.doc.blocks}개를 더했어요</span>` : ''}${(p.doc.skipped || []).length ? ` <span style="color:#b45309;">· 마이너스 묶음 ${p.doc.skipped.map(v => cnYuan(v)).join(', ')}(환불·차감 정산)은 넣지 않았어요</span>` : ''}${cnDocGap(p.doc, amt) ? `<div style="margin-top:6px;border:1.5px solid #fca5a5;background:#fef2f2;border-radius:10px;padding:8px 12px;color:#b91c1c;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> 서류의 물건값 합계(${cnYuan(p.doc.goods)})와 옵션 줄 금액 합(${cnYuan(amt)})이 달라요 — 이대로 저장하면 실질 단가가 틀리게 나와요. 서류의 합계 줄을 확인해 주세요.</div>` : ''}` : `<span style="color:#b45309;"><i class="fa-solid fa-triangle-exclamation"></i> 출고 서류의 '총 합계(위안)'를 못 찾았어요 — 물건값 × 1.1(에이전시 10%)로 계산하고, '원>달러>위안 환전' 탭에서 고칠 수 있어요.</span>`}</div>` : ''}
     <div style="font-size:.8rem;color:#374151;margin-bottom:8px;">${Object.keys(p.thumbs || {}).length ? `<i class="fa-regular fa-image" style="color:#4f46e5;"></i> 상품 사진 <b>${Object.keys(p.thumbs).length}장</b>을 작게 줄여 같이 저장해요 <span style="display:inline-flex;gap:3px;vertical-align:middle;margin-left:4px;">${Object.entries(p.thumbs).slice(0, 12).map(([n, u]) => `<img src="${u}" alt="" title="${escHtml(n)}" style="width:26px;height:26px;object-fit:cover;border-radius:4px;" />`).join('')}</span>` : '<span style="color:#6b7280;">엑셀에서 상품 사진을 찾지 못했어요(사진 없이 저장돼요).</span>'}</div>
     <div style="font-size:.8rem;color:#374151;margin-bottom:8px;">${cnUploadFabricHtml(p)}</div>
+    <div id="cn-up-price">${cnUploadPriceHtml(p)}</div>
     ${cnUploadAmHtml(p)}
     ${!p.headerFound ? '<div style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> 머리글(색상·출고)을 못 찾아 A~H 열 순서대로 읽었어요 — 아래 내용이 맞는지 확인해 주세요.</div>' : ''}
     ${p.skipped.length ? `<details style="font-size:.76rem;color:#b45309;margin-bottom:6px;"><summary style="cursor:pointer;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> 읽지 못했거나 확인이 필요한 줄 ${p.skipped.length}개</summary>${p.skipped.slice(0, 30).map(t => `<div>${escHtml(t)}</div>`).join('')}</details>` : ''}
@@ -7099,6 +7170,8 @@ function cnUploadFabricHtml(p) {   // 엑셀의 혼용률 열에서 읽은 값 �
 const cnDocGap = (doc, amt) => !!doc && doc.goods != null && amt > 0 && Math.abs(doc.goods - amt) > Math.max(1, amt * 0.005);
 async function cnUploadSave() {
   const p = cnState.pending; if (!p) return;
+  if (p.priceP) { await p.priceP; if (cnState.pending !== p) return; }
+  if ((p.priceWarn || []).length && !confirm(`단가가 이상한 상품이 ${p.priceWarn.length}개 있어요.\n\n${p.priceWarn.slice(0, 10).map(w => `· ${w.sname} — ${w.why}`).join('\n')}\n\n중국에 확인하고 고친 엑셀을 받는 것이 좋아요. 지난 단가와 많이 다른 단가는 관리자가 확인하기 전까지 공급가 계산에 쓰지 않아요.\n\n그래도 저장할까요?`)) return;
   { const amt = p.lines.reduce((n, l) => n + (l.unit_price == null ? 0 : l.qty_sent * Number(l.unit_price)), 0);
     if (cnDocGap(p.doc, amt) && !confirm(`서류의 물건값 합계(${cnYuan(p.doc.goods)})와 옵션 줄 금액 합(${cnYuan(amt)})이 달라요.\n이대로 저장하면 이 입고 상품의 실질 단가가 틀리게 나와요.\n\n그래도 저장할까요?`)) return; }
   const body = { title: $('cn-up-title').value, ship_date: $('cn-up-date').value || null, arrival_date: $('cn-up-arrival').value || null, box_count: $('cn-up-boxes').value === '' ? null : Number($('cn-up-boxes').value), note: $('cn-up-note').value, file_name: p.file_name, lines: p.lines, costs: p.costs || null, doc: p.doc ? { ...p.doc, src: '출고 서류(' + p.file_name + ')' } : null, thumbs: p.thumbs || {}, fabrics: p.fabrics || {}, left_extra: p.leftExtra || [] };
@@ -8240,7 +8313,7 @@ function cnGroupPriceCells(g) {
   const qty = priced.reduce((t, l) => t + l.qty_sent, 0);
   const yuan = qty > 0 ? Math.round(priced.reduce((t, l) => t + l.qty_sent * Number(l.unit_price), 0) / qty * 100) / 100 : Number(priced[0].unit_price);
   const mixed = new Set(priced.map(l => Number(l.unit_price))).size > 1;
-  const tag = mixed ? ' <span class="cn-sub" title="옵션마다 단가가 달라 전달 수량으로 가중 평균했어요">평균</span>' : '';
+  const tag = (mixed ? ' <span class="cn-sub" title="옵션마다 단가가 달라 전달 수량으로 가중 평균했어요">평균</span>' : '') + (g.rows.some(cnPriceBad) ? cnPriceBadTag : '');
   const td = v => `<td style="text-align:right;font-weight:700;">${v}</td>`;
   return cnPriceTd(yuan, tag) + td(cnRealHtml(yuan, g.rows[0].shipment_id))
     + `<td class="m-hide cn-wide" style="text-align:right;color:#6b7280;font-weight:700;">${cnYuan(priced.reduce((t, l) => t + l.qty_sent * Number(l.unit_price), 0))}</td>`;
@@ -8249,7 +8322,7 @@ function cnGroupPriceCells(g) {
 //   줄(옵션 × 입고)마다 그 입고의 비용 비율로 실질 단가를 구한 뒤 입고(전달) 수량으로 가중 평균(cnRealAvg — 상품별 현황과 같은 계산).
 function cnLineParts(rows) {
   const shipById = new Map((((cnState.data || {}).ships) || []).map(x => [x.id, x]));
-  return rows.filter(l => l.unit_price != null && l.qty_sent > 0).map(l => { const rw = cnRealWon(l.unit_price, l.shipment_id); return { ship: l.shipment_id, title: (shipById.get(l.shipment_id) || {}).title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, est: !!(rw.r && rw.r.est), rate: rw.r ? rw.r.cost : null, base: rw.base }; });
+  return rows.filter(l => l.unit_price != null && l.qty_sent > 0 && !cnPriceBad(l)).map(l => { const rw = cnRealWon(l.unit_price, l.shipment_id); return { ship: l.shipment_id, title: (shipById.get(l.shipment_id) || {}).title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, est: !!(rw.r && rw.r.est), rate: rw.r ? rw.r.cost : null, base: rw.base }; });
 }
 function cnGroupPriceCellsAll(g) {
   const priced = g.rows.filter(l => l.unit_price != null), r = cnRealAvg(cnLineParts(g.rows));
@@ -8624,7 +8697,7 @@ function cnCheckRender0() {
         ${isSum ? `<td style="text-align:right;font-weight:700;">${l.qty_actual == null ? '<span style="color:#6b7280;font-weight:400;">—</span>' : fmt(l.qty_actual)}</td>` : `<td style="text-align:right;"><input type="number" class="cn-act" min="0" step="1" inputmode="numeric" value="${l.qty_actual == null ? '' : l.qty_actual}" data-id="${l.id}" data-prev="${l.qty_actual == null ? '' : l.qty_actual}" onchange="cnActSave(this)" onkeydown="cnActKey(event,this)"${cnActLocked(l) ? ` disabled title="${l.swap_of ? '대체 입고 줄이에요 — 고치려면 [되돌리기] 뒤 다시' : '검수 완료된 차수예요'}"` : ''} style="width:72px;text-align:right;border:1.5px solid ${l.qty_actual == null ? '#d1d5db' : l.swap_of || l.qty_actual === l.qty_sent ? '#86efac' : '#fca5a5'};border-radius:7px;padding:4px 6px;font-size:.82rem;font-weight:700;" /></td>`}
         <td style="text-align:right;">${cnRemainCell(l)}</td>
         <td style="text-align:right;"><div data-cn-c="diff">${cnDiffHtml(l)}</div><div class="cn-sub m-hide cn-wide" data-cn-c="who">${isSum ? `입고 ${l._raw.length}건` : cnWhoHtml(l)}</div></td>
-        ${canPrice ? cnPriceTd(l.unit_price, '', l.unit_price == null ? '' : `금액 ${cnYuan(l.qty_sent * Number(l.unit_price))} = 전달 ${fmt(l.qty_sent)}장 × ${cnYuan(l.unit_price)}`) + num(isAll || isSum ? cnRealAvgHtml(optReal.get(optKey(l)), false) : cnRealHtml(l.unit_price, l.shipment_id), '') + `<td class="m-hide cn-wide" style="text-align:right;color:#6b7280;">${l.unit_price == null ? '—' : cnYuan(l.qty_sent * Number(l.unit_price))}</td>` : ''}
+        ${canPrice ? cnPriceTd(l.unit_price, cnPriceBad(l) ? cnPriceBadTag : '', l.unit_price == null ? '' : `금액 ${cnYuan(l.qty_sent * Number(l.unit_price))} = 전달 ${fmt(l.qty_sent)}장 × ${cnYuan(l.unit_price)}`) + num(isAll || isSum ? cnRealAvgHtml(optReal.get(optKey(l)), false) : cnRealHtml(l.unit_price, l.shipment_id), '') + `<td class="m-hide cn-wide" style="text-align:right;color:#6b7280;">${l.unit_price == null ? '—' : cnYuan(l.qty_sent * Number(l.unit_price))}</td>` : ''}
         ${isSum ? '<td></td>' : `<td style="text-align:left;"><input type="text" maxlength="300" value="${escHtml(l.memo || '')}" data-id="${l.id}" data-prev="${escHtml(l.memo || '')}" onchange="cnMemoSave(this)"${cnLineLocked(l) ? ' disabled' : ''} placeholder="메모" style="width:100%;min-width:120px;border:1px solid #e5e7eb;border-radius:6px;padding:3px 6px;font-size:.74rem;" /></td>`}</tr>`;
     });
   });
@@ -8902,6 +8975,7 @@ const CN_FX = 200;
 function mgCost(supply) { return Number(supply) * 1.1; }
 // 중국 사입 공급가 말풍선(종합 판매 데이터·상품 분석 공용) — 글자만 돌려줌(붙일 때 escHtml)
 function cnYuanTxt(y) { const n = Number(y); return isFinite(n) ? String(Math.round(n * 100) / 100) : ''; }
+const cnWarnChip = w => w ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(w)}" style="display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">단가 확인 필요</span></div>` : '';   // 엑셀 단가 오타 의심(2026-12-23, 서버 cnPriceWarn)
 function cnSupplyTip(yuan, supply, price, real, c24, snames, withCost) {
   const L = [];
   L.push(yuan > 0 ? `공급가 = 단가 ¥${cnYuanTxt(yuan)} × 250원 = ${fmt(supply)}원` : `공급가 ${fmt(supply)}원 (단가 × 250원)`);
@@ -9425,9 +9499,9 @@ function cnProducts() {
     const ok = cnOpt(l), o = p.opts.get(ok) || { opt: ok, sent: 0, act: 0, actSent: 0, unchecked: 0, def: 0, defN: 0, price: null, priceShip: -1 };
     o.sent += l.qty_sent;
     if (l.qty_actual == null) o.unchecked++; else { o.act += l.qty_actual; o.actSent += l.qty_sent - cnGapQ(l); o.gapClosed = (o.gapClosed || 0) + cnGapQ(l); }
-    if (l.unit_price != null && l.shipment_id > o.priceShip) { o.price = Number(l.unit_price); o.priceShip = l.shipment_id; }
+    if (l.unit_price != null && !cnPriceBad(l) && l.shipment_id > o.priceShip) { o.price = Number(l.unit_price); o.priceShip = l.shipment_id; }
     // 실질 단가 통합용(2026-10-01 사용자 요청): 입고마다 100원당 추가 비용이 달라 → 입고별 실질 단가를 입고(전달) 수량으로 가중 평균
-    if (l.unit_price != null && l.qty_sent > 0) { const rw = cnRealWon(l.unit_price, l.shipment_id); (o.parts = o.parts || []).push({ ship: l.shipment_id, title: ship.title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, est: !!(rw.r && rw.r.est), rate: rw.r ? rw.r.cost : null }); }
+    if (l.unit_price != null && l.qty_sent > 0 && !cnPriceBad(l)) { const rw = cnRealWon(l.unit_price, l.shipment_id); (o.parts = o.parts || []).push({ ship: l.shipment_id, title: ship.title || '', qty: l.qty_sent, yuan: Number(l.unit_price), won: rw.won, hasCost: !!rw.r, est: !!(rw.r && rw.r.est), rate: rw.r ? rw.r.cost : null }); }
     o.key = cnLKey(l);
     p.opts.set(ok, o); prods.set(l.sname, p);
   }
@@ -9820,7 +9894,7 @@ function cnOptPrice(k, d) {
   const shipOf = new Map(((d || {}).ships || []).map(x => [x.id, x]));
   let best = null;
   for (const l of (d || {}).lines || []) {
-    if (l.unit_price == null || !(Number(l.unit_price) > 0) || cnLKey(l) !== k) continue;
+    if (l.unit_price == null || !(Number(l.unit_price) > 0) || cnPriceBad(l) || cnLKey(l) !== k) continue;
     const sd = (shipOf.get(l.shipment_id) || {}).ship_date || '9999-12-31';
     if (!best || sd >= best.sd) best = { sd, p: Number(l.unit_price) };
   }
@@ -13205,7 +13279,7 @@ function renderAnalytics() {
       <td>${fmt(r.order_qty)}</td>
       ${isStaff() ? '' : `<td class="m-hide">${fmt(r.order_amount)}원</td>`}
       <td>${anRateBadge(r.rate)}</td>
-      <td>${marginBadge(r.margin)}${r.cost_src === 'cn' ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(r.cn_yuan, r.supply_price, r.price, r.cn_real, r.supply_c24, r.cn_snames, r.cn_with_cost))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">중국 사입 · 단가×250</span></div>` : ''}</td>
+      <td>${marginBadge(r.margin)}${r.cost_src === 'cn' ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(r.cn_yuan, r.supply_price, r.price, r.cn_real, r.supply_c24, r.cn_snames, r.cn_with_cost))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">중국 사입 · 단가×250</span></div>${cnWarnChip(r.cn_price_warn)}` : ''}</td>
     </tr>`;
   });
   html += '</tbody></table></div>';
@@ -26155,7 +26229,7 @@ async function fetchPerfApi() {
       if (r.supply_price > 0 && r.price > 0) {
         // 중국 사입 상품은 서버가 공급가 자리에 '단가(위안) × 250원'을 넣어 준다(관리자·MD, cost_src 'cn' — 2026-12-08 사용자 결정). 원래 공급가 = supply_c24
         //   cnReal(실질 단가)은 공급가 칸 아래 '실질단가'로 보여 주기만 한다 — 마진율·원가율·합계 어디에도 넣지 말 것.
-        store.costMap[(r.product_name || '').toLowerCase().trim()] = { supplyCost: r.supply_price, salePrice: r.price, cn: r.cost_src === 'cn', c24: r.supply_c24, cnNames: r.cn_snames || [], cnWithCost: r.cn_with_cost, cnYuan: r.cn_yuan ?? null, cnReal: r.cn_real ?? null };
+        store.costMap[(r.product_name || '').toLowerCase().trim()] = { supplyCost: r.supply_price, salePrice: r.price, cn: r.cost_src === 'cn', c24: r.supply_c24, cnNames: r.cn_snames || [], cnWithCost: r.cn_with_cost, cnYuan: r.cn_yuan ?? null, cnWarn: r.cn_price_warn || null, cnReal: r.cn_real ?? null };
         mappedCost++;
       }
     });
@@ -26316,7 +26390,7 @@ function renderPerfResult() {
         const m = ((cd.salePrice - vatCost) / cd.salePrice) * 100;
         const c = (vatCost / cd.salePrice) * 100;
         mg = marginBadge(m); cr = costBadge(c); sc = fmt(cd.supplyCost)+'원';
-        if (cd.cn) sc += `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(cd.cnYuan, cd.supplyCost, cd.salePrice, null, cd.c24, cd.cnNames))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;font-size:.66rem;font-weight:800;cursor:help;white-space:normal;line-height:1.25;padding:1px 6px;">중국 사입${cd.cnYuan > 0 ? ' ¥' + cnYuanTxt(cd.cnYuan) + '×250' : ''}</span></div>${cd.cnReal > 0 ? `<div title="${escHtml(cnRealTip(cd.cnReal, cd.cnWithCost))}" style="margin-top:2px;font-size:.66rem;color:#6b7280;cursor:help;">실질단가 ${fmt(cd.cnReal)}원</div>` : ''}`;
+        if (cd.cn) sc += `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(cd.cnYuan, cd.supplyCost, cd.salePrice, null, cd.c24, cd.cnNames))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;font-size:.66rem;font-weight:800;cursor:help;white-space:normal;line-height:1.25;padding:1px 6px;">중국 사입${cd.cnYuan > 0 ? ' ¥' + cnYuanTxt(cd.cnYuan) + '×250' : ''}</span></div>${cd.cnReal > 0 ? `<div title="${escHtml(cnRealTip(cd.cnReal, cd.cnWithCost))}" style="margin-top:2px;font-size:.66rem;color:#6b7280;cursor:help;">실질단가 ${fmt(cd.cnReal)}원</div>` : ''}${cnWarnChip(cd.cnWarn)}`;
       }
       html += `<tr>
         <td class="m-hide">${row.rank}</td>
