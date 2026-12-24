@@ -32,6 +32,7 @@ Conventions:
 - 출고 = 発送 / ships. 일부 출고 = 一部発送 / partially shipping. 순차 출고 = 順次発送 / shipping in order. 입고 = 入荷 / restock. 미정 = 未定 / to be confirmed.
 - Dates written like 12/8 stay "12/8" in Japanese and become "Dec 8" in English. "12월 중순" = 12月中旬 / Mid-Dec.
 - 기모 = 裏起毛 / fleece-lined. 밴딩 = ウエストゴム / elastic waist. 맨투맨 = スウェット / sweatshirt. 원피스 = ワンピース / dress. 니트 = ニット / knit.
+- Ordinary Korean words are translated by their dictionary meaning, never romanized or read through same-sounding Hanja. Before you treat a word as a made-up item name, check whether it is a real Korean word: 은은한 / 은은 (from 隱隱) = subtle, soft, faint — ほのかな / さりげない / subtle, NOT 銀 / シルバー / Silver and NOT "Eun Eun"; 은은한 광택 = ほのかな光沢 / subtle sheen; 은은한 원사 = ほのかな光沢糸 / subtle-sheen yarn. Only words with no dictionary meaning (르메, 멜빈) are transliterated.
 - Korean women's sizes such as 55, 66, 77 are written 韓国サイズ55〜66 / KR 55-66. "N사이즈" = Nサイズ / Size N. 롱버전 = ロング丈 / Long ver. 숏버전 = ショート丈 / Short ver.
 
 Return one object per input, in the same order.`;
@@ -50,6 +51,7 @@ Conventions:
 - 원피스 = 洋裝. 니트 = 針織衫. 가디건 = 針織外套. 맨투맨 = 大學T. 후드 = 連帽. 블라우스/셔츠 = 襯衫. 자켓 = 外套. 코트 = 大衣. 팬츠 = 長褲. 슬랙스 = 西裝褲. 데님 = 牛仔褲. 스커트 = 裙. 세트 = 套裝.
 - 기모 = 內刷毛. 밴딩 = 鬆緊腰. 스판 = 彈性. 루즈핏 = 寬鬆版型. 안감 = 內裡. 울 = 羊毛. 임산부 = 孕婦.
 - Colours: 블랙 黑色, 화이트 白色, 아이보리 象牙白, 크림 奶油色, 베이지 米色, 그레이 灰色, 차콜 炭灰色, 네이비 海軍藍, 브라운 棕色, 카멜 駝色, 카키 卡其色, 와인 酒紅色, 소라 天藍色, 핑크 粉色, 먹색 墨黑色, 메란지 麻灰色, 연~ 淺~, 진~ 深~. Denim washes: 진청 深藍, 중청 中藍, 연청 淺藍, 흑청 黑色牛仔.
+- Ordinary Korean words are translated by their dictionary meaning, never romanized or read through same-sounding Hanja. Before you treat a word as a made-up item name, check whether it is a real Korean word: 은은한 / 은은 (from 隱隱) = 淡雅 / 低調 / 微 (subtle, soft, faint), NOT 銀; 은은한 광택 = 微光澤. Only words with no dictionary meaning (르메, 멜빈) are romanized.
 - Korean women's sizes such as 55, 66, 77 are written 韓國尺碼55~66. "N사이즈" = N號. 롱버전 = 長版. 숏버전 = 短版.
 
 Return one object per input, in the same order.`;
