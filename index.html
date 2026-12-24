@@ -6338,7 +6338,7 @@ function cxrBridgeHtml() {
   if (old) return `<div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:12px 14px;font-size:.82rem;color:#78350f;line-height:1.75;margin-top:10px;">
     <b><i class="fa-solid fa-rotate"></i> 카페24 반품 접수 연결 스크립트를 새 버전(v${CXR_BRIDGE_MIN} 이상)으로 바꿔주세요.</b> 지금 설치된 것은 v${escHtml(String(old.version || ''))}이에요 — 무료배송 주문의 전체 반품에서 멈추는 문제가 있어요(멈출 뿐, 잘못 보내지는 않아요).<br>
     엣지의 Tampermonkey 아이콘 → 대시보드 → 유틸리티 → '파일에서 가져오기'로 새 <b>danarobe-cafe24-return.user.js</b>를 선택 → '재설치/업데이트' → 이 페이지 새로고침</div>`;
-  if (B) return `<div style="font-size:.78rem;color:#065f46;font-weight:700;margin-top:10px;"><i class="fa-solid fa-plug-circle-check"></i> 카페24 반품 접수 연결 스크립트 v${escHtml(String(B.version || ''))} 연결됨 <span style="font-weight:500;color:#6b7280;">— 이 엣지에서 카페24 관리자에 로그인돼 있어야 해요. 누르면 카페24 처리 창이 하나 열려요</span>${cxrVerAtLeast(B.version, '1.0.5') ? '' : `<div style="font-weight:600;color:#92400e;margin-top:3px;"><i class="fa-solid fa-circle-info"></i> v1.0.5로 바꾸면 '이미 지급돼 취소할 수 없는 등급 적립금'을 결과에 알려줘요(지금 버전도 접수는 그대로 돼요).</div>`}</div>`;
+  if (B) return `<div style="font-size:.78rem;color:#065f46;font-weight:700;margin-top:10px;"><i class="fa-solid fa-plug-circle-check"></i> 카페24 반품 접수 연결 스크립트 v${escHtml(String(B.version || ''))} 연결됨 <span style="font-weight:500;color:#6b7280;">— 이 엣지에서 카페24 관리자에 로그인돼 있어야 해요. 누르면 카페24 처리 창이 하나 열려요</span>${cxrVerAtLeast(B.version, '1.0.6') ? '' : `<div style="font-weight:600;color:#92400e;margin-top:3px;"><i class="fa-solid fa-circle-info"></i> v1.0.6으로 바꿔 주세요 — 할인코드가 쓰인 반품은 1.0.6부터 넘길 수 있어요(그 밖의 접수는 지금 버전도 그대로 돼요).</div>`}</div>`;
   return `<div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:12px 14px;font-size:.82rem;color:#78350f;line-height:1.75;margin-top:10px;">
     <b><i class="fa-solid fa-plug-circle-xmark"></i> 이 PC에 '카페24 반품 접수 연결 스크립트'가 없어서 [검사만 하기]·[넘기기]를 쓸 수 없어요.</b> 목록과 환불 예정액은 그대로 볼 수 있어요.<br>
     반품 배송비 차감·쿠폰 취소 금액은 카페24 관리자의 '반품 처리' 창에서만 넣을 수 있어서, <b>이 PC 엣지에 로그인된 카페24 관리자</b>를 통해 처리해요(취소 접수 연결과 같은 방식).<br>
@@ -6386,7 +6386,7 @@ function cxrPlanHtml(g) {
   else if (p.coupon === 'cancel') out.push(chip('#fee2e2', '#b91c1c', `쿠폰 ${fmt(p.coupon_amount)} 취소`, `${p.coupon_name} — ${g.full ? '전체 반품' : `남는 금액이 ${fmt(p.coupon_min)}원 미만`}${!g.full && !p.coupon_own_min ? ' (쿠폰 자체에는 금액 조건이 없지만 3만 원 미만이면 취소)' : ''}`));
   else if (p.coupon === 'keep' && p.coupon_ship) out.push(chip('#dcfce7', '#166534', `무료배송 쿠폰 ${fmt(p.coupon_amount)} 유지`, `${p.coupon_name} — 남는 금액 7만 원 이상이라 무료배송 그대로(반품 배송비 3,000원만)`));
   else if (p.coupon === 'keep') out.push(chip('#dcfce7', '#166534', `쿠폰 ${fmt(p.coupon_amount)} 유지`, `${p.coupon_name} — 남는 금액이 ${fmt(p.coupon_min)}원 이상${p.coupon_own_min ? '(쿠폰 최소 구매 금액)' : '(금액 조건 없는 쿠폰은 3만 원 기준)'}`));
-  if (p.code_disc) out.push(chip('#ede9fe', '#5b21b6', `할인코드 ${fmt(p.code_disc)} 자동 차감`, '반품 상품에 들어간 할인코드 할인 — 카페24가 환불에서 알아서 빼요(창에서 고를 것 없음, 예상 환불액에 이미 들어 있어요)'));
+  if (p.code_disc) out.push(chip('#ede9fe', '#5b21b6', `할인코드 ${fmt(p.code_disc)} 취소`, "반품 상품에 들어간 할인코드 할인 — 카페24 반품 창의 '상품별추가할인 취소'를 골라야 환불에서 빠져요(오른쪽 주황 칩 금액에 들어 있어요 · 예상 환불액에도 이미 들어 있어요). 연결 스크립트 1.0.6부터 넣어요"));
   if (p.points_used) out.push(p.points_return ? chip('#fef3c7', '#92400e', `적립금 ${fmt(p.points_return)} 반환`, g.full ? '전체 반품 — 쓴 적립금을 돌려줘요' : '남는 금액 3만 원 미만 — 쓴 적립금을 돌려줘요') : chip('#f3f4f6', '#4b5563', `적립금 ${fmt(p.points_used)} 유지`, '남는 금액 3만 원 이상 — 적립금은 쓴 그대로 둬요'));
   // 회원등급적립 취소(2026-12-14 사용자 요청) — 반품한 만큼 등급 적립을 거둔다(2026-12-18 규정 개편 뒤 새 주문은 VIP 이상만 해당 — 일반회원 주문엔 칩이 없는 것이 정상). 환불액과는 상관없고, 실제 금액은 카페24 창이 계산한 값(연결 스크립트 1.0.4)이라 '예상'으로 적는다
   if (p.mileage_cancel > 0) out.push(chip('#fce7f3', '#9d174d', `등급 적립 ${fmt(p.mileage_cancel)} 취소`, `${g.full ? '전체 반품 — 이 주문으로 쌓일 등급 적립을 모두 거둬요' : `부분 반품 — 주문 전체 등급 적립 ${fmt(p.mileage_total)}원 가운데 반품 상품 몫만 거둬요`}(회원등급적립 취소 · 예상 금액). 12/18부터 등급 적립은 VIP 이상만 있어요 — 일반회원 주문에 이 칩이 없는 것은 정상이에요(기본 1%는 구매확정한 상품에만 따로 들어가요). 환불액은 달라지지 않아요. 실제로는 카페24 창이 계산한 금액이 들어가요`));
@@ -6396,7 +6396,7 @@ function cxrPlanHtml(g) {
     `${[pc.vip ? `${pc.grade} 고객의 반품` : '', pc.confirmed ? '구매확정됐던 상품의 반품' : ''].filter(Boolean).join(' · ')}이에요 — 카페24 고객 정보의 적립금 내역을 열어, 이 주문으로 이미 들어간 적립금이 보이면 민규·범준 대표에게 알려주세요.${pc.others_confirmed ? ` 이 주문의 다른 상품 ${pc.others_confirmed}개는 이미 구매확정됐어요.` : ''}`));
   // 상품별추가할인 취소 — 할인이 없어도(0원) 늘 표시하고, 있으면 창에서 무엇을 골라 얼마를 취소하는지 보여 준다(2026-10-07 사용자 요청)
   if (p.add_sale === 'none') out.push(chip('#f3f4f6', '#6b7280', '상품별추가할인 취소 0', g.calc.rest_disc ? `반품 상품에는 상품별 할인이 없어요 — 남는 상품의 할인 ${fmt(g.calc.rest_disc)}원은 그대로 둬요` : '이 주문에는 상품별 할인이 없어요 — 취소할 금액 0원'));
-  else out.push(chip('#ffedd5', '#9a3412', `상품별추가할인 ${p.add_sale === 'T' ? '전체취소' : '품목별 취소'} ${fmt(p.add_sale_amount)}`,
+  else out.push(chip('#ffedd5', '#9a3412', `상품별추가할인 ${p.add_sale === 'T' ? '전체취소' : '품목별 취소'} ${fmt(p.add_sale_amount + (p.code_disc || 0))}`,
     `반품 상품에 적용됐던 할인(${g.items.filter(x => x.disc > 0).map(x => `${x.product_name} ${fmt(x.disc)}원`).join(' + ')})을 환불에서 빼요 — 카페24 창에서 '${p.add_sale === 'T' ? '상품별추가할인 전체취소' : '품목별 할인취소'}'${g.calc.rest_disc ? ` · 남는 상품의 할인 ${fmt(g.calc.rest_disc)}원은 그대로` : ''}`));
   return out.join('');
 }
@@ -6498,6 +6498,8 @@ async function cxrOne(g, token, dry) {
   const B = cxrBridge();
   if (!B) return { ok: false, error: '연결 스크립트가 없어요', fatal: true };
   try {
+    // 할인코드가 든 반품(2026-12-24): 창의 '상품별추가할인 취소'로 할인코드까지 빼는 것은 연결 스크립트 1.0.6부터 — 옛 버전이면 보내기 전에 알린다
+    if (g.plan && g.plan.code_disc > 0 && !cxrVerAtLeast(B.version, '1.0.6')) return { ok: false, dry: !!dry, error: '할인코드가 쓰인 반품은 연결 스크립트 1.0.6부터 넘길 수 있어요 — 이 PC의 반품 접수 연결 스크립트를 1.0.6으로 바꿔 주세요(카페24에는 아무것도 보내지 않았어요)' };
     const p = await cxrPost('retacc_prepare', g, { expect_amount: g.expect.amount, expect_points: g.expect.points, expect_total: g.expect.total, dry: !!dry });
     if (!p.ok) return { ok: false, error: p.error, stale: !!p.stale };
     if (p.already) return { ok: true, already: true, status: p.status };
