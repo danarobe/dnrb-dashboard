@@ -6,7 +6,7 @@
 //   POST {action:'add_user', token, id, name, password}   — 관리자 전용 (직원 추가)
 //   POST {action:'delete_user', token, id}                — 관리자 전용 (직원 삭제)
 //   POST {action:'change_password', token, old_password, new_password} — 본인
-//   POST ?action=npm_block_sync (x-cron-secret) → 퇴사 처리로 막힌 계정을 상품관리 시스템에도 맞춤 (2026-12-23 — DB 트리거 + 10분마다)
+//   POST ?action=npm_block_sync (x-cron-secret) → 퇴사 처리로 막힌 계정·지워진 계정을 상품관리 시스템에도 맞춤 (2026-12-23, 삭제는 12-24 — DB 트리거 + 10분마다)
 //   POST {action:'npm_sso', token}  → {token: SSO 토큰(2분)} — 상품관리 시스템(newproduct-manager) 같은 계정 로그인용 (2026-09-07)
 //   POST {action:'sso_issue', token, aud?}  → {code}  — 에이전트 앱(dnrb-agents) 이동용 60초 일회용 코드 (2026-09-10)
 //                                            aud:'ad-dashboard'(2026-09-11) = 친구 광고 대시보드용 — 교환 시 **전용 토큰**이 나온다
@@ -140,6 +140,10 @@ async function getActiveUser(id: string): Promise<Record<string, unknown> | null
 //   부르는 곳: DB 트리거(app_users.login_blocked 가 바뀐 순간) + pg_cron 10분마다(놓친 것 맞추기) — 둘 다 x-cron-secret 으로만.
 //   몇 번을 불러도 결과가 같다(전체 목록을 보내는 방식). 계정 목록을 못 읽으면 아무것도 보내지 않는다(빈 목록으로 한꺼번에 풀리지 않게).
 //   알림(관리자에게): 실제로 꺼지거나 켜진 계정이 있을 때 한 번 · 30분 넘게 계속 실패할 때 하루 한 번. 아이디가 qa_ 로 시작하면 알리지 않는다(시험용).
+//   계정 삭제(2026-12-24 대표 요청): 지워진 계정은 app_users 에 없어 위 목록만으로는 알 수 없다 → DB 트리거가 지워진 아이디를 표 npm_block_deleted 에
+//   적어 두고, 여기서 그 아이디를 all·blocked 에 함께 넣어 보낸다(저쪽은 퇴사와 똑같이 끔). 저쪽이 받으면 그 줄을 지우고, 지워진 아이디를 뺀 목록을
+//   한 번 더 보내 '퇴사 처리로 꺼짐' 표시만 뗀다 — 워크스페이스에 계정이 없으니 저쪽 [활성화]가 잠기면 풀 길이 없어서(꺼진 채, 켤지는 사람이 정함).
+//   그 줄은 '아직 못 전한 것'만 담는다: 못 전하면 남아 10분 뒤 다시, 같은 아이디로 계정을 다시 만들었으면 끄지 않고 줄만 버린다.
 const NPM_URL = (Deno.env.get("NPM_URL") ?? "https://newproduct-manager.vercel.app").replace(/\/+$/, "");
 const NPM_BLOCK_FAIL_KEY = "npmblock:fail";
 async function npmBlockNotify(rows: Record<string, unknown>[], message: string): Promise<void> {
@@ -158,7 +162,7 @@ async function npmBlockFailed(rows: Record<string, unknown>[], why: string): Pro
     const first = Number(cur?.first) || now, notified = Number(cur?.notified) || 0;
     const tell = now - first >= 30 * 60e3 && now - notified >= 24 * 3600e3;
     await usersRest(`api_cache?on_conflict=cache_key`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ cache_key: NPM_BLOCK_FAIL_KEY, payload: { first, notified: tell ? now : notified }, created_at: new Date().toISOString() }) });
-    if (tell) await npmBlockNotify(rows, "상품관리시스템에 퇴사 계정을 자동으로 막는 연결이 30분 넘게 실패하고 있어요. 그동안 퇴사 처리한 직원은 상품관리시스템 › 사용자 관리에서 직접 비활성화해 주세요.");
+    if (tell) await npmBlockNotify(rows, "상품관리시스템에 퇴사·삭제한 계정을 자동으로 막는 연결이 30분 넘게 실패하고 있어요. 그동안 퇴사 처리하거나 삭제한 직원은 상품관리시스템 › 사용자 관리에서 직접 비활성화해 주세요.");
   } catch { /* 무시 */ }
 }
 async function npmBlockSync(req: Request): Promise<Response> {
@@ -171,9 +175,22 @@ async function npmBlockSync(req: Request): Promise<Response> {
   if (!Array.isArray(rows) || !rows.length) return json({ error: "계정 목록을 읽지 못했습니다" }, 500);
   const all = rows.map((u) => String(u.id));
   const blocked = rows.filter((u) => isBlocked(u)).map((u) => String(u.id));
+  // 지워진 계정(아직 못 전한 것). 이 표를 못 읽어도 퇴사 맞추기는 그대로 한다 — 줄은 남아 있으니 다음 실행이 전한다.
+  let gone: { id: string; name: string; deleted_at: string }[] = [];
+  let goneRead = true;
+  try {
+    const g = await usersRest(`npm_block_deleted?select=id,name,deleted_at&order=deleted_at.asc&limit=500`);
+    if (g.ok) gone = (await g.json() as Record<string, unknown>[]).map((x) => ({ id: String(x.id), name: String(x.name ?? x.id), deleted_at: String(x.deleted_at) }));
+    else goneRead = false;
+  } catch { goneRead = false; }
+  if (!goneRead) console.error("npm_block_sync 삭제 기록을 읽지 못함");
+  const live = new Set(all);
+  const goneNew = gone.filter((x) => !live.has(x.id));          // 끌 것 — 같은 아이디가 다시 생겼으면(live) 끄지 않는다
+  const goneIds = goneNew.map((x) => x.id);
+  const post = (a: string[], b: string[]) => fetch(`${NPM_URL}/api/dnrb-block`, { method: "POST", headers: { "Content-Type": "application/json", "x-sync-secret": secret }, body: JSON.stringify({ all: a, blocked: b }), signal: AbortSignal.timeout(25000) });
   let out: Response;
   try {
-    out = await fetch(`${NPM_URL}/api/dnrb-block`, { method: "POST", headers: { "Content-Type": "application/json", "x-sync-secret": secret }, body: JSON.stringify({ all, blocked }), signal: AbortSignal.timeout(25000) });
+    out = await post([...all, ...goneIds], [...blocked, ...goneIds]);
   } catch (e) {
     await npmBlockFailed(rows, "연결 실패 " + String(e));
     return json({ error: "상품관리 시스템에 연결하지 못했습니다" }, 502);
@@ -184,13 +201,37 @@ async function npmBlockSync(req: Request): Promise<Response> {
     return json({ error: "상품관리 시스템이 받지 못했습니다", status: out.status }, 502);
   }
   try { await usersRest(`api_cache?cache_key=eq.${encodeURIComponent(NPM_BLOCK_FAIL_KEY)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }); } catch { /* 무시 */ }
+  // 전한 삭제 기록은 지운다(읽은 그 줄만 — 그 사이 같은 아이디가 또 지워져 새로 적힌 줄은 시각이 달라 남는다). 다시 생긴 아이디의 줄도 버린다.
+  let goneLeft = 0;
+  for (const x of gone) {
+    try {
+      const r = await usersRest(`npm_block_deleted?id=eq.${encodeURIComponent(x.id)}&deleted_at=eq.${encodeURIComponent(x.deleted_at)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      if (!r.ok) goneLeft++;
+    } catch { goneLeft++; }
+  }
+  // 지워진 아이디를 뺀 목록을 한 번 더 — 저쪽이 방금 끈 계정의 '퇴사 처리로 꺼짐' 표시만 뗀다(꺼진 채). 실패해도 10분 뒤 실행이 같은 일을 한다.
+  let flagCleared: number | null = null;
+  if (goneIds.length) {
+    try {
+      const r2 = await post(all, blocked);
+      const d2 = await r2.json().catch(() => ({})) as { ok?: boolean; cleared?: unknown };
+      if (r2.ok && d2.ok === true) flagCleared = Number(d2.cleared) || 0;
+    } catch { /* 다음 실행이 한다 */ }
+  }
   const names = new Map(rows.map((u) => [String(u.id), String(u.name ?? u.id)]));
+  for (const x of goneNew) names.set(x.id, x.name);
+  const goneSet = new Set(goneIds);
   const pick = (v: unknown) => (Array.isArray(v) ? v.map(String) : []).filter((id) => !id.startsWith("qa_"));
-  const off = pick(d.blocked), on = pick(d.unblocked);
+  const offAll = Array.isArray(d.blocked) ? d.blocked.map(String) : [];
+  const off = pick(offAll.filter((id) => !goneSet.has(id))), offGone = pick(offAll.filter((id) => goneSet.has(id))), on = pick(d.unblocked);
   const label = (ids: string[]) => ids.map((id) => names.get(id) ?? id).join(", ");
   if (off.length) await npmBlockNotify(rows, `퇴사 처리로 상품관리시스템 계정도 자동으로 꺼졌어요: ${label(off)}`);
+  if (offGone.length) await npmBlockNotify(rows, `계정 삭제로 상품관리시스템 계정도 자동으로 꺼졌어요: ${label(offGone)}`);
   if (on.length) await npmBlockNotify(rows, `재직으로 바뀌어 상품관리시스템 계정이 다시 켜졌어요: ${label(on)}`);
-  return json({ ok: true, accounts: all.length, blocked_now: blocked.length, turned_off: Array.isArray(d.blocked) ? d.blocked.length : 0, turned_on: Array.isArray(d.unblocked) ? d.unblocked.length : 0 });
+  return json({
+    ok: true, accounts: all.length, blocked_now: blocked.length, turned_off: offAll.length, turned_on: Array.isArray(d.unblocked) ? d.unblocked.length : 0,
+    deleted_sent: goneIds.length, deleted_off: offAll.filter((id) => goneSet.has(id)).length, deleted_skipped: gone.length - goneNew.length, deleted_left: goneRead ? goneLeft : null, flag_cleared: flagCleared,
+  });
 }
 
 Deno.serve(async (req) => {
@@ -447,6 +488,7 @@ Deno.serve(async (req) => {
       if (!res.ok) throw new Error("직원 삭제 실패 " + res.status);
       // 권한 부여도 같이 지운다 (2026-10-08 취소·반품 접수, 2026-10-13 AI 에이전트·구매요청 담당자 추가) — 같은 아이디로 계정을 다시 만들었을 때 허용이 따라붙지 않게.
       // 광고 대시보드 허용(ad_dashboard_users)은 계정을 지우면 DB가 같이 지운다(on delete cascade).
+      // 상품관리 시스템의 같은 아이디 계정은 DB 트리거(app_users_npm_block_deleted → npm_block_sync)가 끈다(2026-12-24).
       for (const t of ["cxl_users", "agent_users", "purchase_managers", "hire_users", "alba_leave_approvers", "npm_users"]) {
         await usersRest(`${t}?user_id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => null);
       }
