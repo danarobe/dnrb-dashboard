@@ -1224,9 +1224,12 @@ function retGroupsOf(o: Record<string, any>, nrSets: NrSets, cp: RetCoupons): Re
   const price = (it: Record<string, any>) => unit(it) * qty(it);
   // 상품별 할인 = 상품 추가할인(additional_discount_price) + 할인코드 할인(app_item_discount_amount — 카페24 '할인코드' 5% 등이 여기에 찍힘, 2026-10-20 실측: 주문 단위 app_discount_amount는 0으로 남음)
   const disc = (it: Record<string, any>) => n(it.additional_discount_price) + n(it.app_item_discount_amount);
-  // 할인코드 규칙(2026-11-05 사용자 요청 "할인코드에 대한 규칙 추가"): 카페24가 반품 상품의 할인코드 할인(app_item_discount_amount)을 환불에서 알아서 뺀다 —
-  //   반품 처리 창에 고를 칸이 없고 '상품별추가할인 취소'(add_discount_amount)에도 들어가지 않는다. 실측: 할인코드(live1019 5%·danalive 7%) 주문 반품 12건 모두
-  //   환불 = 상품 − 상품별 추가할인 − 할인코드 할인 − 반품 배송비 − 쿠폰 취소 − 적립금 반환(원 단위 일치). → 예상 환불액엔 disc(둘 다), 창에 넣는 값(add_sale)·'10% 이상'·'수량' 점검은 추가할인만.
+  // 할인코드 규칙(2026-11-05 사용자 요청 "할인코드에 대한 규칙 추가" → **2026-12-24 바로잡음**, 대표 신고 20261221-0002971):
+  //   반품 상품의 할인코드 할인(app_item_discount_amount)은 카페24가 '알아서' 빼는 것이 아니다 — 반품 처리 창에서 **'상품별추가할인 취소'(sAddSaleReCalcFlag T·M)를 골라야** 빠진다
+  //   (창에 iAddSaleReCalc_ec·iAddSaleReCalc_app 칸이 따로 있다). 11-05의 '자동' 판단은 사람이 직접 처리한 반품 12건의 결과 금액만 보고 내린 것이었다:
+  //   10-19~12-21 할인코드 반품 26건 모두 환불 = 상품 − 추가할인 − 할인코드 − 배송비 − 쿠폰 − 적립금(원 단위 일치)이지만 전부 카페24에서 직접 접수한 건(워크스페이스 ret 기록 0).
+  //   접수 기록의 add_discount_amount에는 추가할인만 찍히고 할인코드는 안 찍힌다. 추가할인 없이 할인코드만 있는 반품에 add_sale 'none'을 보내면 창이 할인코드를 안 빼 총 환불액이 달라 멈춘다(위 신고).
+  //   → 예상 환불액엔 disc(둘 다), 창에는 추가할인이든 할인코드든 하나라도 있으면 add_sale T(전체 반품)·M(부분 반품), '10% 이상'·'수량' 점검은 추가할인만. 연결 스크립트 1.0.6부터 code_disc를 받는다.
   const addDisc = (it: Record<string, any>) => n(it.additional_discount_price);
   const onePlusOne = (it: Record<string, any>) => /1\s*\+\s*1/.test(String(it.product_name ?? "")) || ((nrSets.sale[String(Number(it.product_no))] ?? []) as string[]).some((c) => /1\s*\+\s*1/.test(c));
   const sum = (list: Record<string, any>[], f: (it: Record<string, any>) => number) => list.reduce((t, it) => t + f(it), 0);
@@ -1350,7 +1353,7 @@ function retGroupsOf(o: Record<string, any>, nrSets: NrSets, cp: RetCoupons): Re
       reason_type: reasonType, reason_label: RET_REASON_LABEL[reasonType] ?? "", reason, items, other_items: others.length, full, remain,
       pay, pay_label: pay.map((m) => SELF_PAY_LABEL[m] ?? m).join(" + "), main: main[0] ?? "",
       plan: { fee, coupon: coupon.mode, coupon_amount: coupon.amount, coupon_name: coupon.name, coupon_min: coupon.min, coupon_own_min: coupon.own, coupon_ship: coupon.ship, points_used: pts, points_return: pointsReturn, mileage_cancel: mileageCancel, mileage_total: incInit,
-        add_sale: addSale > 0 ? (full ? "T" : "M") : "none", add_sale_amount: addSale, code_disc: codeDisc, refund_type: SELF_REFUND_CODE[main[0] ?? ""] ?? "" },
+        add_sale: addSale + codeDisc > 0 ? (full ? "T" : "M") : "none", add_sale_amount: addSale, code_disc: codeDisc, refund_type: SELF_REFUND_CODE[main[0] ?? ""] ?? "" },
       calc: { goods, disc: goodsDisc, rest_disc: sum(others, disc), fee, coupon_cancel: couponCancel, ship_paid: shipEff, ship_coupon: shipCpnOk ? shipCpnAmt : 0 },
       expect: { total, amount: cash, points: pointsReturn }, manual, est, points_check: pointsCheck,
     });
@@ -2358,7 +2361,7 @@ Deno.serve(async (req) => {
             codes.push({ no: Number(c.discount_code_no), code: String(c.discount_code ?? ""), name: String(c.discount_code_name ?? ""), created: String(c.created_date ?? "").slice(0, 10),
               start: String(d.available_start_date ?? "").slice(0, 10), end: codeEnd(String(d.available_end_date ?? "")), value: Number(d.discount_value) || null,
               products: Array.isArray(d.available_product) ? d.available_product.length : null, issued: Number(c.issued_count) || 0,
-              text: "자동 — 반품 상품의 할인코드 할인은 카페24가 환불에서 알아서 빼요(예상 환불액에 넣어 계산)" });
+              text: "자동 — 반품 상품의 할인코드 할인은 반품 창의 '상품별추가할인 취소'로 같이 빼요(예상 환불액에 넣어 계산)" });
           }
           codes.sort((a, b) => String(b.created).localeCompare(String(a.created)));
         } catch { /* 할인코드를 못 읽어도 쿠폰 반영은 그대로 */ }
@@ -2431,7 +2434,7 @@ Deno.serve(async (req) => {
           if (mine.length >= 300 || allDay.length >= 1000) return json({ error: "처리 한도를 넘었어요 — 잠시 뒤 다시 시도해주세요" }, 429);
         }
         return json({ ok: true, job: { order_id: orderId, claim_code: claimCode, item_nos: itemNos, label: String(g.reason_label ?? ""), fee: plan.fee, coupon: plan.coupon, coupon_amount: plan.coupon_amount,
-          points_return: plan.points_return, add_sale: plan.add_sale, add_sale_amount: plan.add_sale_amount, refund_type: plan.refund_type, expect: { total: expect.total, cash: expect.amount, points: expect.points } } });
+          points_return: plan.points_return, add_sale: plan.add_sale, add_sale_amount: plan.add_sale_amount, code_disc: plan.code_disc, refund_type: plan.refund_type, expect: { total: expect.total, cash: expect.amount, points: expect.points } } });
       }
       // record — 연결 스크립트가 끝난 뒤. 화면이 보낸 결과는 참고이고, 서버가 주문을 다시 읽어 상태·금액을 확인한다(반영이 조금 늦을 수 있어 4번까지).
       const job = (b.job ?? {}) as Record<string, any>, jx = (job.expect ?? {}) as Record<string, any>;
