@@ -6,6 +6,7 @@
 //   POST {action:'add_user', token, id, name, password}   — 관리자 전용 (직원 추가)
 //   POST {action:'delete_user', token, id}                — 관리자 전용 (직원 삭제)
 //   POST {action:'change_password', token, old_password, new_password} — 본인
+//   POST ?action=npm_block_sync (x-cron-secret) → 퇴사 처리로 막힌 계정을 상품관리 시스템에도 맞춤 (2026-12-23 — DB 트리거 + 10분마다)
 //   POST {action:'npm_sso', token}  → {token: SSO 토큰(2분)} — 상품관리 시스템(newproduct-manager) 같은 계정 로그인용 (2026-09-07)
 //   POST {action:'sso_issue', token, aud?}  → {code}  — 에이전트 앱(dnrb-agents) 이동용 60초 일회용 코드 (2026-09-10)
 //                                            aud:'ad-dashboard'(2026-09-11) = 친구 광고 대시보드용 — 교환 시 **전용 토큰**이 나온다
@@ -132,6 +133,66 @@ async function getActiveUser(id: string): Promise<Record<string, unknown> | null
   return isBlocked(u) ? null : u;
 }
 
+// ── 퇴사 처리 → 상품관리 시스템 계정도 막기·풀기 (2026-12-23 대표 요청 "워크스페이스에서 퇴사 처리하면 상품관리시스템 계정도 자동으로") ──
+//   상품관리 시스템은 계정을 따로 둬서(users.is_active), 여기서 퇴사 처리해도 저쪽에 로그인해 둔 브라우저(쿠키 30일)는 계속 열렸다.
+//   이 함수가 '여기 아이디 전부(all) + 그중 로그인이 막힌 아이디(blocked — 관리자 제외, isBlocked 와 같은 기준)'를
+//   상품관리 /api/dnrb-block 에 보낸다(연동 비밀키 NPM_SYNC_SECRET). 저쪽이 같은 아이디 계정을 끄거나(퇴사) 다시 켠다(재직으로 돌림).
+//   부르는 곳: DB 트리거(app_users.login_blocked 가 바뀐 순간) + pg_cron 10분마다(놓친 것 맞추기) — 둘 다 x-cron-secret 으로만.
+//   몇 번을 불러도 결과가 같다(전체 목록을 보내는 방식). 계정 목록을 못 읽으면 아무것도 보내지 않는다(빈 목록으로 한꺼번에 풀리지 않게).
+//   알림(관리자에게): 실제로 꺼지거나 켜진 계정이 있을 때 한 번 · 30분 넘게 계속 실패할 때 하루 한 번. 아이디가 qa_ 로 시작하면 알리지 않는다(시험용).
+const NPM_URL = (Deno.env.get("NPM_URL") ?? "https://newproduct-manager.vercel.app").replace(/\/+$/, "");
+const NPM_BLOCK_FAIL_KEY = "npmblock:fail";
+async function npmBlockNotify(rows: Record<string, unknown>[], message: string): Promise<void> {
+  const admins = rows.filter((u) => String(u.role) === "admin" && !String(u.id).startsWith("qa_")).map((u) => String(u.id));
+  if (!admins.length) return;
+  try {
+    await usersRest("notifications", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(admins.map((id) => ({ user_id: id, actor_name: "자동 연동", message, link_menu: "users", read: false }))) });
+  } catch { /* 알림 실패는 결과를 바꾸지 않는다 */ }
+}
+async function npmBlockFailed(rows: Record<string, unknown>[], why: string): Promise<void> {
+  console.error("npm_block_sync 실패", why.slice(0, 200));
+  try {
+    const now = Date.now();
+    const r = await usersRest(`api_cache?cache_key=eq.${encodeURIComponent(NPM_BLOCK_FAIL_KEY)}&select=payload`);
+    const cur = r.ok ? ((await r.json())[0]?.payload as { first?: number; notified?: number } | undefined) : undefined;
+    const first = Number(cur?.first) || now, notified = Number(cur?.notified) || 0;
+    const tell = now - first >= 30 * 60e3 && now - notified >= 24 * 3600e3;
+    await usersRest(`api_cache?on_conflict=cache_key`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ cache_key: NPM_BLOCK_FAIL_KEY, payload: { first, notified: tell ? now : notified }, created_at: new Date().toISOString() }) });
+    if (tell) await npmBlockNotify(rows, "상품관리시스템에 퇴사 계정을 자동으로 막는 연결이 30분 넘게 실패하고 있어요. 그동안 퇴사 처리한 직원은 상품관리시스템 › 사용자 관리에서 직접 비활성화해 주세요.");
+  } catch { /* 무시 */ }
+}
+async function npmBlockSync(req: Request): Promise<Response> {
+  const cron = Deno.env.get("CRON_SECRET") ?? "";
+  if (!cron || !safeEqual(req.headers.get("x-cron-secret") ?? "", cron)) return json({ error: "접근 권한이 없습니다" }, 403);
+  const secret = Deno.env.get("NPM_SYNC_SECRET") ?? "";
+  if (!secret) return json({ error: "연동 키가 설정되지 않았습니다" }, 500);
+  const res = await usersRest(`app_users?select=id,name,role,login_blocked&limit=5000`);
+  const rows = res.ok ? await res.json() as Record<string, unknown>[] : null;
+  if (!Array.isArray(rows) || !rows.length) return json({ error: "계정 목록을 읽지 못했습니다" }, 500);
+  const all = rows.map((u) => String(u.id));
+  const blocked = rows.filter((u) => isBlocked(u)).map((u) => String(u.id));
+  let out: Response;
+  try {
+    out = await fetch(`${NPM_URL}/api/dnrb-block`, { method: "POST", headers: { "Content-Type": "application/json", "x-sync-secret": secret }, body: JSON.stringify({ all, blocked }), signal: AbortSignal.timeout(25000) });
+  } catch (e) {
+    await npmBlockFailed(rows, "연결 실패 " + String(e));
+    return json({ error: "상품관리 시스템에 연결하지 못했습니다" }, 502);
+  }
+  const d = await out.json().catch(() => ({})) as { ok?: boolean; blocked?: unknown; unblocked?: unknown; cleared?: unknown };
+  if (!out.ok || d.ok !== true) {
+    await npmBlockFailed(rows, `응답 ${out.status}`);
+    return json({ error: "상품관리 시스템이 받지 못했습니다", status: out.status }, 502);
+  }
+  try { await usersRest(`api_cache?cache_key=eq.${encodeURIComponent(NPM_BLOCK_FAIL_KEY)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }); } catch { /* 무시 */ }
+  const names = new Map(rows.map((u) => [String(u.id), String(u.name ?? u.id)]));
+  const pick = (v: unknown) => (Array.isArray(v) ? v.map(String) : []).filter((id) => !id.startsWith("qa_"));
+  const off = pick(d.blocked), on = pick(d.unblocked);
+  const label = (ids: string[]) => ids.map((id) => names.get(id) ?? id).join(", ");
+  if (off.length) await npmBlockNotify(rows, `퇴사 처리로 상품관리시스템 계정도 자동으로 꺼졌어요: ${label(off)}`);
+  if (on.length) await npmBlockNotify(rows, `재직으로 바뀌어 상품관리시스템 계정이 다시 켜졌어요: ${label(on)}`);
+  return json({ ok: true, accounts: all.length, blocked_now: blocked.length, turned_off: Array.isArray(d.blocked) ? d.blocked.length : 0, turned_on: Array.isArray(d.unblocked) ? d.unblocked.length : 0 });
+}
+
 Deno.serve(async (req) => {
   const opt = handleOptions(req);
   if (opt) return opt;
@@ -139,6 +200,9 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? "");
+
+    // ── 상품관리 시스템 계정 막기·풀기 맞추기 — DB 트리거·예약 작업이 주소의 ?action= 으로 부른다(x-cron-secret 으로만). 내용은 위 npmBlockSync
+    if (action === "npm_block_sync" || new URL(req.url).searchParams.get("action") === "npm_block_sync") return await npmBlockSync(req);
 
     // ── 로그인 ──
     if (action === "login") {
