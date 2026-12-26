@@ -993,6 +993,60 @@ const CN_FX_FALLBACK = 200;
 //   종합 판매 데이터·상품 분석·에이전트의 중국 사입 상품 공급가 = 단가(위안) × 250원, 마진율 = 1 − 공급가 × 1.1 ÷ 판매가(일반 상품과 같은 식).
 //   실질 단가(cnFxModel)는 종합 판매 데이터에 '실질단가'로 참고 표시만 — 마진율·다른 계산에는 쓰지 않는다. 상품 관리 시스템 원가(단가 × 250, 2026-12-02)와 같은 값.
 const CN_WON_PER_YUAN = 250;
+
+// ── 카페24에서 지운 상품의 판매가·공급가 보관(2026-12-26 대표 요청 "앞으로 지우는 상품은 마진율이 남도록 값을 저장") ──
+//   판매가·공급가는 카페24 상품의 '지금 값'이라, 상품을 지우면 옛 기간 조회에서 마진율이 빈칸이 됐다(판매 수량은 주문 기록이라 남음).
+//   performance·summary가 ① 카페24가 준 값을 표 c24_price_keep에 적어 두고 ② 카페24에 없는 상품은 그 표의 값으로 채운다(price_kept = 마지막으로 읽은 날 → 화면 '지운 상품 · M/D 값').
+//   - 적는 값: 판매가 · 카페24 공급가(중국 사입 단가 × 250으로 바꾸기 전) · 중국 사입 단가(위안 — 관리자·MD 조회에서 중국 단가를 읽었을 때만 고침, 다른 역할 조회는 그 칸을 안 건드림).
+//   - 채운 줄의 중국 사입 상품은 적어 둔 단가 × 250(살아 있는 상품과 같은 식). 실질 단가·단가 경고는 없음.
+//   - 이 기능 전에 지운 상품은 적어 둔 값이 없어 예전처럼 빈칸. 읽기·쓰기가 실패해도 조회는 그대로 된다(오류를 삼킴).
+type KeepRow = { product_no: number; product_name?: string; price?: number; supply_price?: number; supply_c24?: number; cost_src?: string; cn_yuan?: number; cn_snames?: string[]; cn_price_warn?: string | null; price_kept?: string };
+type KeepSaved = { product_name: string | null; price: number; supply_price: number; cn_yuan: number | null; seen_on: string };
+async function priceKeepFill(rows: KeepRow[], found: Set<number>): Promise<Map<number, KeepSaved>> {
+  const keep = new Map<number, KeepSaved>();
+  try {
+    const nos = rows.map((r) => r.product_no).filter((n) => Number.isInteger(n) && n > 0);
+    for (let i = 0; i < nos.length; i += 200) {
+      const got = ((await sbRest(`c24_price_keep?product_no=in.(${nos.slice(i, i + 200).join(",")})&select=product_no,product_name,price,supply_price,cn_yuan,seen_on&limit=1000`)) ?? []) as Record<string, any>[];
+      for (const k of got) keep.set(Number(k.product_no), { product_name: k.product_name ?? null, price: Number(k.price) || 0, supply_price: Number(k.supply_price) || 0, cn_yuan: k.cn_yuan == null ? null : Number(k.cn_yuan), seen_on: String(k.seen_on ?? "") });
+    }
+    for (const r of rows) {
+      if (found.has(r.product_no)) continue;   // 카페24가 값을 준 상품은 늘 카페24 값
+      const k = keep.get(r.product_no); if (!k || !(k.price > 0)) continue;
+      r.price = k.price; r.supply_price = k.supply_price; r.price_kept = k.seen_on;
+      if (!r.product_name && k.product_name) r.product_name = k.product_name;
+    }
+  } catch (e) { console.error("price keep fill:", String(e).slice(0, 200)); }
+  return keep;
+}
+// 채운 줄(지운 상품) 가운데 중국 사입이던 상품 — 적어 둔 단가 × 250원(살아 있는 중국 사입 상품과 같은 식). 관리자·MD 조회에서만 부른다.
+function priceKeepCn(rows: KeepRow[], keep: Map<number, KeepSaved>) {
+  for (const r of rows) {
+    if (!r.price_kept || r.cost_src === "cn") continue;
+    const y = Number(keep.get(r.product_no)?.cn_yuan); if (!(y > 0)) continue;
+    r.supply_c24 = r.supply_price; r.supply_price = Math.round(y * CN_WON_PER_YUAN); r.cost_src = "cn"; r.cn_yuan = y; r.cn_snames = []; r.cn_price_warn = null;
+  }
+}
+// 카페24가 이번에 준 값 적어 두기 — 값이 달라졌거나 오늘 처음 본 상품만(하루 한 번 + 바뀔 때). withCn = 이번 조회가 중국 사입 단가를 제대로 읽었는지.
+async function priceKeepSave(rows: KeepRow[], found: Set<number>, keep: Map<number, KeepSaved>, withCn: boolean) {
+  try {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date()), out: Record<string, unknown>[] = [];
+    for (const r of rows) {
+      if (!found.has(r.product_no) || r.price_kept || !Number.isInteger(r.product_no) || r.product_no <= 0) continue;
+      const price = Number(r.price), supply = Number(r.cost_src === "cn" ? r.supply_c24 : r.supply_price) || 0;
+      if (!(price > 0)) continue;   // 판매가를 못 읽은 값으로 좋은 값을 덮지 않는다
+      const yuan = r.cost_src === "cn" && Number(r.cn_yuan) > 0 ? Number(r.cn_yuan) : null;
+      const k = keep.get(r.product_no);
+      if (k && k.seen_on === today && k.price === price && k.supply_price === supply && (!withCn || (k.cn_yuan ?? null) === yuan)) continue;
+      const row: Record<string, unknown> = { product_no: r.product_no, product_name: r.product_name || k?.product_name || null, price, supply_price: supply, seen_on: today, updated_at: new Date().toISOString() };
+      if (withCn) row.cn_yuan = yuan;   // 한 번에 보내는 줄은 칸 구성이 모두 같아야 한다(같은 조회 안에서는 withCn이 하나)
+      out.push(row);
+    }
+    for (let i = 0; i < out.length; i += 500) {
+      await sbRest("c24_price_keep?on_conflict=product_no", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(out.slice(i, i + 500)) });
+    }
+  } catch (e) { console.error("price keep save:", String(e).slice(0, 200)); }
+}
 function cnCostExVat(costs: Record<string, any> | null) {
   const items = ((costs?.items ?? []) as Record<string, any>[]);
   const sum = items.reduce((t, x) => t + (Number(x.amount) || 0), 0), vat = items.filter((x) => /부가세/.test(String(x.name ?? ""))).reduce((t, x) => t + (Number(x.amount) || 0), 0);
@@ -1613,7 +1667,7 @@ Deno.serve(async (req) => {
     // performance는 역할에 따라 응답이 달라서(비관리자 order_amount=0) 키에 역할 포함.
     const qsKey = new URLSearchParams(url.search);
     qsKey.delete("nocache"); qsKey.sort();
-    const cacheKey = `an:${qsKey.toString()}` + (action === "performance" ? `:${authed.role}:cn9` : "") + (action === "cancelwatch" ? ":r2" : "");   // r1 = 취소 사유·옵션 포함, r2 = cancel_items(신청 단위) 포함(2026-11-05)   // cn7 = 중국 사입 공급가 = 단가 × 250원(2026-12-08)   // cn6 = 취소만 수량 cancel_only_qty(2026-11-04)   // cn5 = MD에게 roas_amt(2026-10-30)   // cn3 = 환전 내역·출고 서류 총 합계 반영(2026-10-22)   // cn1 = 중국 사입 실질 단가 반영(2026-10-16) 전 캐시를 쓰지 않게
+    const cacheKey = `an:${qsKey.toString()}` + (action === "performance" ? `:${authed.role}:cn10` : "") + (action === "cancelwatch" ? ":r2" : "");   // r1 = 취소 사유·옵션 포함, r2 = cancel_items(신청 단위) 포함(2026-11-05)   // cn7 = 중국 사입 공급가 = 단가 × 250원(2026-12-08)   // cn6 = 취소만 수량 cancel_only_qty(2026-11-04)   // cn5 = MD에게 roas_amt(2026-10-30)   // cn3 = 환전 내역·출고 서류 총 합계 반영(2026-10-22)   // cn1 = 중국 사입 실질 단가 반영(2026-10-16) 전 캐시를 쓰지 않게
     const noCache = url.searchParams.get("nocache") === "1";
     // 저장 시간: 분석용 조회는 30분(2026-10-01 사용자 결정 — 첫 조회가 6~35초라 다시 기다리는 일을 줄임, 그동안 새 주문·취소는 미반영),
     //   미발송 목록은 10분 그대로(물류팀 실시간 작업 — 화면 새로고침 버튼은 nocache). api_cache 행은 1시간 뒤 자동 삭제.
@@ -5567,6 +5621,7 @@ Deno.serve(async (req) => {
         paid_qty: number; order_amount: number; cancel_qty: number; cancel_only_qty: number;
         price: number; supply_price: number;
         supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_price_warn?: string | null; cn_real?: number;
+        price_kept?: string;   // 카페24에서 지운 상품 — 적어 둔 판매가·공급가로 채움(마지막으로 읽은 날, 2026-12-26)
       };
       const map = new Map<number, Perf>();
       for (const r of sales) {
@@ -5595,6 +5650,7 @@ Deno.serve(async (req) => {
 
       // ③ 판매가·공급가 — 상품 정보 (100개씩 배치)
       const nos = [...map.keys()];
+      const found = new Set<number>();   // 카페24가 값을 준 상품(없는 상품 = 지운 상품 → 적어 둔 값으로, priceKeepFill)
       for (let i = 0; i < nos.length; i += 100) {
         const chunk = nos.slice(i, i + 100).join(",");
         const body = await apiGet(
@@ -5603,11 +5659,13 @@ Deno.serve(async (req) => {
         for (const p of (body.products ?? []) as Record<string, unknown>[]) {
           const row = map.get(Number(p.product_no));
           if (!row) continue;
+          found.add(row.product_no);
           row.price = num(p.price);
           row.supply_price = num(p.supply_price);
           if (!row.product_name) row.product_name = String(p.product_name ?? "");
         }
       }
+      const keep = await priceKeepFill([...map.values()], found);
 
       // ④ 중국 사입 상품의 공급가 = **단가(위안) × 250원 고정**(2026-12-08 사용자 결정 — 예전엔 실질 단가). 마진율 = 1 − 공급가 × 1.1 ÷ 판매가(화면, 일반 상품과 같은 식).
       //    실질 단가는 cn_real로 따로 내려 화면이 '실질단가'로 참고 표시만 한다(마진율·다른 계산에 안 씀). cost_vat·cn_vat는 더 이상 안 보냄.
@@ -5624,8 +5682,10 @@ Deno.serve(async (req) => {
             row.supply_c24 = row.supply_price; row.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); row.cost_src = "cn"; row.cn_snames = c.snames; row.cn_with_cost = c.with_cost;
             row.cn_yuan = Number(c.yuan); row.cn_price_warn = c.warn(row.supply_price, row.supply_c24); row.cn_real = c.won;   // 실질 단가 = 참고 표시만
           }
+          priceKeepCn([...map.values()], keep);   // 지운 중국 사입 상품 = 적어 둔 단가 × 250
         } catch (e) { cnCostError = "중국 사입 단가를 읽지 못해 카페24 공급가로 계산했어요 — " + String(e).slice(0, 120); }
       }
+      await priceKeepSave([...map.values()], found, keep, cnCostOn && !cnCostError);
       const rows = [...map.values()].sort((a, b) => b.paid_qty - a.paid_qty);
       // 주문금액(판매합계)은 관리자만 — 직원·CS는 UI에서도 숨김/블러 처리되는 값이라 서버에서 0으로 제거
       //   단, MD·마케터(staff)에게는 ON 광고 칸의 카페24 ROAS(판매합계 ÷ 기간 광고비)를 계산할 값만 roas_amt로 따로 준다(2026-10-30 사용자 요청 "MD도 카페24 ROAS가 보이게").
@@ -5653,6 +5713,7 @@ Deno.serve(async (req) => {
       product_no: number; product_name: string;
       views: number; order_count: number; order_qty: number; order_amount: number; rate: number;
       price?: number; supply_price?: number; supply_c24?: number; cost_src?: string; cn_snames?: string[]; cn_with_cost?: boolean; cn_yuan?: number; cn_price_warn?: string | null; cn_real?: number;
+      price_kept?: string;   // 지운 상품 — 적어 둔 값(performance와 같음)
     };
     const map = new Map<number, Row>();
     const rowOf = (no: number, name: string): Row => {
@@ -5686,13 +5747,17 @@ Deno.serve(async (req) => {
     try {
       const byNo = new Map(rows.map((r) => [r.product_no, r]));
       const nos = [...byNo.keys()].filter((n) => n > 0);
+      const found = new Set<number>();
       for (let i = 0; i < nos.length; i += 100) {
         const body = await apiGet(`${API_BASE}/admin/products?product_no=${nos.slice(i, i + 100).join(",")}&fields=product_no,price,supply_price&limit=100`, token);
         for (const p of (body.products ?? []) as Record<string, unknown>[]) {
           const r = byNo.get(Number(p.product_no)); if (!r) continue;
+          found.add(r.product_no);
           r.price = num(p.price); r.supply_price = num(p.supply_price);
         }
       }
+      const keep = await priceKeepFill(rows, found);   // 카페24에서 지운 상품 = 적어 둔 판매가·공급가(2026-12-26)
+      let cnRead = false;
       if (authed.role === "admin" || authed.role === "staff") {
         const cn = await cnRealCostByProduct(token, noCache);
         for (const r of rows) {
@@ -5701,7 +5766,9 @@ Deno.serve(async (req) => {
           r.supply_c24 = r.supply_price; r.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); r.cost_src = "cn"; r.cn_snames = c.snames; r.cn_with_cost = c.with_cost;
           r.cn_yuan = Number(c.yuan); r.cn_real = c.won; r.cn_price_warn = c.warn(r.supply_price, r.supply_c24);
         }
+        priceKeepCn(rows, keep); cnRead = true;
       }
+      await priceKeepSave(rows, found, keep, cnRead);
     } catch (e) { costError = "마진율 계산용 상품 정보를 읽지 못했어요 — " + String(e).slice(0, 120); }
 
     const totals = rows.reduce((t, r) => ({
