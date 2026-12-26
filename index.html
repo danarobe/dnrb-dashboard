@@ -6971,6 +6971,7 @@ const cnYuan = v => v == null ? '—' : '¥' + (Math.round(Number(v) * 100) / 10
 /* ── 엑셀 읽기: 첫 시트. 머리글 줄(색상·출고가 있는 줄)을 찾아 열 위치를 정하고, 못 찾으면 A~H 고정 위치.
       품번(A)은 묶음 첫 줄에만 있어(병합 칸) 아래 줄은 위 값을 이어받는다. 색상·사이즈가 있고 출고 수량이 숫자인 줄만 옵션 줄(합계·메모 줄은 자동으로 빠짐). ── */
 const CN_DONE_RE = /출완|출고\s*완료/;   // 미출고(F열) '출완' = 더 나올 수량 없음 — '출고완료'·'출고 완료'도 같은 뜻
+const cnSumTxt = v => /^(총\s*)?(합계|총합|소계|총계|합|合计|合計|总计|总数|小计)\s*[:：]?$/.test(String(v == null ? '' : v).replace(/\s+/g, ' ').trim());   // 엑셀의 합계 줄 이름표(품번·색상 칸)
 function cnParseGrid(grid) {
   const txt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   let hr = -1, col = { name: 0, color: 2, size: 3, sent: 4, left: 5, price: 6, note: 8, fabric: -1 };   // fabric = 머리글에 '혼용'이 든 열(없으면 -1 — 읽지 않음, 2026-10-12)
@@ -7003,7 +7004,7 @@ function cnParseGrid(grid) {
     const color = txt(row[col.color]), size = txt(row[col.size]);
     const sentRaw = row[col.sent];
     const sent = typeof sentRaw === 'number' ? sentRaw : (/^\d+$/.test(txt(sentRaw)) ? Number(txt(sentRaw)) : null);
-    if (!color && !size) continue;                       // 빈 줄·합계 줄·메모 줄
+    if (!color && !size || cnSumTxt(color) || cnSumTxt(name)) continue;   // 빈 줄·합계 줄·메모 줄
     const left = leftOf(row[col.left]);
     if (sent == null && !txt(sentRaw) && cur) {          // 출고(E) 빈칸: 미출고만 적혔으면 따로 담고, 둘 다 비었으면 이번 출고와 무관한 줄(건너뜀)
       if (typeof left === 'number') leftExtra.push({ sname: cur, color: color || null, size: size || null, left }); else blankRows++;
@@ -7660,7 +7661,7 @@ function cnParseOrderGrid(grid, opts) {
     const name = txt(row[col.name]); if (name && name !== '합계' && !/^款号$/.test(name)) cur = name;
     rowNames[r] = cur;
     const color = txt(row[col.color]), size = txt(row[col.size]), qRaw = row[col.qty], qT = txt(qRaw);
-    if (!color && !size) continue;                         // 빈 줄·합계 줄
+    if (!color && !size || cnSumTxt(color) || cnSumTxt(name)) continue;   // 빈 줄·합계 줄
     if (color === '颜色' || qT === '数量') continue;          // 중국어 머리글 줄
     if (qT === '') continue;                               // 수량이 빈 옵션 줄 = 주문하지 않은 옵션
     const q = typeof qRaw === 'number' ? qRaw : (/^-?\d+$/.test(qT) ? Number(qT) : null);   // 마이너스 = 앞선 주문에서 취소(2026-10-19 사용자 지정 — 합계에서 뺌)
@@ -10185,15 +10186,20 @@ function cnAmParse(grid, base) {
   for (let r = hr + 1; r < grid.length; r++) {
     const row = grid[r] || [], nm = txt(row[col.name]);
     if (/^款号$/.test(nm)) continue;   // 중국어 머리글 줄
+    const color = txt(row[col.color]), size = txt(row[col.size]);
+    if (cnSumTxt(nm) || cnSumTxt(color) || cnSumTxt(row[col.od])) continue;   // '합계'라고 적힌 줄
     const a = row[col.od], kv = row[col.due], k = txt(typeof kv === 'number' ? cnDueNum(kv, base) || kv : kv);   // 날짜 서식 칸은 숫자(46378 = 12/22)로 온다 — 글자로 바꾸기 전에 날짜로(2026-12-20 고침, 예전엔 '46378'이 그대로 꼬리표로 남았다)
     if (txt(a)) od = cnXlDate(a, base);
     if (nm) { cur = nm; blockDue = k; }   // 묶음 첫 줄(품번이 적힌 줄)의 K = 그 묶음 전체
     const qRaw = row[col.qty], q = typeof qRaw === 'number' ? qRaw : /^\d+$/.test(txt(qRaw)) ? Number(txt(qRaw)) : null;
     if (!q) { if (txt(qRaw) && txt(qRaw) !== '0') skipped.push(`${r + 1}행: 수량을 읽지 못함 "${txt(qRaw)}"`); continue; }
+    // 시트 맨 아래 전체 합계 줄(2026-12-26 대표 신고 — 품번·색상이 빈 '1739'를 바로 위 품번 86011의 수량으로 읽음): 색상·사이즈가 둘 다 비면 상품 줄이 아니다(출고 시트·주문서와 같은 규칙).
+    //   지금까지 읽은 수량의 합과 같으면 합계로 보고 조용히 넘기고, 다르면 빠뜨린 줄일 수 있으니 '확인이 필요한 줄'로 알린다
+    if (!color && !size) { if (nm || q !== rows.reduce((t, x) => t + x.qty, 0)) skipped.push(`${r + 1}행${nm ? ` (${nm})` : ''}: 색상·사이즈가 없는 수량 ${fmt(q)} — 합계 줄로 보고 뺐어요. 상품 줄이면 색상을 적어 다시 올려 주세요`); continue; }
     if (!cur) { skipped.push(`${r + 1}행: 품번이 없음`); continue; }
     if (!Number.isInteger(q) || q < 1) { skipped.push(`${r + 1}행 (${cur}): 수량 "${txt(qRaw)}"`); continue; }
     const kt = k || blockDue, due = kt ? cnXlDate(kt, base) : null;
-    rows.push({ order_date: od, sname: cur, color: txt(row[col.color]) || null, size: txt(row[col.size]) || null, qty: q, due, note: kt && (!due || cnDueRest(kt)) ? kt.slice(0, 60) : null });
+    rows.push({ order_date: od, sname: cur, color: color || null, size: size || null, qty: q, due, note: kt && (!due || cnDueRest(kt)) ? kt.slice(0, 60) : null });
     if (!od) skipped.push(`${r + 1}행 (${cur}): 주문날짜(A열)를 읽지 못함 — 미송 관리에서 빠져요`);
   }
   return { rows, skipped, headerFound: hr >= 0, qty: rows.reduce((t, x) => t + x.qty, 0) };

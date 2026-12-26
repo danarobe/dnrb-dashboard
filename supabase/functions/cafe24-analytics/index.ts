@@ -3599,6 +3599,7 @@ Deno.serve(async (req) => {
         for (let i = 0; i < src.length; i++) {
           const r = src[i], sname = txt(r.sname, 100), qty = Number(r.qty);
           if (!sname || !Number.isInteger(qty) || qty < 1 || qty > 1_000_000) return json({ error: `${i + 1}번째 줄 값이 올바르지 않아요 (품번·수량 확인)` }, 400);
+          if (!txt(r.color, 60) && !txt(r.size, 40)) continue;   // 색상·사이즈가 둘 다 빈 줄 = 시트 맨 아래 전체 합계(2026-12-26 — 새로고침 안 한 옛 화면이 바로 위 품번의 수량으로 보내도 저장하지 않게)
           rows.push({ order_date: dateOrNull(r.order_date), sname, color: txt(r.color, 60), size: txt(r.size, 40), qty, due: dateOrNull(r.due), note: txt(r.note, 60) });
         }
         const [saved] = ((await sbRest("cn_after_misong", { method: "POST", body: JSON.stringify({ file_name: txt(b.file_name, 200), sheet_name: txt(b.sheet_name, 60), base_date: base, rows, uploaded_by: authed.id, uploaded_by_name: authed.name }) })) ?? []) as Record<string, any>[];
