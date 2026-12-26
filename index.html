@@ -6813,7 +6813,7 @@ function cnPriceRowHtml(a, i, src) {
   const call = v => `cnPriceCheckSet('${src}',${i},${v ? `'${v}'` : 'null'},this)`;
   return `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;">
     <span style="min-width:0;"><b>${escHtml(a.sname)}</b> — 지난 단가 ${cnYuan(a.base)} → ${escHtml(days)}${days ? ' 출고 ' : '이번 '}엑셀 <b style="color:${cnPriceColor(a.price, a.base)};">${cnYuan(a.price)}</b>${cnPriceChgTag(a.price, a.base)} <span style="color:#6b7280;">${escHtml(opts)} · ${fmt(a.qty)}장${a.ship_ids.length > 1 ? ` · 입고 ${a.ship_ids.length}건` : ''}${eff ? ' · ' + eff : ''}</span></span>
-    ${a.verdict ? `<span style="color:#6b7280;">${a.verdict === 'ok' ? '승인함' : '엑셀 오타로 확인함'}${a.by_name ? ' · ' + escHtml(a.by_name) : ''}</span><button class="toggle-btn" style="font-size:.7rem;padding:2px 9px;" onclick="${call(null)}">되돌리기</button>`
+    ${a.verdict ? `<span style="color:#6b7280;">${a.verdict === 'ok' ? '<b style="background:#15803d;color:#fff;border-radius:6px;padding:1px 8px;white-space:nowrap;"><i class="fa-solid fa-check"></i> 승인함</b>' : '엑셀 오타로 확인함'}${a.by_name ? ' · ' + escHtml(a.by_name) : ''}</span><button class="toggle-btn" style="font-size:.7rem;padding:2px 9px;" onclick="${call(null)}">되돌리기</button>`
       : `<span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button class="toggle-btn" style="${btn}${a.dir === 'up' ? main : sub}" onclick="${call('ok')}">${a.dir === 'up' ? '인상 승인' : '이 단가로 승인'}</button><button class="toggle-btn" style="${btn}${a.dir === 'up' ? sub : main}" onclick="${call('typo')}">엑셀 오타예요</button></span>`}</div>`;
 }
 function cnPriceTypoHtml(src = 'cn') {
