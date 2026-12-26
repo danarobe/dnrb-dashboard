@@ -1488,7 +1488,7 @@
         </button>
         <input type="text" id="perfSearch" placeholder="상품명 검색" oninput="renderSoon('renderPerfResult')"
                style="border:1.5px solid #d1d5db;border-radius:8px;padding:7px 12px;font-size:.82rem;outline:none;min-width:170px;" />
-        <span style="font-size:.75rem;color:#6b7280;">판매수량 = 주문수량 − 취소·반품완료 수량 · 마진율은 카페24 상품정보의 공급가(+부가세 10%) 기준 · <b>중국 사입 상품의 공급가 = 단가(위안) × 250원</b>(관리자·MD 화면, 실질단가는 참고 표시)</span>
+        <span style="font-size:.75rem;color:#6b7280;">판매수량 = 주문수량 − 취소·반품완료 수량 · 마진율은 카페24 상품정보의 공급가(+부가세 10%) 기준 · <b>중국 사입 상품의 공급가 = 단가(위안) × 250원</b>(관리자·MD 화면, 실질단가는 참고 표시) · 카페24에서 지운 상품은 마지막으로 저장해 둔 판매가·공급가 기준('지운 상품' 표시, 2026-12-26 이후 지운 상품부터)</span>
       </div>
 
       <!-- 집계 기준 안내 -->
@@ -9079,6 +9079,9 @@ const CN_FX = 200;
 function mgCost(supply) { return Number(supply) * 1.1; }
 // 중국 사입 공급가 말풍선(종합 판매 데이터·상품 분석 공용) — 글자만 돌려줌(붙일 때 escHtml)
 function cnYuanTxt(y) { const n = Number(y); return isFinite(n) ? String(Math.round(n * 100) / 100) : ''; }
+// 카페24에서 지운 상품(2026-12-26): 서버가 적어 둔 판매가·공급가로 채워 준 줄(price_kept = 마지막으로 읽은 날 'YYYY-MM-DD') — 종합 판매 데이터·상품 분석 공용 표시
+const keptDay = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${+m[2]}/${+m[3]}` : ''; };
+const keptChip = d => d ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(`카페24에 지금 없는 상품(지운 상품)이에요.\n${d}에 마지막으로 읽어 둔 판매가·공급가로 마진율을 계산했어요.`)}" style="display:inline-block;background:#f3f4f6;color:#4b5563;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">지운 상품 · ${keptDay(d)} 값</span></div>` : '';
 const cnWarnChip = w => w ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(w)}" style="display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:1px 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">${w.startsWith('[인상') ? '단가 인상 승인 대기' : '단가 확인 필요'}</span></div>` : '';   // 엑셀 단가 오타 의심(2026-12-23, 서버 cnPriceWarn)
 function cnSupplyTip(yuan, supply, price, real, c24, snames, withCost) {
   const L = [];
@@ -13485,7 +13488,7 @@ function renderAnalytics() {
       <td>${fmt(r.order_qty)}</td>
       ${isStaff() ? '' : `<td class="m-hide">${fmt(r.order_amount)}원</td>`}
       <td>${anRateBadge(r.rate)}</td>
-      <td>${marginBadge(r.margin)}${r.cost_src === 'cn' ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(r.cn_yuan, r.supply_price, r.price, r.cn_real, r.supply_c24, r.cn_snames, r.cn_with_cost))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">중국 사입 · 단가×250</span></div>${cnWarnChip(r.cn_price_warn)}` : ''}</td>
+      <td>${marginBadge(r.margin)}${r.cost_src === 'cn' ? `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(r.cn_yuan, r.supply_price, r.price, r.cn_real, r.supply_c24, r.cn_snames, r.cn_with_cost))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;padding:0 6px;font-size:.66rem;font-weight:800;cursor:help;white-space:nowrap;">중국 사입 · 단가×250</span></div>${cnWarnChip(r.cn_price_warn)}` : ''}${keptChip(r.price_kept)}</td>
     </tr>`;
   });
   html += '</tbody></table></div>';
@@ -13502,8 +13505,8 @@ function downloadAnalyticsCSV() {
     ? '상품번호,상품명,조회수,주문수,판매수량,주문율(%),마진율(%),원가 기준,코디 구매 비율(%)'
     : '상품번호,상품명,조회수,주문수,판매수량,주문금액,주문율(%),마진율(%),원가 기준,코디 구매 비율(%)'];
   sorted.forEach(r => lines.push(isStaff()
-    ? `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 단가×250원' : '공급가'},${cd(r)}`
-    : `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.order_amount},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 단가×250원' : '공급가'},${cd(r)}`,
+    ? `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 단가×250원' : '공급가'}${r.price_kept ? ' (지운 상품 · ' + r.price_kept + ' 저장 값)' : ''},${cd(r)}`
+    : `${r.product_no},"${(r.product_name || '').replace(/"/g, '""')}",${r.views},${r.order_count},${r.order_qty},${r.order_amount},${r.rate},${mg(r)},${r.cost_src === 'cn' ? '중국 사입 단가×250원' : '공급가'}${r.price_kept ? ' (지운 상품 · ' + r.price_kept + ' 저장 값)' : ''},${cd(r)}`,
   ));
   dlCSV(lines.join('\n'), `상품_조회수_주문율_${$('anDateStart').value}_${$('anDateEnd').value}.csv`);
 }
@@ -26436,7 +26439,7 @@ async function fetchPerfApi() {
       if (r.supply_price > 0 && r.price > 0) {
         // 중국 사입 상품은 서버가 공급가 자리에 '단가(위안) × 250원'을 넣어 준다(관리자·MD, cost_src 'cn' — 2026-12-08 사용자 결정). 원래 공급가 = supply_c24
         //   cnReal(실질 단가)은 공급가 칸 아래 '실질단가'로 보여 주기만 한다 — 마진율·원가율·합계 어디에도 넣지 말 것.
-        store.costMap[(r.product_name || '').toLowerCase().trim()] = { supplyCost: r.supply_price, salePrice: r.price, cn: r.cost_src === 'cn', c24: r.supply_c24, cnNames: r.cn_snames || [], cnWithCost: r.cn_with_cost, cnYuan: r.cn_yuan ?? null, cnWarn: r.cn_price_warn || null, cnReal: r.cn_real ?? null };
+        store.costMap[(r.product_name || '').toLowerCase().trim()] = { supplyCost: r.supply_price, salePrice: r.price, cn: r.cost_src === 'cn', c24: r.supply_c24, cnNames: r.cn_snames || [], cnWithCost: r.cn_with_cost, cnYuan: r.cn_yuan ?? null, cnWarn: r.cn_price_warn || null, cnReal: r.cn_real ?? null, kept: r.price_kept || null };   // kept = 카페24에서 지운 상품(서버가 적어 둔 값, 2026-12-26)
         mappedCost++;
       }
     });
@@ -26598,6 +26601,7 @@ function renderPerfResult() {
         const c = (vatCost / cd.salePrice) * 100;
         mg = marginBadge(m); cr = costBadge(c); sc = fmt(cd.supplyCost)+'원';
         if (cd.cn) sc += `<div style="margin-top:2px;line-height:1;"><span title="${escHtml(cnSupplyTip(cd.cnYuan, cd.supplyCost, cd.salePrice, null, cd.c24, cd.cnNames))}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:5px;font-size:.66rem;font-weight:800;cursor:help;white-space:normal;line-height:1.25;padding:1px 6px;">중국 사입${cd.cnYuan > 0 ? ' ¥' + cnYuanTxt(cd.cnYuan) + '×250' : ''}</span></div>${cd.cnReal > 0 ? `<div title="${escHtml(cnRealTip(cd.cnReal, cd.cnWithCost))}" style="margin-top:2px;font-size:.66rem;color:#6b7280;cursor:help;">실질단가 ${fmt(cd.cnReal)}원</div>` : ''}${cnWarnChip(cd.cnWarn)}`;
+        sc += keptChip(cd.kept);
       }
       html += `<tr>
         <td class="m-hide">${row.rank}</td>
