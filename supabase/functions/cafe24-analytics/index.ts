@@ -3326,8 +3326,11 @@ Deno.serve(async (req) => {
         const base = (Number(l.gap_closed) || 0) - (Number(l.fu_closed) || 0);   // 상태 말고 다른 길로 닫은 몫
         const left = Number(l.qty_sent) - base - Number(l.qty_actual);            // 상태로 닫기 전의 남은 차이
         if (st !== null && left <= 0) return json({ error: "덜 온 수량이 남아 있는 줄에만 상태를 고를 수 있어요" }, 400);
+        // keep(2026-12-27) = 오배송 교환분으로 다시 오는 몫(화면이 짝지은 수량) — 폐기·환불은 그만큼 남기고 닫는다
+        const keep = (st === "discard" || st === "refund") && Number.isInteger(b.keep) && Number(b.keep) > 0 ? Number(b.keep) : 0;
+        if (keep >= left && keep > 0) return json({ error: "교환분으로 다시 오는 수량이라 폐기·환불로 바꿀 수 없어요" }, 400);
         const close = st === "exch_done" || st === "add_done" || st === "discard" || st === "refund";   // refund = 중국 환불(2026-12-17 — 교환 대신 환불, 다시 안 들어옴)
-        const patch = { fu_status: st, fu_closed: close ? left : null, gap_closed: close ? base + left : (base || null), fu_by_name: st ? authed.name : null, fu_at: st ? now : null };
+        const patch = { fu_status: st, fu_closed: close ? left - keep : null, gap_closed: close ? base + left - keep : (base || null), fu_by_name: st ? authed.name : null, fu_at: st ? now : null };
         const [row] = ((await sbRest(`cn_lines?id=eq.${id}&select=id,gap_closed,fu_status,fu_closed,fu_by_name,fu_at`, { method: "PATCH", body: JSON.stringify(patch) })) ?? []) as Record<string, any>[];
         if (!row) return json({ error: "입고 줄을 찾지 못했어요 — 새로고침해 주세요" }, 404);
         return json({ ok: true, line: row });
