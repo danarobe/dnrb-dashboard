@@ -18716,19 +18716,29 @@ async function fetchStableCompare() {
     stableState.days = days;
 
     // 카페24 품목: 이름 인덱스 + 평균/추천 계산
-    const byName = new Map();
-    for (const it of (d.items || [])) {
+    // 상품 이름은 **카페24의 지금 이름**으로(2026-12-27 대표 신고 — 기간 안에 상품 이름을 바꾸면 서버가 옵션마다 '처음 읽은 주문의 이름'을 줘서
+    //   일부 옵션만 옛 이름으로 와 셀메이트 상품과 짝이 안 맞고 '결제 0건 → 추천 0'이 됐다). 지운 상품(목록에 없음)은 주문 때 이름 그대로.
+    //   셀메이트가 아직 옛 이름이면 옛 이름으로도 찾는다(byOld) — 단 지금 이름의 상품이 셀메이트에 따로 있으면 그쪽에만(두 번 세지 않게).
+    const nowName = new Map((d.products || []).map(p => [p.product_no, p.product_name]));
+    const cellNames = new Set(stableState.cell.map(r => stkNorm(r.name)));
+    const paidItems = (d.items || []).map(it => { const nm = nowName.get(it.product_no); return nm && stkNorm(nm) !== stkNorm(it.product_name) ? { ...it, product_name: nm, name_at_order: it.product_name } : it; });
+    const oldKeys = new Map();   // 상품번호 → 그 상품의 옛 이름들(옵션 하나라도 옛 이름으로 왔으면 그 상품의 모든 옵션을 옛 이름으로도 찾게)
+    for (const it of paidItems) if (it.name_at_order) { const k = stkNorm(it.name_at_order); if (k) { if (!oldKeys.has(it.product_no)) oldKeys.set(it.product_no, new Set()); oldKeys.get(it.product_no).add(k); } }
+    const byName = new Map(), byOld = new Map();
+    for (const it of paidItems) {
       const key = stkNorm(it.product_name);
-      if (!byName.has(key)) byName.set(key, []);
       const avg = it.paid_qty / days;
-      byName.get(key).push({ ...it, opt: stkOptTokens(it.option_value), avg, rec: calcStableRec(avg) });
+      const row = { ...it, opt: stkOptTokens(it.option_value), avg, rec: calcStableRec(avg) };
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(row);
+      if (!cellNames.has(key)) for (const old of (oldKeys.get(it.product_no) || [])) { if (old === key) continue; if (!byOld.has(old)) byOld.set(old, []); byOld.get(old).push(row); }
     }
     const knownNames = new Set((d.products || []).map(p => stkNorm(p.product_name)));
 
     const usedKeys = new Set();
     stableState.main = stableState.cell.map(r => {
       const nName = stkNorm(r.name);
-      const cands = byName.get(nName) || [];
+      const cands = byName.get(nName) || byOld.get(nName) || [];
       const opt = stableOptTokens(r.option);
       let hits = [], status = '';
       if (cands.length) {
@@ -18739,7 +18749,7 @@ async function fetchStableCompare() {
           else { hits = cands.filter(c => stkLooseOpt(c.opt, opt)); if (hits.length) status = '표기차이'; }
         }
       }
-      if (!hits.length) status = knownNames.has(nName) ? '결제 0건' : '미매칭';
+      if (!hits.length) status = (knownNames.has(nName) || byOld.has(nName)) ? '결제 0건' : '미매칭';
       hits.forEach(h => usedKeys.add(`${h.product_no}|${h.option_value}`));
       const paidQty = hits.reduce((t, h) => t + h.paid_qty, 0);
       const avg = paidQty / days;
@@ -18753,7 +18763,7 @@ async function fetchStableCompare() {
     }).sort((a, b) => a.name !== b.name ? a.name.localeCompare(b.name, 'ko') : a.option.localeCompare(b.option, 'ko'));
 
     // 신규 편성: 셀메이트 안정재고 목록에 안 잡혔고 추천 ≥ 1인 판매 품목
-    stableState.newItems = (d.items || [])
+    stableState.newItems = paidItems
       .filter(it => !usedKeys.has(`${it.product_no}|${it.option_value}`))
       .map(it => ({ ...it, avg: it.paid_qty / days, rec: calcStableRec(it.paid_qty / days) }))
       .filter(it => it.rec >= 1);
