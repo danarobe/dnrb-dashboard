@@ -2663,7 +2663,7 @@ Deno.serve(async (req) => {
     //   cn_vendor POST — 사입상품명별 거래처명 수동 입력 (관리자·MD, 2026-10-01 — 입고 건 단위가 아니라 상품마다)
     //   cn_thumbs POST {get:[사입상품명…]} — 그 상품들의 작은 사진(전원, 한 번에 200개 — 화면에 보이는 것만 받게)
     //             POST {thumbs:{사입상품명:dataURL}} — 사진 저장(관리자·MD, 상품당 1장 — 같은 이름은 덮어씀). 목록과 따로 불러 표를 늦추지 않는다 (2026-10-02)
-    if (action === "cn_list" || action === "cn_price_wait" || action === "cn_price_check" || action === "cn_price_pre" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_sub_add" || action === "cn_sub_undo" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_mg_memo" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
+    if (action === "cn_list" || action === "cn_price_wait" || action === "cn_price_check" || action === "cn_price_pre" || action === "cn_upload" || action === "cn_check" || action === "cn_ship" || action === "cn_vendor" || action === "cn_line" || action === "cn_fabric" || action === "cn_remark" || action === "cn_label" || action === "cn_label_text" || action === "cn_label_imgs" || action === "cn_label_img_add" || action === "cn_label_img_del" || action === "cn_c24find" || action === "cn_c24set" || action === "cn_export" || action === "cn_thumbs" || action === "cn_order_upload" || action === "cn_order_reserve" || action === "cn_order_replace" || action === "cn_order" || action === "cn_inactive" || action === "cn_manual_ship" || action === "cn_fx_buy_add" || action === "cn_fx_buy_del" || action === "cn_remit_save" || action === "cn_remit_del" || action === "cn_doc_save" || action === "cn_discard" || action === "cn_discard_del" || action === "cn_defect" || action === "cn_defect_del" || action === "cn_defect_upd" || action === "cn_gap" || action === "cn_chk_note" || action === "cn_fu_status" || action === "cn_sub_add" || action === "cn_sub_undo" || action === "cn_swap_accept" || action === "cn_cellmap" || action === "cn_misong_list" || action === "cn_am_upload" || action === "cn_am_del" || action === "cn_mg_mark" || action === "cn_mg_eta" || action === "cn_mg_delay" || action === "cn_mg_memo" || action === "cn_wx_qr" || action === "cn_wx_qr_set" || action === "cn_misong_upload" || action === "cn_misong_set" || action === "cn_misong_basis") {
       // 관리자 + MD + 물류팀. **CS팀은 볼 필요 없음(2026-10-02 사용자 지정)** — 서버 역할은 logistics→cs로 합쳐져 있어 원래 역할을 다시 본다(soldoutRoleOk와 같은 방식)
       // 미송 확인 목록만 CS팀에도 열림(2026-10-26 사용자 요청 — "미송 확인은 물류팀과 CS팀도") — 그 밖의 중국 사입 자료는 그대로 CS 제외
       // 물류팀도 서버 역할은 cs라 원래 역할을 다시 읽는다(soldoutRoleOk) — 진짜 CS팀만 '보기 전용'
@@ -3585,6 +3585,27 @@ Deno.serve(async (req) => {
       //   = 관리자·MD·물류팀(폐기와 같은 범위). CS팀은 위 문지기에서 403
       // 미송 관리 — 중국 출고 예정일(2026-12-18 대표 요청 "CS·물류·관리자가 직접 기입"): cn_mg_eta {okey, ship_plan: 'YYYY-MM-DD'|null, sname, color, size, order_date}
       //   주문 줄(okey)마다 하나 — 다시 적으면 바꾸고, null이면 지움. 이 메뉴를 보는 사람 모두(관리자·MD·물류팀·CS팀 — CS는 이 동작만 위 문지기에서 허용)
+      //   여러 줄 한 번에(2026-12-28): cn_mg_eta {items:[{okey, ship_plan|null, …}]} · cn_mg_delay {on, items} — '예정일 지연' 분류(kind 'delay', ship_plan = 분류할 때의 예정일, 관리자·MD·물류팀)
+      //   새 줄을 한 묶음으로 먼저 넣고(전부 들어가거나 하나도 안 들어감) 예전 줄을 지운다 — 도중에 끊겨도 날짜가 사라지지 않고, 화면은 같은 okey 의 가장 최근 것을 쓴다
+      if ((action === "cn_mg_eta" && Array.isArray(b.items)) || action === "cn_mg_delay") {
+        const kind = action === "cn_mg_eta" ? "eta" : "delay", on = kind === "eta" || b.on === true;
+        if (kind === "delay" && !canEdit && !(await soldoutRoleOk(authed))) return json({ error: "관리자·MD·물류팀만 할 수 있어요" }, 403);
+        if (kind === "delay" && typeof b.on !== "boolean") return json({ error: "on 값이 없어요" }, 400);
+        const src = Array.isArray(b.items) ? b.items as Record<string, any>[] : [];
+        if (!src.length || src.length > 500) return json({ error: "한 번에 1~500줄까지 할 수 있어요" }, 400);
+        const put: Record<string, unknown>[] = [], keys = new Set<string>();
+        for (const x of src) {
+          const okey = txt(x?.okey, 300); if (!okey || keys.has(okey)) return json({ error: "줄 정보가 올바르지 않아요 — 새로고침한 뒤 다시 해 주세요" }, 400);
+          const has = x.ship_plan != null && x.ship_plan !== "", plan = has ? dateOrNull(x.ship_plan) : null;
+          if (has && !plan) return json({ error: "날짜가 올바르지 않아요(YYYY-MM-DD)" }, 400);
+          keys.add(okey);
+          if (on && (kind === "delay" || plan)) put.push({ kind, okey, ship_plan: plan, sname: txt(x.sname, 100), color: txt(x.color, 60), size: txt(x.size, 40), order_date: dateOrNull(x.order_date), created_by: authed.id, created_by_name: authed.name });
+        }
+        const rows = put.length ? ((await sbRest("cn_mg_marks", { method: "POST", body: JSON.stringify(put) })) ?? []) as Record<string, any>[] : [];
+        const newId = new Map(rows.map((r) => [String(r.okey), Number(r.id)])), all = [...keys];
+        for (let i = 0; i < all.length; i += 10) await Promise.all(all.slice(i, i + 10).map((k) => sbRest(`cn_mg_marks?kind=eq.${kind}&okey=eq.${encodeURIComponent(k)}${newId.has(k) ? `&id=lt.${newId.get(k)}` : ""}`, { method: "DELETE", headers: { Prefer: "return=minimal" } })));
+        return json({ ok: true, marks: rows.map((r) => ({ id: r.id, kind: r.kind, okey: r.okey, ship_plan: r.ship_plan, sname: r.sname, color: r.color, size: r.size, order_date: r.order_date, created_by_name: r.created_by_name, created_at: r.created_at })) });
+      }
       if (action === "cn_mg_eta") {
         const okey = txt(b.okey, 300); if (!okey) return json({ error: "okey가 없어요" }, 400);
         const plan = b.ship_plan == null || b.ship_plan === "" ? null : dateOrNull(b.ship_plan);
