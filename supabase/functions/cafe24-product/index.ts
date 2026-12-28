@@ -401,6 +401,12 @@ async function isCsTeam(u: { id: string; role: string }): Promise<boolean> {
   const r = await sb(`app_users?id=eq.${encodeURIComponent(u.id)}&select=role`);
   return r.ok && String((await r.json())[0]?.role ?? "") === "cs";
 }
+// 카테고리별 진열 사용 허용 목록(disp_users, 2026-12-28 대표 요청 — CS팀·물류팀 직원 가운데 목록에 있는 사람만). 못 읽으면 아님
+async function dispUserAllowed(u: { id: string; role: string }): Promise<boolean> {
+  if (u.role !== "cs") return false;   // 로그인 토큰의 cs = CS팀 + 물류팀
+  const r = await sb(`disp_users?user_id=eq.${encodeURIComponent(u.id)}&select=user_id`);
+  return r.ok && ((await r.json()) as unknown[]).length > 0;
+}
 const TODAY_DEPS: TodayDeps = { ...SORT_DEPS, cat64: TODAY_CAT, todayGuard, todayWrite: c24pTodayWrite };
 
 // ═══ 자동 진열 — 네 번째 쓰기 통로: 분류의 '추천상품 영역'(Best Sellers)에 넣기·빼기 (2026-12-08 대표 요청서로 승인 → 12-14 걷어냄 → 2026-12-16 대표 요청으로 되살림 + 매일 자동) ═══
@@ -869,7 +875,8 @@ Deno.serve(async (req) => {
           try { return await handleTodayPc(action, req, { id: u.id, name: u.name, role: "cs-today" }, TODAY_DEPS); } catch (e) { return json({ error: userMsg(e) }, 500); }
         }
         // 예외 셋: MD/컨텐츠(staff)는 카테고리별 진열(sort_*)만(2026-12-22 대표 요청) — 설정 저장·오늘출발 분류(64)는 관리자. 자동 진열·오늘출발·상품 등록은 그대로 관리자만
-        if (action && action.startsWith("sort_") && u.role === "staff") return await handleCatsort(action, req, url, { id: u.id, name: u.name, role: "staff" }, SORT_DEPS);
+        //   + 허용 목록(disp_users)에 있는 CS팀·물류팀 직원도 MD/컨텐츠와 같은 범위로(2026-12-28 대표 요청) — 역할 이름 staff 로 넘겨 같은 규칙을 탄다
+        if (action && action.startsWith("sort_") && (u.role === "staff" || await dispUserAllowed(u))) return await handleCatsort(action, req, url, { id: u.id, name: u.name, role: "staff" }, SORT_DEPS);
         return json({ error: "관리자만 쓸 수 있습니다" }, 403);
       }
       user = u;

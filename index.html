@@ -3416,6 +3416,7 @@
         <div id="users-hire" style="display:none;margin-bottom:16px;"></div>
         <div id="users-npm" style="display:none;margin-bottom:16px;"></div>
         <div id="users-gif" style="display:none;margin-bottom:16px;"></div>
+        <div id="users-disp" style="display:none;margin-bottom:16px;"></div>
         <div id="users-alvl" style="display:none;margin-bottom:16px;"></div>
         <div id="users-seal" style="display:none;margin-bottom:16px;"></div>
       </div>
@@ -3651,7 +3652,8 @@ function loadSession() {
 }
 const isStaff = () => SESSION?.role === 'staff' || SESSION?.role === 'marketer';   // 마케터 = MD와 동일 권한 (표시명만 다름)
 const isAdmin = () => SESSION?.role === 'admin';
-const dispAllowed = () => isAdmin() || isStaff();   // 카테고리별 진열 = 관리자 + MD/컨텐츠 (2026-12-22 대표 요청 — 설정 저장만 관리자)
+const dispAccessState = { me: false, loaded: false, pending: false, rows: null, users: null };   // 허용 목록(disp_users, 2026-12-28 대표 요청 — CS팀·물류팀 직원 가운데 허용한 사람)
+const dispAllowed = () => isAdmin() || isStaff() || dispAccessState.me;   // 카테고리별 진열 = 관리자 + MD/컨텐츠 (2026-12-22 대표 요청 — 설정 저장만 관리자) + 허용 목록(서버 cafe24-product 도 같은 표로 통과)
 const isCS    = () => SESSION?.role === 'cs' || SESSION?.role === 'logistics';   // 물류팀 = CS와 동일 권한 (2026-08-27, 표시명만 다름)
 const ROLE_LABEL = { admin: '관리자', staff: 'MD/컨텐츠', marketer: 'MD/컨텐츠', cs: 'CS팀', logistics: '물류팀' };   // 2026-11-10 마케터·MD → 'MD/컨텐츠' 하나로(계정 역할도 staff로 합침, marketer는 옛 값 호환)
 
@@ -3761,6 +3763,48 @@ async function gifAccessLoad() {
   if (typeof menuSecSync === 'function') menuSecSync();
   if (gifAccessState.pending && gifAllowed()) showMenu('gif');   // #gif 주소로 바로 들어온 경우 — 확인이 끝난 뒤 연다
   gifAccessState.pending = false;
+}
+// 카테고리별 진열 허용 목록(2026-12-28) — GIF 메이커 허용과 같은 방식: 본인 행을 읽어 메뉴를 켜고, 관리자는 인사 명부 › 권한·보안의 칩으로 켜고 끈다
+async function dispAccessLoad() {
+  dispAccessState.me = false;
+  if (!SESSION || isAdmin() || isStaff()) return;
+  try {
+    const rows = await dbProxy(`disp_users?user_id=eq.${encodeURIComponent(SESSION.id)}&select=user_id`);
+    dispAccessState.me = !!(rows && rows.length);
+  } catch { /* 조회 실패 시 숨김 유지 */ }
+  dispAccessState.loaded = true;
+  $('menu-disp').style.display = dispAllowed() ? '' : 'none';
+  if (typeof menuSecSync === 'function') menuSecSync();
+  if (dispAccessState.me && typeof renderHomeShortcuts === 'function') { try { renderHomeShortcuts(); } catch { /* 홈 바로가기는 다음에 그릴 때 반영 */ } }
+  if (dispAccessState.pending && dispAllowed()) showMenu('disp');   // #disp 주소로 바로 들어온 경우 — 확인이 끝난 뒤 연다
+  dispAccessState.pending = false;
+}
+async function dispUsersPanel() {
+  const box = $('users-disp');
+  if (!box || !isAdmin()) return;
+  box.style.display = '';
+  try {
+    const [rows, all] = await Promise.all([dbProxy('disp_users?select=user_id'), grantUsers()]);
+    dispAccessState.users = all.filter(u => u.role !== 'admin' && grantVisible(u));
+    dispAccessState.rows = new Set((rows || []).map(r => r.user_id));
+  } catch (e) { box.innerHTML = `<div style="font-size:.76rem;color:#b91c1c;">카테고리별 진열 허용 목록을 불러오지 못했어요 — ${escHtml(e.message)}</div>`; return; }
+  const always = { staff: 'MD/컨텐츠', marketer: 'MD/컨텐츠' };
+  const chips = dispAccessState.users.map(u => {
+    if (always[u.role]) return `<span title="${always[u.role]}은 항상 쓸 수 있어요" style="border:1.5px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:99px;padding:4px 12px;font-size:.76rem;font-weight:600;white-space:nowrap;"><i class="fa-solid fa-lock" style="font-size:.66rem;"></i> ${escHtml(u.name)} <span style="font-weight:500;font-size:.68rem;">${always[u.role]}</span></span>`;
+    const on = dispAccessState.rows.has(u.id);
+    return `<button data-uid="${escHtml(u.id)}" onclick="dispUserToggle(this.dataset.uid)" aria-pressed="${on}" style="border:1.5px solid ${on ? 'transparent' : '#d1d5db'};background:${on ? '#4f46e5' : '#fff'};color:${on ? '#fff' : '#4b5563'};border-radius:99px;padding:4px 12px;font-size:.76rem;font-weight:600;cursor:pointer;">${on ? '<i class="fa-solid fa-check" style="font-size:.66rem;"></i> ' : ''}${escHtml(u.name)}</button>`;
+  }).join(' ');
+  box.innerHTML = `<div style="background:#f8f9ff;border:1.5px solid #e0e7ff;border-radius:12px;padding:12px 14px;">
+    <div style="font-size:.82rem;font-weight:800;color:#4338ca;margin-bottom:4px;"><i class="fa-solid fa-table-cells-large"></i> 카테고리별 진열 사용 허용</div>
+    <div style="font-size:.74rem;color:#6b7280;margin-bottom:8px;line-height:1.6;">관리자·<b>MD/컨텐츠</b>는 항상 쓸 수 있어요. 이름을 누르면 그 직원(CS팀·물류팀)에게도 <b>카테고리별 진열</b> 메뉴가 보이고, MD/컨텐츠와 같은 범위로 쓸 수 있어요(다시 누르면 해제). <b>쇼핑몰 진열 순서를 실제로 바꿀 수 있는 권한</b>이에요 — 설정 저장과 오늘출발 분류는 관리자만 해요.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${chips || '<span style="font-size:.76rem;color:#6b7280;">관리자가 아닌 계정이 없어요</span>'}</div></div>`;
+}
+async function dispUserToggle(uid) {
+  try {
+    if (dispAccessState.rows.has(uid)) { await dbProxy(`disp_users?user_id=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' }); showToast('카테고리별 진열 사용을 해제했어요'); }
+    else { await dbProxy('disp_users?on_conflict=user_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: uid, added_by: SESSION.name }) }); showToast('카테고리별 진열을 쓸 수 있게 했어요'); }
+    dispUsersPanel();
+  } catch (e) { showToast('저장 실패: ' + e.message); }
 }
 async function gifUsersPanel() {
   const box = $('users-gif');
@@ -4448,6 +4492,7 @@ async function loadUsers() {
   hireUsersPanel();  // 알바 채용·면접비 접근 허용 칩 (2026-10-14)
   npmUsersPanel();   // 상품 관리 메뉴 보기 허용 칩 (2026-11-30)
   gifUsersPanel();   // GIF 메이커 사용 허용 칩 (2026-12-04)
+  dispUsersPanel();  // 카테고리별 진열 사용 허용 칩 (2026-12-28)
   alvlUsersPanel();  // 알바 휴가 승인 담당 칩 (2026-11-13)
   wmHireOfP = null; wmHireOfLoad();   // 채용 기록 연결도 새로
   try {
@@ -24757,8 +24802,9 @@ function showMenu(key) {
   if (!MENU_KEYS.includes(key)) key = 'home';
   if (key === 'hire' && !hireAllowed() && !hireAccessState.loaded) { hireAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 hireAccessLoad가 다시 연다
   if (key === 'cxl' && !isAdmin() && !cxlAccessState.loaded) { cxlAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 cxlAccessLoad가 다시 연다
+  if (key === 'disp' && !isAdmin() && !isStaff() && !dispAccessState.loaded) { dispAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 dispAccessLoad가 다시 연다
   if (key === 'gif' && !isAdmin() && !isStaff() && !gifAccessState.loaded) { gifAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 gifAccessLoad가 다시 연다
-  if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed()) && !(key === 'madechk' && madeViewOnly()) && !(key === 'today' && todayAllowed())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
+  if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed()) && !(key === 'disp' && dispAllowed()) && !(key === 'madechk' && madeViewOnly()) && !(key === 'today' && todayAllowed())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
   // 권한 없는 메뉴는 홈으로 되돌린다 — 여기서 return하면 URL에 #disp 등을 달고 들어온
   // 권한 없는 사용자에게 아무 섹션도 표시되지 않아 화면이 비어버림
   const denied = (key === 'cr' && isStaff())
@@ -27656,6 +27702,7 @@ function bootApp() {
   hireAccessLoad();     // 알바 채용·면접비 허용 목록 확인 → 메뉴 표시 (관리자·물류팀 외, 2026-10-14)
   npmAccessLoad();      // 상품 관리 메뉴 허용 목록 확인 → 메뉴 표시 (CS팀, 2026-11-30)
   gifAccessLoad();      // GIF 메이커 허용 목록 확인 → 메뉴 표시 (CS팀·물류팀, 2026-12-04)
+  dispAccessLoad();     // 카테고리별 진열 허용 목록 확인 → 메뉴 표시 (CS팀·물류팀, 2026-12-28)
   notifLoad(true);   // @멘션 알림 배지
   pushPrepare();   // 휴대폰 알림용 서비스 워커를 미리 등록·준비 — '켜기'를 누른 순간 바로 구독할 수 있게 (2026-11-13)
   if (isAdmin()) loadCrArchive();    // 취소·반품 기록은 관리자만
