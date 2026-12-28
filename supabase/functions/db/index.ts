@@ -20,7 +20,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   ad_meeting_notes: ["admin", "staff"],
   ad_note_comments: ["admin", "staff"],   // 공유 회의 기록 댓글
   ad_note_likes: ["admin", "staff"],      // 공유 회의 기록 좋아요
-  disp_season_out: ["admin", "staff"],   // 진열 시즌 제외 목록 (카테고리별 진열 — 관리자 + MD/컨텐츠, 2026-12-22 대표 요청)
+  disp_season_out: ["admin", "staff", "cs"],   // 진열 시즌 제외 목록 (카테고리별 진열 — 관리자 + MD/컨텐츠, 2026-12-22 대표 요청)
   return_watch: ["admin", "staff"],   // 반품 관리 상품 (관리자 + MD)
   ad_test_state: ["admin", "staff"],  // 테스트 소재 숨김·추가소재권장·메모 (2026-08-27 다시 admin+staff — 광고관리자에서 MD·마케터에게 테스트 소재 탭만 열어줌)
   best_ads: ["admin", "staff"],   // 베스트소재 모음 — 광고세트 단위. MD·마케터도 열람·제거 가능 (2026-08-28 사용자 지정 — 담기는 광고세트 탭이 admin 전용이라 admin만)
@@ -40,6 +40,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   rscan_actions: ["admin"],                   // 수거 완료 처리 기록 (2026-09-28) — 관리자 읽기 전용(아래 규칙), 쓰기는 cafe24-analytics만
   agent_users: ["admin", "staff", "cs"],      // AI 에이전트 접근 허용 목록 (2026-09-28) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙)
   alba_leave_approvers: ["admin"],            // 알바 휴가 승인 담당 목록 (2026-11-13) — 관리자만 읽기·쓰기(직원은 서버 wm-me가 판단)
+  disp_users: ["admin", "staff", "cs"],       // 카테고리별 진열 사용 허용 목록 (2026-12-28) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 진짜 차단은 cafe24-product 함수가 같은 표로
   gif_users: ["admin", "staff", "cs"],        // GIF 메이커 사용 허용 목록 (2026-12-04) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 진짜 차단은 gif 함수가 같은 표로
   npm_users: ["admin", "staff", "cs"],        // 상품 관리 메뉴 보기 허용 목록 (2026-11-30) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 메뉴 표시만 정함(권한은 상품 관리 시스템의 역할)
   hire_users: ["admin", "staff", "cs"],       // 알바 채용·면접비 접근 허용 목록 (2026-10-14) — 관리자 전체 읽기·쓰기, 그 외는 본인 행 읽기만(아래 규칙). 서버 wm-hire가 같은 표로 강제
@@ -143,7 +144,12 @@ Deno.serve(async (req) => {
       // 맥 이름(host)은 안 보냄 — 주소 전체가 화면이 쓰는 그 한 가지일 때만(보안 점검 2026-12-02: select 를 두 번 적거나 host 조건으로 떠보는 길을 막음)
       if (table === "automation_workers" && p !== "automation_workers?name=eq.mac&select=name,last_seen") return json({ error: "접근 권한이 없습니다" }, 403);
     }
-    if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users" || table === "gif_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
+    // 진열 시즌 제외 목록 — CS팀·물류팀은 카테고리별 진열 허용 목록(disp_users)에 있을 때만(2026-12-28). 못 읽으면 막음
+    if (table === "disp_season_out" && me.role === "cs") {
+      const rr = await fetch(`${SB_URL}/rest/v1/disp_users?user_id=eq.${encodeURIComponent(me.id)}&select=user_id`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+      if (!(rr.ok && ((await rr.json()) as unknown[]).length > 0)) return json({ error: "접근 권한이 없습니다" }, 403);
+    }
+    if ((table === "agent_users" || table === "cxl_users" || table === "hire_users" || table === "npm_users" || table === "gif_users" || table === "disp_users") && me.role !== "admin") {   // 직원은 자기 행만 읽기(메뉴 표시용)
       const own = new URLSearchParams(p.split("?")[1] ?? "").get("user_id") === `eq.${me.id}`;
       if (m !== "GET" || !own) return json({ error: "접근 권한이 없습니다" }, 403);
     }

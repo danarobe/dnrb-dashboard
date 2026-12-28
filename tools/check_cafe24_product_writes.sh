@@ -78,7 +78,15 @@ echo "$acode" | grep -q -E 'cafe24api|API_BASE|accessToken|oauth' && { echo "위
 [ "$(echo "$acode" | grep -c 'fetch(')" = 1 ] && echo "$acode" | grep 'fetch(' | grep -q 'functions/v1/cafe24-analytics?action=summary' || { echo "위반: catsort.ts 의 fetch 가 판매 수량 집계 한 곳이 아닙니다"; bad=1; }
 echo "$acode" | grep -q 'if (user.role !== "admin" && user.role !== "staff") return json' || { echo "위반: catsort.ts 의 역할 검사(관리자 + MD/컨텐츠)가 없습니다"; bad=1; }
 # MD/컨텐츠(staff)에게 연 것은 카테고리별 진열(sort_*)뿐(2026-12-22 대표 요청) — 설정 저장은 관리자만, 오늘출발 분류는 역할 규칙(sortRoleOk)이 막는다
-[ "$(echo "$code" | grep -c 'u.role === "staff"')" = 1 ] && echo "$code" | grep 'u.role === "staff"' | grep -q 'if (action && action.startsWith("sort_") && u.role === "staff") return await handleCatsort(action, req, url, { id: u.id, name: u.name, role: "staff" }, SORT_DEPS);' || { echo "위반: MD/컨텐츠 예외가 카테고리별 진열(sort_*) 한 곳이 아닙니다"; bad=1; }
+[ "$(echo "$code" | grep -c 'u.role === "staff"')" = 1 ] && echo "$code" | grep 'u.role === "staff"' | grep -qF 'if (action && action.startsWith("sort_") && (u.role === "staff" || await dispUserAllowed(u))) return await handleCatsort(action, req, url, { id: u.id, name: u.name, role: "staff" }, SORT_DEPS);' || { echo "위반: MD/컨텐츠·허용 목록 예외가 카테고리별 진열(sort_*) 한 곳이 아닙니다"; bad=1; }
+# 허용 목록(disp_users, 2026-12-28 대표 요청): CS팀·물류팀 직원 가운데 목록에 있는 사람만 MD/컨텐츠와 같은 범위로 — 판정 함수는 하나, 쓰는 곳은 위 예외 한 곳, 못 읽으면 아님
+[ "$(echo "$code" | grep -c 'dispUserAllowed')" = 2 ] || { echo "위반: dispUserAllowed 를 쓰는 곳이 정의 + 카테고리별 진열 예외 한 곳이 아닙니다"; bad=1; }
+ds=$(grep -n "^async function dispUserAllowed" "$F" | cut -d: -f1); de=$(awk -v s="$ds" 'NR>s && /^}/ {print NR; exit}' "$F")
+[ -n "$ds" ] && [ -n "$de" ] || { echo "위반: dispUserAllowed 함수가 없습니다"; bad=1; ds=1; de=1; }
+du=$(sed -n "${ds},${de}p" "$F")
+echo "$du" | grep -qF 'if (u.role !== "cs") return false;' || { echo "위반: dispUserAllowed 의 역할 검사가 바뀌었습니다"; bad=1; }
+echo "$du" | grep -qF 'const r = await sb(`disp_users?user_id=eq.${encodeURIComponent(u.id)}&select=user_id`);' || { echo "위반: dispUserAllowed 가 본인 행(disp_users)을 읽지 않습니다"; bad=1; }
+echo "$du" | grep -qF 'return r.ok && ((await r.json()) as unknown[]).length > 0;' || { echo "위반: dispUserAllowed 가 못 읽었을 때 막지 않습니다"; bad=1; }
 echo "$acode" | grep -A1 'if (action === "sort_config") {' | grep -q 'if (user.role !== "admin") return json' || { echo "위반: 진열 설정 저장(sort_config)의 관리자 검사가 없습니다"; bad=1; }
 [ "$(echo "$acode" | grep -c 'if (lock) return json({ error: lock, blocked: true }, 403);')" = 2 ] || { echo "위반: 적용·고정 전에 역할별 분류 잠금(deps.lock)을 보는 곳이 두 군데가 아닙니다"; bad=1; }
 # ⑧ 오늘출발 자동화(2026-12-16): 쓰기 통로 c24pTodayWrite 의 고정값·확인 절차가 그대로인지
