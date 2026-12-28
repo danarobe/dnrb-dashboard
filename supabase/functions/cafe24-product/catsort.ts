@@ -59,7 +59,10 @@ export type SortDeps = {
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const STEP = 40;                       // 한 요청에 보내는 상품 수
 const SIG_TTL = 20 * 60e3;             // 미리보기 뒤 이 시간 안에 적용
-const STALE = 3 * 60e3;                // 진행 중인 기록이 이만큼 멈춰 있으면 끊긴 것으로 본다
+const STALE = 3 * 60e3;
+// 2026-12-28 대표 요청: 이 날 이전에 한 번도 적용한 적 없는 분류(NEW ARRIVALS 등)는 화면에 '적용하지 말아 주세요' 알림.
+//   기준 시각을 고정해 둬서, 오늘 이후 누가 적용해도 알림은 그대로 남는다(알림만 — 적용 자체를 막지는 않음).
+const TRIED_BEFORE = "2026-12-27T15:00:00Z";   // = 2026-12-28 00:00 한국 시간                // 진행 중인 기록이 이만큼 멈춰 있으면 끊긴 것으로 본다
 const nonce = () => `_=${Date.now()}${Math.floor(Math.random() * 1000)}`;   // 카페24 읽기 저장본(캐시) 피하기
 const kstToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 function addDays(d: string, n: number): string {
@@ -271,7 +274,11 @@ export async function handleCatsort(action: string, req: Request, url: URL, user
     const lr = await deps.sb(`catsort_runs?progress=gt.0&select=id,category_no,category_name,kind,by_name,at,status,ok&order=at.desc&limit=500`);   // 한 개라도 보낸 기록만
     const last: Record<string, unknown> = {};
     if (lr.ok) for (const r of await lr.json() as Record<string, unknown>[]) { const k = String(r.category_no); if (!last[k]) last[k] = r; }
+    // 기준 시각 전에 한 개라도 보낸 기록이 있는 분류 — 못 읽으면 null(화면은 알림을 띄우지 않음)
+    const tr = await deps.sb(`catsort_runs?progress=gt.0&at=lt.${TRIED_BEFORE}&select=category_no&limit=5000`);
+    const tried = tr.ok ? [...new Set((await tr.json() as { category_no: number }[]).map((r) => Number(r.category_no)))] : null;
     return json({
+      tried, tried_before: TRIED_BEFORE,
       categories: cats.map((c) => {
         const type = String((c.product_display_scope === "G" ? c.normal_product_display_type : c.product_display_type) ?? "");
         return { no: Number(c.category_no), name: String(c.category_name ?? "").trim(), depth: Number(c.category_depth), parent: Number(c.parent_category_no), use_display: c.use_display === "T", type, ok: type === "U" };
