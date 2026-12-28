@@ -16068,7 +16068,10 @@ const csortTag = (txt, bg, fg) => `<span style="font-size:.7rem;font-weight:700;
 function csortCats() { return (csortState.st && csortState.st.categories) || []; }
 function csortCat(no) { return csortCats().find(c => c.no === Number(no)) || null; }
 function csortName(no) { const c = csortCat(no); if (!c) return '분류 ' + no; const p = c.depth > 1 ? csortCat(c.parent) : null; return (p ? p.name + ' › ' : '') + c.name; }
-function csortOpt(c) { return `<option value="${c.no}">${escHtml(c.name + (c.ok ? '' : ' · 자동정렬'))}</option>`; }
+function csortOpt(c) { return `<option value="${c.no}">${escHtml(c.name + (c.ok ? '' : ' · 자동정렬') + (c.ok && csortUntried(c.no) ? ' · 적용한 적 없음' : ''))}</option>`; }
+/* 2026-12-28 이전에 한 번도 적용한 적 없는 분류(서버 sort_state.tried 밖) — 알림만, 적용은 막지 않음 */
+function csortUntried(no) { const t = csortState.st && csortState.st.tried; return Array.isArray(t) && !t.includes(Number(no)); }
+const CSORT_UNTRIED_MSG = '<b>⛔ 적용한 적 없는 분류예요. 적용하지 말아 주세요.</b><div style="margin-top:3px;font-size:.78rem;">12월 28일 전까지 이 메뉴로 한 번도 순서를 바꾼 적이 없는 분류예요. 미리보기로 보는 것은 괜찮아요.</div>';
 
 async function csortInit(force) {
   if (!dispAllowed()) return;
@@ -16121,6 +16124,7 @@ function csortCatInfoPaint() {
     : '아직 적용한 적 없음';
   let html = `<b style="color:#111827;">${escHtml(csortName(no))}</b> <span style="color:#6b7280;">(분류 번호 ${no})</span> — ${lastTxt}`;
   if (c && !c.ok) html += '<div style="margin-top:8px;">' + csortBox('warn', "이 분류는 카페24 진열방식이 <b>'사용자지정'이 아니라서(자동정렬)</b> 순서를 보내도 카페24가 정한 순서로 보여요. 그래서 여기서는 적용하지 않아요. 카페24 관리자에서 이 분류의 진열방식을 '사용자지정'으로 바꾸면 쓸 수 있어요.") + '</div>';
+  if (c && c.ok && csortUntried(no)) html += '<div style="margin-top:8px;">' + csortBox('bad', CSORT_UNTRIED_MSG) + '</div>';
   if (c && c.ok && (s.locked || []).includes(Number(no))) html += '<div style="margin-top:8px;">' + csortBox('warn', '이 분류는 관리자만 적용할 수 있어요. 미리보기로 순서를 보는 것은 돼요.') + '</div>';
   el.innerHTML = html;
 }
@@ -16293,6 +16297,7 @@ function csortPreviewPaint() {
   else if (!p.total) note = csortBox('warn', '이 분류에는 상품이 없어요.');
   else if (!movedN) note = csortBox('ok', '지금 순서가 이미 이대로예요. 적용해도 바뀌는 것은 없어요.');
   else note = csortBox('info', `<b>${fmt(movedN)}개</b> 상품의 자리가 바뀌어요 (전체 ${fmt(p.total)}개). 적용에는 약 ${Math.max(5, Math.round(p.total / 4))}초가 걸려요.`);
+  if (!p.blocked && csortUntried(p.category.no)) note = csortBox('bad', CSORT_UNTRIED_MSG) + '<div style="margin-top:6px;"></div>' + note;
   if (handN) note += `<div style="margin-top:6px;">` + csortBox('warn', `<b>✋ 손으로 옮긴 순서예요</b> (규칙 순서와 다른 자리 ${fmt(handN)}개) — 이번 [진열 적용]에만 쓰여요. 다음에 미리보기를 누르면 규칙 순서로 돌아가요. 계속 그 자리에 두려면 상품을 체크하고 <b>📌 고정</b>을 눌러 주세요. <button class="toggle-btn" style="display:inline-flex;margin-left:6px;" onclick="csortHandReset()">규칙 순서로 되돌리기</button>`) + '</div>';
   const canApply = !p.blocked && p.total > 0, last = p.last, canRevert = !p.blocked && !!last;
   const revertInfo = last
@@ -16417,6 +16422,7 @@ async function csortApply() {
   const top = view.slice(0, 8).map(x => `${x.rank}. ${x.name}`).join('\n');
   const al = p.season_alerts || [];
   const alTxt = al.length ? `\n\n🔔 시즌 제외인데 잘 팔리는 상품 ${al.length}개는 그대로 맨 아래에 둬요:\n${al.slice(0, 5).map(a => `· ${a.name} (7일 판매 ${a.qty}개)`).join('\n')}` : '';
+  if (csortUntried(p.category.no) && !confirm(`⛔ [${p.category.full_name}]은(는) 적용한 적 없는 분류예요. 적용하지 말아 주세요.\n\n정말로 적용해야 하는 경우에만 [확인]을 눌러 주세요.`)) return;
   if (!confirm(`[${p.category.full_name}] 상품 ${p.total}개의 진열 순서를 미리보기대로 바꿀까요?\n(자리가 바뀌는 상품 ${movedN}개${handN ? ` · 손으로 옮긴 자리 ${handN}개 포함` : ''})\n\n맨 위 8개:\n${top}${alTxt}\n\n바뀌기 전 순서는 저장해 두고, [직전 순서로 되돌리기]로 되돌릴 수 있어요.`)) return;
   await csortRun('sort_start', { category_no: p.category.no, base: p.items.map(x => x.no), target: view.map(x => x.no), ts: p.ts, sig: p.sig }, '진열 적용');
 }
