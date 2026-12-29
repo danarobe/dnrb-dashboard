@@ -5393,10 +5393,17 @@ function seCsvSave(rows, filename) {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-// 내려받는 표 세 가지(원본 dl(1)·dl(2)·dlHistory 그대로)
+// 손님이 주문할 때 직접 적는 칸(고객명·전화번호)이 = + - @ (또는 탭·줄바꿈)로 시작하면 엑셀이 CSV를 열 때 수식으로 실행할 수 있다 → 앞에 작은따옴표를 붙여 글자로 남긴다.
+// 원본 도구에는 없던 것(2026-12-29 보안 점검). 보통 이름과 '+82 10-1234-5678' 같은 전화번호 모양은 그대로라 원본과 결과가 같다. 엑셀(xlsx) 쪽은 글자 칸이라 해당 없음.
+function seCsvSafe(v) {
+  const s = String(v ?? '');
+  if (!/^[\s]*[=+\-@\t\r]/.test(s) || /^\s*\+?[\d\s\-()]+$/.test(s)) return s;
+  return "'" + s;
+}
+// 내려받는 표 세 가지(원본 dl(1)·dl(2)·dlHistory 그대로 — 고객명·전화번호만 seCsvSafe)
 function seRowsSms(r) {   // 문자대상 전체 (주문번호 기준, 신규 + 추가 지연)
   return [['주문번호','발송예정일(이내)','포함상품','고객명','휴대전화','문자내용'],
-    ...[...r.A, ...r.B].map(o => [o.ordNo, o.maxDateStr, seItemsDisplay(o.items), o.cust, o.phone, o.sms])];
+    ...[...r.A, ...r.B].map(o => [o.ordNo, o.maxDateStr, seItemsDisplay(o.items), seCsvSafe(o.cust), seCsvSafe(o.phone), o.sms])];
 }
 function seRowsBulk(r) {   // 발송예정일 일괄변경용 (품목 기준 — 쇼핑몰 업로드 형식)
   const itemRows = [];
@@ -5411,9 +5418,9 @@ function seRowsBulk(r) {   // 발송예정일 일괄변경용 (품목 기준 —
 // 아이센드 엑셀에 실제로 들어간 건(전화번호 있는 건)만 오늘 안내로 적는다 → 보낸 파일과 이력이 늘 같다
 function seRowsHistory(r, todayStr) {
   const rows = [['주문번호','안내발송예정일','안내일자','구분','고객명','휴대전화']];
-  seSendable(r.A).forEach(o => rows.push([o.ordNo, o.maxDateStr, todayStr, '신규안내', o.cust, seNormPhone(o.phone)]));
-  seSendable(r.B).forEach(o => rows.push([o.ordNo, o.maxDateStr, todayStr, '추가지연', o.cust, seNormPhone(o.phone)]));
-  r.C.forEach(o => rows.push([o.ordNo, o.prevDateStr, r.historyData[o.ordNo]?.notifiedAt || todayStr, '유지', o.cust, seNormPhone(o.phone)]));
+  seSendable(r.A).forEach(o => rows.push([o.ordNo, o.maxDateStr, todayStr, '신규안내', seCsvSafe(o.cust), seNormPhone(o.phone)]));
+  seSendable(r.B).forEach(o => rows.push([o.ordNo, o.maxDateStr, todayStr, '추가지연', seCsvSafe(o.cust), seNormPhone(o.phone)]));
+  r.C.forEach(o => rows.push([o.ordNo, o.prevDateStr, r.historyData[o.ordNo]?.notifiedAt || todayStr, '유지', seCsvSafe(o.cust), seNormPhone(o.phone)]));
   return rows;
 }
 
