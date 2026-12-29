@@ -630,6 +630,17 @@
     /* 미발송 관리 표 (2026-11-04 디자인 점검): 전역 td nowrap 때문에 긴 공급사 상품명이 표를 1,095px로 늘려 1280 창에서 메모 칸이 잘렸음 → 칸 안에서 줄바꿈 */
     .unship-tbl th, .unship-tbl td { white-space: normal; }
     .unship-tbl td.unship-nm { overflow-wrap: anywhere; }
+    /* 발송예정일 업데이트(#shipeta, 2026-12-29): 올리기 칸 3개(좁은 화면은 한 줄에 하나) · 표의 포함상품·문자 칸은 줄바꿈 그대로 · 머리글 고정 */
+    .upload-grid.se-grid { grid-template-columns: repeat(3, 1fr); margin-bottom: 14px; }
+    @media (max-width: 700px) { .upload-grid.se-grid { grid-template-columns: 1fr; } }
+    .se-tbl td.se-pre, .se-tbl .se-sms .se-pre { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.55; font-size: .74rem; }
+    .se-tbl .se-sms summary { cursor: pointer; color: #4f46e5; font-weight: 700; font-size: .74rem; white-space: nowrap; }
+    .se-tbl .se-sms[open] summary { margin-bottom: 4px; }
+    .se-tbl .se-sms .se-pre { min-width: 260px; }
+    .se-tbl tbody td { vertical-align: top; }
+    .se-tbl thead th { position: sticky; top: 0; z-index: 1; background: #f8f9ff; }
+    .btn-analyze.se-sub { background: #fff; color: #4f46e5; border: 1.5px solid #c7d2fe; }
+    #se-run:disabled { opacity: .5; cursor: not-allowed; transform: none; }
     .unship-linkbtn { background: none; border: 0; padding: 2px 0; margin: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
     /* 중국 사입 관리 — 상품 줄의 라인 구분(made / 일반) 버튼 (2026-10-12) */
     .cn-line { display: inline-flex; vertical-align: middle; margin-left: 6px; border: 1.5px solid #d1d5db; border-radius: 99px; overflow: hidden; }
@@ -988,6 +999,7 @@
     <div class="menu-sec-body">
       <button class="menu-item" data-menu="rscan" id="menu-rscan" onclick="showMenu('rscan')"><i class="fa-solid fa-barcode" style="width:18px;text-align:center;color:#818cf8;"></i>반품 스캔</button>
       <button class="menu-item" data-menu="unship" id="menu-unship" onclick="showMenu('unship')"><i class="fa-solid fa-hourglass-half" style="width:18px;text-align:center;color:#818cf8;"></i>미발송 관리</button>
+      <button class="menu-item" data-menu="shipeta" id="menu-shipeta" style="word-break:keep-all;" onclick="showMenu('shipeta')"><i class="fa-solid fa-calendar-day" style="width:18px;text-align:center;color:#818cf8;"></i>발송예정일 업데이트</button>
       <button class="menu-item" data-menu="today" id="menu-today" style="display:none;" onclick="showMenu('today')"><i class="fa-solid fa-truck-fast" style="width:18px;text-align:center;color:#818cf8;"></i>오늘출발 자동화</button>
       <button class="menu-item" data-menu="bigret" id="menu-bigret" onclick="showMenu('bigret')"><i class="fa-solid fa-sack-dollar" style="width:18px;text-align:center;color:#818cf8;"></i>고액 반품 관리</button>
       <button class="menu-item" data-menu="soldout" id="menu-soldout" style="display:none;" onclick="showMenu('soldout')"><i class="fa-solid fa-box-open" style="width:18px;text-align:center;color:#818cf8;"></i>품절 재고 점검</button>
@@ -1977,6 +1989,73 @@
         </div>
         <div id="shipdue-summary" style="margin-bottom:12px;"></div>
         <div id="shipdue-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 발송예정일 업데이트 (#shipeta, 2026-12-29 대표 요청 — 물류·CS). CS팀이 따로 쓰던 HTML 도구(V10)를 그대로 옮긴 것.
+       올린 파일(손님 이름·전화번호)은 이 브라우저 안에서만 읽는다 — 서버로 보내거나 저장하지 않는다. -->
+  <div class="section-card page-sec" id="sec-shipeta">
+    <div class="section-header" style="cursor:default;">
+      <h2><span><i class="fa-solid fa-calendar-day" style="color:#4f46e5;font-size:.9em;"></i></span> 발송예정일 업데이트</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="toggle-btn" onclick="seReset()" title="올린 파일과 분석 결과를 모두 비웁니다"><i class="fa-solid fa-eraser"></i> 처음부터</button>
+      </div>
+    </div>
+    <div class="section-body">
+      <div style="font-size:.8rem;color:#6b7280;margin-bottom:12px;line-height:1.7;">
+        · <b>주문 CSV</b>와 <b>출고예정일 HTML</b>을 올리면 상품명·옵션으로 맞춰 <b>주문번호마다 가장 늦은 발송예정일</b>을 찾고, 지연 안내 문자를 보낼 주문을 나눠요 — <b>신규 안내</b>(처음 안내하는 주문 · 주문일 다음 날부터 4영업일 이상) · <b>추가 지연</b>(전에 안내한 날짜보다 늦어짐) · 변동 없음 · 영업일 미달. 발송예정일이 오늘인 주문은 빼요.<br>
+        · <b>이력 파일</b>은 전날 [아이센드 발송용 받기]를 누를 때 같이 저장된 <b>이력_업데이트_날짜.csv</b>예요. 올리지 않으면 맞는 주문을 모두 처음 안내하는 것으로 봐요.<br>
+        · 올린 파일은 <b>이 컴퓨터의 브라우저 안에서만</b> 읽어요 — 서버에 저장하거나 보내지 않아요. 새로고침하면 올린 파일과 결과가 비워져요.
+      </div>
+      <div class="upload-grid se-grid">
+        <div class="upload-card" id="se-card-csv">
+          <input type="file" id="se-file-csv" accept=".csv" aria-label="주문 CSV 파일 올리기" onchange="seFile('csv', this)" />
+          <div class="uc-icon"><i class="fa-solid fa-file-csv" style="color:#6366f1;"></i></div>
+          <h3>주문 CSV <span style="color:#dc2626;">· 필수</span></h3>
+          <p>쇼핑몰에서 내보낸 주문 CSV<br />주문번호 · 상품명 · 옵션 · 주문자명 · 휴대전화</p>
+          <div class="fname" id="se-fname-csv"></div>
+        </div>
+        <div class="upload-card" id="se-card-html">
+          <input type="file" id="se-file-html" accept=".html,.htm" aria-label="출고예정일 HTML 파일 올리기" onchange="seFile('html', this)" />
+          <div class="uc-icon"><i class="fa-solid fa-calendar-days" style="color:#6366f1;"></i></div>
+          <h3>출고예정일 HTML <span style="color:#dc2626;">· 필수</span></h3>
+          <p>상품명 · 옵션 · 출고예정일<br />세 칸짜리 표 HTML 파일</p>
+          <div class="fname" id="se-fname-html"></div>
+        </div>
+        <div class="upload-card" id="se-card-hist">
+          <input type="file" id="se-file-hist" accept=".csv" aria-label="전날 이력 CSV 파일 올리기" onchange="seFile('hist', this)" />
+          <div class="uc-icon"><i class="fa-solid fa-clock-rotate-left" style="color:#d97706;"></i></div>
+          <h3>이력 파일 <span style="color:#b45309;">· 선택</span></h3>
+          <p>전날 저장된 이력_업데이트_날짜.csv<br />없으면 모두 신규로 처리해요</p>
+          <div class="fname" id="se-fname-hist"></div>
+        </div>
+      </div>
+      <details style="background:#f8f9ff;border:1px solid #e0e7ff;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.78rem;color:#4b5563;">
+        <summary style="cursor:pointer;font-weight:700;color:#374151;">영업일 계산에 쓰는 공휴일 보기 (2026·2027년)</summary>
+        <div id="se-holidays" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px;"></div>
+      </details>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <button class="btn-analyze" id="se-run" onclick="seRun()" disabled><i class="fa-solid fa-play"></i> 분석 시작</button>
+        <span id="se-status" role="status" style="font-size:.8rem;color:#6b7280;line-height:1.6;"></span>
+      </div>
+      <div id="se-results" style="display:none;margin-top:18px;">
+        <div id="se-notes"></div>
+        <div id="se-summary" style="margin-bottom:14px;"></div>
+        <div id="se-tabs" style="display:flex;gap:2px;border-bottom:2px solid #e5e7eb;margin-bottom:12px;flex-wrap:wrap;"></div>
+        <div id="se-table" style="margin-bottom:18px;"></div>
+        <div style="font-size:.86rem;font-weight:800;color:#1e1b4b;margin-bottom:8px;"><i class="fa-solid fa-download" style="color:#4f46e5;"></i> 내려받기</div>
+        <div id="se-warn-phone" style="display:none;background:#fff7ed;border:1.5px solid #fdba74;color:#9a3412;border-radius:10px;padding:9px 13px;font-size:.8rem;margin-bottom:10px;line-height:1.6;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="btn-analyze" onclick="seDlIsend()" title="신규안내.xlsx · 추가지연.xlsx · 이력_업데이트.csv 가 한 번에 저장됩니다"><i class="fa-solid fa-file-excel"></i> 아이센드 발송용 받기 (엑셀 2개 + 이력)</button>
+          <button class="btn-analyze se-sub" onclick="seDl(1)" title="신규 안내 + 추가 지연 상세(주문번호·상품·문구)"><i class="fa-solid fa-file-csv"></i> 확인용 · 문자대상 전체</button>
+          <button class="btn-analyze se-sub" onclick="seDl(2)" title="쇼핑몰 업로드 형식(품목 기준)"><i class="fa-solid fa-file-csv"></i> 발송예정일 일괄변경용</button>
+          <button class="btn-analyze se-sub" onclick="seDlHistory()" title="아이센드 발송용을 받을 때 이미 저장됩니다 — 잃어버렸을 때만"><i class="fa-solid fa-floppy-disk"></i> 이력만 다시 저장</button>
+        </div>
+        <div style="font-size:.78rem;color:#6b7280;margin-top:10px;line-height:1.7;">
+          · <b>아이센드 발송용</b> — 신규안내.xlsx · 추가지연.xlsx · 이력_업데이트.csv 세 파일이 한 번에 저장돼요. 브라우저가 "여러 파일을 내려받도록 허용할까요?"라고 물으면 <b>허용</b>을 눌러 주세요. <b>이력 파일은 내일 '이력 파일' 칸에 올릴 파일</b>이에요.<br>
+          · <b>확인용 · 문자대상 전체</b> — 신규 안내 + 추가 지연의 주문번호·상품·문자 문구 · <b>발송예정일 일괄변경용</b> — 쇼핑몰에 올리는 형식(품목 기준) · <b>이력만 다시 저장</b> — 이력 파일을 잃어버렸을 때만.
+        </div>
       </div>
     </div>
   </div>
@@ -4401,7 +4480,7 @@ function applyRole() {
   document.body.classList.toggle('role-cs', isCS());
   // CS팀은 판매 성과 메뉴만 노출
   document.querySelectorAll('.menu-item').forEach(b => {
-    b.style.display = isCS() && !['home', 'perf', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(b.dataset.menu) ? 'none' : '';   // CS팀·물류팀 = 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22) + 미발송 관리(2026-09-28)
+    b.style.display = isCS() && !['home', 'perf', 'my', 'purch', 'rscan', 'unship', 'shipeta', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(b.dataset.menu) ? 'none' : '';   // CS팀·물류팀 = 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22) + 미발송 관리(2026-09-28)
   });
   // 관리자 전용 메뉴는 버튼 자체를 숨김
   $('menu-users').style.display = isAdmin() ? '' : 'none';
@@ -4985,6 +5064,546 @@ const anState = {
   catProducts: {},    // category_no → Set(product_no) 캐시
   filterSet: null,    // 현재 카테고리 필터의 product_no Set
 };
+
+/* ══ 발송예정일 업데이트 (#shipeta, 2026-12-29 대표 요청 — 물류·CS, 관리자·MD·CS팀·물류팀) ══
+   CS팀이 따로 쓰던 HTML 도구(발송예정일 업데이트툴 V10)를 그대로 옮긴 것 — 계산·문자 문구·내려받는 파일은 원본과 같아야 한다(고칠 때는 원본과 결과를 대조할 것).
+   ⚠ 주문 CSV·이력 CSV에는 손님 이름·전화번호가 있다 → 이 브라우저 안에서만 읽고 서버(Supabase)·localStorage 어디에도 두지 않는다.
+   CSV 읽기 = 원본과 같은 PapaParse 5.4.1(이 메뉴에서만 불러옴 — 워크스페이스의 parseCSVRow는 따옴표·빈칸 처리가 달라 결과가 달라질 수 있음), 엑셀 = 워크스페이스의 SheetJS(loadSheetJS).
+   분류(주문번호 기준 — 그 주문에서 가장 늦은 발송예정일로): A 신규 안내 = 이력 없음 + 4영업일 이상 / B 추가 지연 = 이력 있음 + 날짜 늘어남 / C 변동 없음 = 이력 있음 + 같거나 당겨짐 / D 영업일 미달. 발송예정일이 오늘이면 뺀다.
+   원본에 없던 것(계산은 그대로, 알림만): 파일을 바꾸면 앞 결과를 지움 · 날짜가 바뀌면 다시 분석하게 함 · 이력 파일이 비었거나 오래됐을 때·HTML을 못 읽었을 때 알림 · 공휴일 목록에 없는 해 알림. */
+const SE_HOLIDAYS = new Set([
+  '2026-01-01','2026-02-16','2026-02-17','2026-02-18','2026-02-19',
+  '2026-03-01','2026-05-05','2026-05-24','2026-05-25','2026-06-06',
+  '2026-08-15','2026-09-24','2026-09-25','2026-09-26','2026-09-28',
+  '2026-10-03','2026-10-09','2026-12-25',
+  '2027-01-01','2027-02-06','2027-02-07','2027-02-08','2027-02-09',
+  '2027-03-01','2027-05-01','2027-05-03','2027-05-05','2027-05-13',
+  '2027-06-06','2027-07-17','2027-07-19','2027-08-15','2027-08-16',
+  '2027-09-14','2027-09-15','2027-09-16','2027-10-03','2027-10-04',
+  '2027-10-09','2027-10-11','2027-12-25','2027-12-27',
+]);
+const SE_HOLIDAY_LABELS = {
+  '2026-01-01':'신정','2026-02-16':'설날연휴','2026-02-17':'설날',
+  '2026-02-18':'설날연휴','2026-02-19':'대체공휴일','2026-03-01':'삼일절',
+  '2026-05-05':'어린이날','2026-05-24':'부처님오신날','2026-05-25':'대체공휴일',
+  '2026-06-06':'현충일','2026-08-15':'광복절','2026-09-24':'추석연휴',
+  '2026-09-25':'추석','2026-09-26':'추석연휴','2026-09-28':'대체공휴일',
+  '2026-10-03':'개천절','2026-10-09':'한글날','2026-12-25':'성탄절',
+  '2027-01-01':'신정','2027-02-06':'설날연휴','2027-02-07':'설날',
+  '2027-02-08':'설날연휴','2027-02-09':'대체공휴일','2027-03-01':'삼일절',
+  '2027-05-01':'노동절','2027-05-03':'대체공휴일','2027-05-05':'어린이날',
+  '2027-05-13':'부처님오신날','2027-06-06':'현충일','2027-07-17':'제헌절',
+  '2027-07-19':'대체공휴일','2027-08-15':'광복절','2027-08-16':'대체공휴일',
+  '2027-09-14':'추석연휴','2027-09-15':'추석','2027-09-16':'추석연휴',
+  '2027-10-03':'개천절','2027-10-04':'대체공휴일','2027-10-09':'한글날',
+  '2027-10-11':'대체공휴일','2027-12-25':'성탄절','2027-12-27':'대체공휴일',
+};
+const SE_HOLIDAY_LAST_YEAR = 2027;   // 공휴일 목록이 있는 마지막 해 — 그 뒤 날짜는 주말만 빼고 센다(결과에 알림)
+const SE_TABS = [['a', '신규 안내'], ['b', '추가 지연'], ['c', '변동 없음'], ['d', '영업일 미달']];
+const SE_FILE_LABEL = { csv: '주문 CSV', html: '출고예정일 HTML', hist: '이력 파일' };
+// files = 고른 파일(내용은 [분석 시작] 때 읽음) · res = 분석 결과(파일이 바뀌면 지움) · gen = 파일이 바뀔 때마다 +1(분석 도중 바뀐 것을 알아챔)
+const seState = { files: { csv: null, html: null, hist: null }, gen: 0, running: false, res: null, tab: 'a', inited: false };
+
+/* ── 영업일 계산 (원본 그대로) ── */
+function seToDateKey(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth()+1).padStart(2,'0') + '-' +
+    String(d.getDate()).padStart(2,'0');
+}
+function seIsHoliday(d) { return SE_HOLIDAYS.has(seToDateKey(d)); }
+function seIsBizDay(d)  { return d.getDay() !== 0 && d.getDay() !== 6 && !seIsHoliday(d); }
+// 주문일 다음날부터 발송예정일까지 영업일 수
+function seBizDaysBetween(orderDate, dispatchDate) {
+  let count = 0;
+  let d = new Date(orderDate);
+  d.setDate(d.getDate() + 1);
+  while (d <= dispatchDate) {
+    if (seIsBizDay(d)) count++;
+    d.setDate(d.getDate() + 1);
+  }
+  return count;
+}
+// 주문번호에서 주문일 (YYYYMMDD-XXXXXXX)
+function seOrderDateFromNo(ordNo) {
+  const m = ordNo.match(/^(\d{4})(\d{2})(\d{2})/);
+  return m ? new Date(+m[1], +m[2]-1, +m[3]) : null;
+}
+
+/* ── 옵션 정규화 (원본 그대로) — 주문 CSV는 '색상=블랙, 사이즈=M' → ['블랙','M'], HTML은 '블랙, M' → ['블랙','M'] ── */
+function seNormCSV(str) {
+  if (!str || !str.trim()) return [];
+  const parts = str.trim().split(/,\s*(?=[\uAC00-\uD7A3a-zA-Z0-9(]+\s*=)/);
+  return parts.map(p => {
+    p = p.trim();
+    const i = p.indexOf('=');
+    return i >= 0 ? p.slice(i+1).trim() : p;
+  }).filter(Boolean);
+}
+function seNormHTML(str) {
+  if (!str) return [];
+  return str.split(',').map(s => s.trim()).filter(Boolean);
+}
+function seOptKey(arr) { return arr.join('\x00'); }
+
+/* ── 날짜 (원본 그대로) ── */
+function seParseHTMLDate(s) {
+  if (!s) return null;
+  if (/다음주|미정|추후|협의/.test(s)) return null;
+  const ms = [...s.matchAll(/(\d{1,2})\/(\d{1,2})/g)];
+  if (!ms.length) return null;
+  const dates = ms.map(m => seInferYearDate(+m[1], +m[2]));
+  return dates.reduce((a,b) => a > b ? a : b);
+}
+// 연도 없는 M/D 날짜 → 오늘 기준으로 연도 추정
+// 오늘보다 60일 넘게 과거인 날짜는 다음 해로 봄 (예: 12/28에 "1/5" → 다음 해 1/5)
+function seInferYearDate(month, day) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let d = new Date(today.getFullYear(), month-1, day);
+  const diffDays = (d - today) / 86400000;
+  if (diffDays < -60) d = new Date(today.getFullYear()+1, month-1, day);
+  else if (diffDays > 300) d = new Date(today.getFullYear()-1, month-1, day);
+  return d;
+}
+function seParseYMD(s) {
+  if (!s || !s.trim()) return null;
+  const m = s.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(+m[1], +m[2]-1, +m[3]) : null;
+}
+function sePad(n) { return String(n).padStart(2,'0'); }
+function seToYMD(d) {
+  if (!d) return '';
+  return d.getFullYear() + '-' + sePad(d.getMonth()+1) + '-' + sePad(d.getDate());
+}
+function seToMMDD(d) {
+  if (!d) return '';
+  return sePad(d.getMonth()+1) + '/' + sePad(d.getDate());
+}
+
+/* ── 문자 문구 (원본 그대로 — 한 글자도 바꾸지 말 것. 주문번호 기준 · 품목명 없음 · "이내") ── */
+function seSmsA(maxDate) {
+  return `안녕하세요 고객님, 다나로브입니다.\n우선 이용에 불편을 드리게 되어 정말 죄송합니다.\n\n주문하신 상품 일부가 주문량 증가에 따른 거래처 생산 지연으로, 입고되는 대로 최대한 빠르게 발송을 도와드릴 예정입니다.\n\n발송 예정일: ${seToMMDD(maxDate)} 이내\n\n먼저 입고되는 상품들은 추가 배송비 없이 부분 발송 처리 도와드리겠습니다.\n많이 기다려주셨을텐데, 지연 소식으로 실망을 드려 다시 한 번 죄송합니다.\n감사합니다.`;
+}
+function seSmsB(maxDate) {
+  return `안녕하세요 고객님, 다나로브입니다.\n우선 이용에 불편을 드리게 되어 정말 죄송합니다.\n\n기존에 안내드린 발송 일정이 조금 더 늦어지게 되어 재안내 드립니다.\n\n변경된 발송 예정일: ${seToMMDD(maxDate)} 이내\n\n협력 업체에 빠른 입고를 강하게 요청 중이며, 입고 즉시 최대한 빠르게 발송 도와드리겠습니다.\n문의 사항은 카카오채널 다나로브로 편하게 연락 주세요.\n\n불편을 드려 정말 죄송합니다.\n감사합니다.`;
+}
+// 포함 상품 요약 (표·CSV 표시용)
+function seItemsDisplay(items) {
+  return items.map(i => {
+    const opts = seNormCSV(i.opt).join(', ');
+    return opts ? `${i.name} / ${opts}` : i.name;
+  }).join('\n');
+}
+
+/* ── 출고예정일 HTML 읽기 (원본 그대로) — .row 안의 .name / .option / .date ── */
+function seParseHTML(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const rows = doc.querySelectorAll('.row:not(.header)');
+  const items = [];
+  rows.forEach(row => {
+    const name = row.querySelector('.cell.name,.name')?.textContent?.trim() || '';
+    const opt  = row.querySelector('.cell.option,.option')?.textContent?.trim() || '';
+    const date = row.querySelector('.cell.date,.date')?.textContent?.trim() || '';
+    if (name && name !== '상품명') items.push({ name, opt, date });
+  });
+  return items;
+}
+function seBuildLookup(htmlItems) {
+  const lookup = new Map();
+  htmlItems.forEach(({ name, opt, date }) => {
+    const key = name + '\x01' + seOptKey(seNormHTML(opt));
+    lookup.set(key, seParseHTMLDate(date));
+  });
+  return lookup;
+}
+
+/* ── 주문 CSV 열 찾기 (원본 그대로) — 머리글 이름으로, 못 찾으면 A~G열 순서로 ── */
+function seMapCols(fields) {
+  const m = {};
+  (fields || []).forEach(f => {
+    if (f.includes('품목별'))               m.itemNo = f;
+    else if (f.includes('주문번호'))        m.ordNo  = f;
+    if (f.includes('상품명'))               m.name   = f;
+    if (f.includes('옵션'))                 m.opt    = f;
+    if (f.includes('발송예정일'))           m.date   = f;
+    if (f.includes('휴대전화') || f.includes('연락처')) m.phone = f;
+    if (!m.cust && !f.includes('휴대전화') && !f.includes('연락처') && !f.includes('ID') && !f.includes('아이디')
+        && (f.includes('주문자') || f.includes('수령인') || f.includes('이름') || f.includes('성명'))) m.cust = f;
+  });
+  const ff = fields || [];
+  if (!m.ordNo)  m.ordNo  = ff[0];
+  if (!m.itemNo) m.itemNo = ff[1];
+  if (!m.name)   m.name   = ff[2];
+  if (!m.opt)    m.opt    = ff[3];
+  if (!m.date)   m.date   = ff[4];
+  if (!m.phone)  m.phone  = ff[5];
+  if (!m.cust)   m.cust   = ff[6];   // G열 = 주문자명 (머리글 이름으로 못 찾을 때)
+  return m;
+}
+
+/* ── 이력 파일 읽기 (원본 그대로) — 칸: 주문번호 | 안내발송예정일 | 안내일자 ── */
+function seParseHistoryCsv(csvText) {
+  const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+  const result = {};
+  (parsed.data || []).forEach(row => {
+    const ordNo        = (row['주문번호']       || '').trim();
+    const notifiedDate = (row['안내발송예정일'] || '').trim();
+    const notifiedAt   = (row['안내일자']       || '').trim();
+    if (ordNo && notifiedDate) result[ordNo] = { notifiedDate, notifiedAt };
+  });
+  return result;
+}
+
+/* ── 분류 (원본 run()의 계산 부분 그대로) — 글자만 받아 결과를 돌려준다. histTxt = null 이면 이력 없이 ── */
+function seCompute(csvTxt, htmlTxt, histTxt) {
+  const historyData = histTxt != null ? seParseHistoryCsv(histTxt) : {};
+
+  const parsed = Papa.parse(csvTxt, { header: true, skipEmptyLines: true });
+  const rows   = parsed.data;
+  const cm     = seMapCols(parsed.meta.fields);
+
+  // HTML → 품목별 새 발송예정일
+  const htmlItems = seParseHTML(htmlTxt);
+  const lookup = seBuildLookup(htmlItems);
+
+  // 오늘 날짜 (시·분·초 0)
+  const todayRaw = new Date();
+  const today    = new Date(todayRaw.getFullYear(), todayRaw.getMonth(), todayRaw.getDate());
+
+  // ── 1단계: 품목별로 맞춰 주문번호 기준으로 묶기 ──
+  const orderMap = {}; // ordNo → { ordNo, phone, cust, orderDate, items:[] }
+  let matched = 0;
+
+  rows.forEach(row => {
+    const name   = (row[cm.name]   || '').trim();
+    const opt    = (row[cm.opt]    || '').trim();
+    const ordNo  = (row[cm.ordNo]  || '').trim();
+    const itemNo = (row[cm.itemNo] || '').trim();
+    const phone  = (row[cm.phone]  || '').trim();
+    const cust   = (cm.cust ? (row[cm.cust] || '') : '').trim();
+
+    if (!ordNo) return;
+    const key     = name + '\x01' + seOptKey(seNormCSV(opt));
+    if (!lookup.has(key)) return;
+
+    const newDate = lookup.get(key);
+    if (!newDate) return;
+
+    if (!orderMap[ordNo]) {
+      orderMap[ordNo] = { ordNo, phone: '', cust: '', orderDate: seOrderDateFromNo(ordNo), items: [] };
+    }
+    // 전화번호·고객명 (비어 있는 줄이 있을 수 있어 먼저 나온 값으로 채움)
+    if (phone && !orderMap[ordNo].phone) orderMap[ordNo].phone = phone;
+    if (cust  && !orderMap[ordNo].cust)  orderMap[ordNo].cust  = cust;
+
+    orderMap[ordNo].items.push({ name, opt, itemNo, newDate, newDateStr: seToYMD(newDate) });
+    matched++;
+  });
+
+  // ── 2단계: 주문번호별 분류 ──
+  const caseA = [], caseB = [], caseC = [], caseD = [];
+  let todayOut = 0;
+
+  Object.values(orderMap).forEach(({ ordNo, phone, cust, orderDate, items }) => {
+
+    // 주문 안에서 가장 늦은 발송예정일 (= 최종 발송 기준)
+    const maxItem    = items.reduce((a, b) => a.newDate > b.newDate ? a : b);
+    const maxDate    = maxItem.newDate;
+    const maxDateStr = maxItem.newDateStr;
+    const orderDateStr = orderDate ? seToYMD(orderDate) : '';
+
+    // 발송예정일 = 오늘이면 제외 (이미 발송 직전)
+    if (maxDate.getTime() === today.getTime()) { todayOut++; return; }
+
+    const histEntry = historyData[ordNo];
+
+    if (!histEntry) {
+      // 이력 없음: 처음 안내하는 주문
+      const biz = orderDate ? seBizDaysBetween(orderDate, maxDate) : 999;
+      if (biz >= 4) {
+        caseA.push({ ordNo, phone, cust, orderDate, orderDateStr, maxDate, maxDateStr, biz, items, sms: seSmsA(maxDate) });
+      } else {
+        caseD.push({ ordNo, phone, cust, orderDate, orderDateStr, maxDate, maxDateStr, biz, items });
+      }
+    } else {
+      // 이력 있음: 이미 안내한 주문
+      const prevDate = seParseYMD(histEntry.notifiedDate);
+      if (prevDate && maxDate > prevDate) {
+        caseB.push({ ordNo, phone, cust, orderDate, orderDateStr, maxDate, maxDateStr, items, prevDateStr: histEntry.notifiedDate, sms: seSmsB(maxDate) });
+      } else {
+        caseC.push({ ordNo, phone, cust, orderDate, orderDateStr, maxDate, maxDateStr, items, prevDateStr: histEntry.notifiedDate });
+      }
+    }
+  });
+
+  // 아래는 화면 알림용(분류에는 안 씀)
+  const histKeys = Object.keys(historyData);
+  const stat = {
+    csvRows: rows.length, cols: cm, htmlRows: htmlItems.length,
+    htmlDated: htmlItems.filter(x => seParseHTMLDate(x.date)).length,
+    matched, orders: Object.keys(orderMap).length, todayOut,
+    histCount: histKeys.length,
+    histLatest: histKeys.map(k => historyData[k].notifiedAt).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v)).sort().pop() || '',
+    lateYear: [...caseA, ...caseD].some(o => o.maxDate.getFullYear() > SE_HOLIDAY_LAST_YEAR),
+  };
+  return { A: caseA, B: caseB, C: caseC, D: caseD, historyData, hadHist: histTxt != null, today, stat };
+}
+
+/* ── 아이센드 엑셀 (양식: 고객명 | 전화번호 | 이메일 | 변수1~10) — 원본 그대로 ──
+   전화번호 = 숫자만, 변수1 = 발송예정일 MM/DD. 전화번호 없는 건은 엑셀·이력 모두에서 뺀다(내일 다시 대상에 올라옴). */
+const SE_ISEND_HEADER = ['고객명','전화번호','이메일','변수1','변수2','변수3','변수4','변수5','변수6','변수7','변수8','변수9','변수10'];
+function seNormPhone(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.length === 10 && d.startsWith('10')) d = '0' + d;   // 1012345678 → 01012345678
+  return d;
+}
+function seSendable(list) { return list.filter(o => seNormPhone(o.phone).length >= 10); }
+function seIsendRows(list) {
+  return seSendable(list).map(o => [o.cust || '고객', seNormPhone(o.phone), '', seToMMDD(o.maxDate), '', '', '', '', '', '', '', '', '']);
+}
+function seXlsxBook(rows) {
+  const ws = XLSX.utils.aoa_to_sheet([SE_ISEND_HEADER, ...rows]);
+  // 전화번호·변수1은 글자로 유지 (앞자리 0이 사라지거나 10/12가 날짜로 바뀌는 것 방지)
+  for (let r = 2; r <= rows.length + 1; r++) {
+    for (const col of ['B','D']) { const c = ws[col + r]; if (c) { c.t = 's'; c.v = String(c.v); } }
+  }
+  ws['!cols'] = [{wch:11},{wch:16},{wch:26},{wch:13},{wch:13},{wch:13},{wch:13},{wch:13},{wch:13},{wch:13},{wch:13},{wch:13},{wch:13}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'sheet1');
+  return wb;
+}
+function seXlsxSave(rows, filename) { XLSX.writeFile(seXlsxBook(rows), filename); }
+
+/* ── CSV 글자 만들기 (원본 downloadCsv 그대로 — 맨 앞 BOM, 줄바꿈 \n, 쉼표·따옴표·줄바꿈이 든 칸만 따옴표) ── */
+function seCsvText(rows) {
+  return rows.map(row =>
+    row.map(cell => {
+      const s = String(cell ?? '');
+      return (s.includes(',') || s.includes('"') || s.includes('\n'))
+        ? '"' + s.replace(/"/g,'""') + '"' : s;
+    }).join(',')
+  ).join('\n');
+}
+function seCsvSave(rows, filename) {
+  const blob = new Blob(['\uFEFF' + seCsvText(rows)], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// 내려받는 표 세 가지(원본 dl(1)·dl(2)·dlHistory 그대로)
+function seRowsSms(r) {   // 문자대상 전체 (주문번호 기준, 신규 + 추가 지연)
+  return [['주문번호','발송예정일(이내)','포함상품','고객명','휴대전화','문자내용'],
+    ...[...r.A, ...r.B].map(o => [o.ordNo, o.maxDateStr, seItemsDisplay(o.items), o.cust, o.phone, o.sms])];
+}
+function seRowsBulk(r) {   // 발송예정일 일괄변경용 (품목 기준 — 쇼핑몰 업로드 형식)
+  const itemRows = [];
+  [...r.A, ...r.B, ...r.C, ...r.D].forEach(o => {
+    o.items.forEach(item => {
+      itemRows.push(['한국어 쇼핑몰', '1', o.ordNo, item.itemNo, item.newDateStr]);
+    });
+  });
+  return [['쇼핑몰','쇼핑몰번호','주문번호','품목별 주문번호','발송예정일'], ...itemRows];
+}
+// 이력: 오늘 신규 안내(A)·추가 지연(B) = 오늘 날짜 + 가장 늦은 발송예정일 / 변동 없음(C) = 예전 이력 그대로 / 영업일 미달(D) = 안 넣음(아직 안내 전) / 오늘 주문 CSV에 없는 주문 = 빠짐(발송 끝난 것으로 봄)
+// 아이센드 엑셀에 실제로 들어간 건(전화번호 있는 건)만 오늘 안내로 적는다 → 보낸 파일과 이력이 늘 같다
+function seRowsHistory(r, todayStr) {
+  const rows = [['주문번호','안내발송예정일','안내일자','구분','고객명','휴대전화']];
+  seSendable(r.A).forEach(o => rows.push([o.ordNo, o.maxDateStr, todayStr, '신규안내', o.cust, seNormPhone(o.phone)]));
+  seSendable(r.B).forEach(o => rows.push([o.ordNo, o.maxDateStr, todayStr, '추가지연', o.cust, seNormPhone(o.phone)]));
+  r.C.forEach(o => rows.push([o.ordNo, o.prevDateStr, r.historyData[o.ordNo]?.notifiedAt || todayStr, '유지', o.cust, seNormPhone(o.phone)]));
+  return rows;
+}
+
+/* ── 여기부터 화면 ── */
+function sePapaLoad() {   // PapaParse 5.4.1 — 원본 도구와 같은 판(cdnjs, 무결성 값 확인). 이 메뉴에서 [분석 시작]을 누를 때만 불러온다
+  if (window.Papa) return Promise.resolve(window.Papa);
+  if (!seState.papaP) seState.papaP = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js'; sc.integrity = 'sha512-dfX5uYVXzyU8+KHqj8bjo7UkOdg18PaOtpa48djpNbZHwExddghZ+ZmzWT06R5v6NSk3ZUfsH6FNEDepLx9hPQ=='; sc.crossOrigin = 'anonymous';
+    sc.onload = () => window.Papa ? res(window.Papa) : rej(new Error('CSV 읽기 도구를 불러오지 못했어요 — 페이지를 새로고침해 주세요'));
+    sc.onerror = () => { seState.papaP = null; rej(new Error('CSV 읽기 도구를 불러오지 못했어요 (인터넷 연결 확인)')); };
+    document.head.appendChild(sc);
+  });
+  return seState.papaP;
+}
+// 파일 → 글자. 원본처럼 UTF-8로 읽는다(맨 앞 BOM은 떼어짐). UTF-8로는 글자가 깨지는데 EUC-KR(엑셀에서 다시 저장한 CSV)로는 하나도 안 깨질 때만 EUC-KR로 읽는다
+async function seReadFile(f) {
+  let buf;
+  try { buf = await f.arrayBuffer(); }
+  catch (e) { throw new Error(`파일을 읽지 못했어요(${f.name}) — 파일을 다시 골라 주세요`); }
+  const utf = new TextDecoder('utf-8').decode(buf);
+  if (!utf.includes('\uFFFD')) return utf;
+  try { const euc = new TextDecoder('euc-kr').decode(buf); if (!euc.includes('\uFFFD')) return euc; } catch (e) { /* 이 브라우저가 EUC-KR을 못 읽으면 UTF-8 그대로 */ }
+  return utf;
+}
+function seStatus(html) { const el = $('se-status'); if (el) el.innerHTML = html; }
+function seSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+function seInit() {
+  if (!seState.inited) {
+    seState.inited = true;
+    $('se-holidays').innerHTML = [...SE_HOLIDAYS].sort().map(d => {
+      const [y, m, day] = d.split('-');
+      return `<span style="background:#fff;border:1px solid #e5e7eb;border-radius:99px;padding:2px 9px;font-size:.72rem;color:#4b5563;white-space:nowrap;">${y.slice(2)}/${+m}/${+day} ${escHtml(SE_HOLIDAY_LABELS[d] || '')}</span>`;
+    }).join('');
+  }
+  // 결과를 띄워 둔 채 날짜가 바뀌었으면(창을 밤새 켜 둠) 지운다 — '오늘' 기준(오늘 발송 제외·연도 추정·이력의 안내일자)이 달라지므로
+  if (seState.res && seToYMD(seState.res.today) !== seToYMD(new Date())) {
+    seState.res = null;
+    seStatus('<span style="color:#b45309;font-weight:700;">날짜가 바뀌어 앞의 분석 결과를 지웠어요 — [분석 시작]을 다시 눌러 주세요.</span>');
+  }
+  seCardsPaint(); seResultsPaint();
+}
+function seFile(type, inp) {
+  const f = inp.files && inp.files[0];
+  inp.value = '';   // 같은 이름의 파일을 다시 골라도 알아채게
+  if (!f) return;
+  seState.files[type] = f; seFilesChanged();
+}
+function seFileDrop(type) { seState.files[type] = null; seFilesChanged(); }
+// 파일이 바뀌면 앞의 분석 결과는 지운다 — 화면에 보이는 파일 이름과 다른 결과를 내려받는 일이 없게
+function seFilesChanged() {
+  seState.gen++;
+  const had = !!seState.res; seState.res = null;
+  seCardsPaint(); seResultsPaint();
+  seStatus(had ? '<span style="color:#b45309;font-weight:700;">파일이 바뀌어 앞의 분석 결과를 지웠어요 — [분석 시작]을 다시 눌러 주세요.</span>' : '');
+}
+function seReset() {
+  if (seState.running) { showToast('분석 중이에요 — 끝난 뒤에 눌러 주세요'); return; }
+  seState.files = { csv: null, html: null, hist: null }; seState.gen++; seState.res = null; seState.tab = 'a';
+  seCardsPaint(); seResultsPaint(); seStatus('');
+}
+function seCardsPaint() {
+  ['csv', 'html', 'hist'].forEach(t => {
+    const f = seState.files[t], card = $('se-card-' + t), nm = $('se-fname-' + t); if (!card || !nm) return;
+    card.classList.toggle('active', !!f);
+    nm.innerHTML = f ? `<i class="fa-solid fa-circle-check" style="color:#16a34a;"></i> ${escHtml(f.name)} <span style="color:#6b7280;font-weight:500;">(${seSize(f.size)})</span> <button type="button" onclick="seFileDrop('${t}')" title="${SE_FILE_LABEL[t]} 빼기" style="position:relative;z-index:1;border:1px solid #d1d5db;background:#fff;color:#6b7280;border-radius:6px;font-size:.68rem;font-weight:700;padding:1px 7px;cursor:pointer;margin-left:2px;">빼기</button>` : '';
+  });
+  const btn = $('se-run'); if (btn) btn.disabled = seState.running || !(seState.files.csv && seState.files.html);
+}
+async function seRun() {
+  const f = seState.files; if (!f.csv || !f.html || seState.running) return;
+  const gen = seState.gen, btn = $('se-run');
+  seState.running = true; btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 처리 중…';
+  seStatus('');
+  try {
+    await sePapaLoad();
+    const [csvTxt, htmlTxt, histTxt] = await Promise.all([seReadFile(f.csv), seReadFile(f.html), f.hist ? seReadFile(f.hist) : Promise.resolve(null)]);
+    if (gen !== seState.gen) return;   // 읽는 사이 파일을 바꿨으면 이 결과는 버린다
+    const r = seCompute(csvTxt, htmlTxt, histTxt);
+    r.names = { csv: f.csv.name, html: f.html.name, hist: f.hist ? f.hist.name : '' };
+    seState.res = r; seState.tab = 'a';
+    seResultsPaint();
+    seStatus(`<i class="fa-solid fa-circle-check" style="color:#16a34a;"></i> 분석 끝 (${escHtml(seToYMD(r.today))} 기준) · 신규 안내 ${fmt(r.A.length)}건 · 추가 지연 ${fmt(r.B.length)}건 · 변동 없음 ${fmt(r.C.length)}건 · 영업일 미달 ${fmt(r.D.length)}건`);
+    loadSheetJS().catch(() => {});   // 엑셀 도구를 미리 받아 둔다(받기 버튼을 누를 때 바로 저장되게)
+    const box = $('se-results'); if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    if (gen === seState.gen) seStatus(`<span style="color:#dc2626;font-weight:700;">오류: ${escHtml(e && e.message || String(e))}</span>`);
+    console.error(e);
+  } finally {
+    seState.running = false; btn.innerHTML = '<i class="fa-solid fa-play"></i> 분석 시작';
+    seCardsPaint();
+  }
+}
+// 이력 파일 이름의 날짜(이력_업데이트_2026-12-28.csv)가 직전 영업일보다 앞이면 알림 — 더 새 이력이 있는데 옛 파일을 올리면 이미 안내한 주문에 문자가 또 간다
+function seHistOld(name, today) {
+  const m = String(name || '').match(/(\d{4})-(\d{2})-(\d{2})/); if (!m) return '';
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  const prev = new Date(today); do { prev.setDate(prev.getDate() - 1); } while (!seIsBizDay(prev));
+  return d < prev ? seToYMD(d) : '';
+}
+function seNote(kind, html) {
+  const c = kind === 'warn' ? ['#fef2f2', '#fca5a5', '#991b1b'] : kind === 'amber' ? ['#fffbeb', '#fcd34d', '#92400e'] : ['#f8f9ff', '#e0e7ff', '#4b5563'];
+  return `<div style="background:${c[0]};border:1.5px solid ${c[1]};color:${c[2]};border-radius:10px;padding:9px 13px;font-size:.8rem;margin-bottom:8px;line-height:1.65;">${html}</div>`;
+}
+function seResultsPaint() {
+  const box = $('se-results'), r = seState.res; if (!box) return;
+  box.style.display = r ? '' : 'none'; if (!r) return;
+  const s = r.stat, notes = [];
+  if (!s.htmlRows) notes.push(seNote('warn', `<b>출고예정일 HTML에서 상품 줄을 하나도 읽지 못했어요.</b> 올린 파일(${escHtml(r.names.html)})이 상품명·옵션·출고예정일 표가 든 파일이 맞는지 확인해 주세요.`));
+  else if (!s.matched) notes.push(seNote('warn', `<b>주문 CSV에서 출고예정일 표와 맞는 품목을 하나도 찾지 못했어요.</b> 주문 CSV(${escHtml(r.names.csv)})가 맞는 파일인지, 상품명·옵션 칸이 들어 있는지 확인해 주세요.`));
+  if (r.hadHist && !s.histCount) notes.push(seNote('warn', `<b>이력 파일에서 주문을 하나도 읽지 못했어요.</b> 올린 파일(${escHtml(r.names.hist)})이 이력_업데이트 파일이 맞는지 확인해 주세요 — 이대로면 이미 안내한 주문도 모두 '신규 안내'로 나와 문자가 한 번 더 갈 수 있어요.`));
+  const old = r.hadHist && s.histCount ? seHistOld(r.names.hist, r.today) : '';
+  if (old) notes.push(seNote('amber', `<b>이력 파일이 ${escHtml(old)}에 저장한 파일이에요.</b> 그 뒤에 [아이센드 발송용 받기]로 저장한 더 새 이력 파일이 있다면 그 파일을 올려 주세요 — 옛 이력을 쓰면 그 뒤에 안내한 주문에 문자가 한 번 더 갈 수 있어요. (그 뒤로 받은 적이 없다면 그대로 진행하면 돼요.)`));
+  if (!r.hadHist) notes.push(seNote('amber', `<b>이력 파일 없이 분석했어요</b> — 맞는 주문을 모두 처음 안내하는 것으로 봤어요. [아이센드 발송용 받기]를 누르면 엑셀 2개와 함께 이력 파일이 저장되니, 내일은 그 이력 파일을 같이 올려 주세요.`));
+  if (s.lateYear) notes.push(seNote('amber', `<b>${SE_HOLIDAY_LAST_YEAR + 1}년 공휴일은 목록에 아직 없어요.</b> ${SE_HOLIDAY_LAST_YEAR + 1}년 날짜는 주말만 빼고 영업일을 셌어요 — 관리자에게 공휴일 추가를 요청해 주세요.`));
+  const col = k => s.cols[k] == null ? '<span style="color:#dc2626;">못 찾음</span>' : `‘${escHtml(s.cols[k])}’`;
+  notes.push(`<details style="font-size:.76rem;color:#6b7280;margin-bottom:10px;"><summary style="cursor:pointer;">읽은 내용 자세히 — 주문 CSV ${fmt(s.csvRows)}줄 · 출고예정일 ${fmt(s.htmlRows)}줄(날짜 있는 줄 ${fmt(s.htmlDated)}) · 맞은 품목 ${fmt(s.matched)}개(주문 ${fmt(s.orders)}건)${r.hadHist ? ` · 이력 ${fmt(s.histCount)}건${s.histLatest ? `(가장 최근 안내일 ${escHtml(s.histLatest)})` : ''}` : ''}${s.todayOut ? ` · 발송예정일이 오늘이라 뺀 주문 ${fmt(s.todayOut)}건` : ''}</summary>
+    <div style="margin-top:6px;line-height:1.7;">주문 CSV에서 읽은 칸 — 주문번호 ${col('ordNo')} · 품목별 주문번호 ${col('itemNo')} · 상품명 ${col('name')} · 옵션 ${col('opt')} · 휴대전화 ${col('phone')} · 고객명 ${col('cust')}<br>출고예정일에 날짜가 없거나 '다음주·미정·추후·협의'로 적힌 상품은 대상에서 빠져요.</div></details>`);
+  $('se-notes').innerHTML = notes.join('');
+  const tile = (dot, label, n, sub) => admgrTile(admgrDot(dot) + label, `${fmt(n)}건 <span style="font-size:.7rem;color:#6b7280;font-weight:600;">${sub}</span>`, false);
+  $('se-summary').innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">${
+    tile('#ea580c', '신규 안내 · 문자 발송', r.A.length, '4영업일 이상')
+    + tile('#b91c1c', '추가 지연 · 문자 발송', r.B.length, '안내한 날짜보다 늦어짐')
+    + tile('#16a34a', '변동 없음 · 발송 안 함', r.C.length, '날짜 같거나 당겨짐')
+    + tile('#6b7280', '영업일 미달 · 제외', r.D.length, '4영업일 미만')}</div>`;
+  const skipped = (r.A.length - seSendable(r.A).length) + (r.B.length - seSendable(r.B).length), warn = $('se-warn-phone');
+  warn.style.display = skipped ? '' : 'none';
+  warn.innerHTML = skipped ? `<i class="fa-solid fa-triangle-exclamation"></i> 전화번호가 없거나 형식이 잘못된 <b>${fmt(skipped)}건</b>은 아이센드 엑셀과 이력에서 빼요(내일 다시 대상에 올라와요). [확인용 · 문자대상 전체] 파일에서 해당 주문을 확인해 주세요.` : '';
+  seTablePaint();
+}
+function seSetTab(k) { seState.tab = k; seTablePaint(); }
+function seTablePaint() {
+  const r = seState.res; if (!r) return;
+  const t = seState.tab, data = r[t.toUpperCase()] || [];
+  uiTabs('se-tabs', SE_TABS.map(([k, label]) => [k, label, fmt(r[k.toUpperCase()].length)]), t, 'seSetTab');
+  const el = $('se-table');
+  if (!data.length) { el.innerHTML = '<div class="empty-state" style="padding:32px 20px;"><p>해당하는 주문이 없어요.</p></div>'; return; }
+  const head = {
+    a: ['주문번호', '주문일', '발송예정일(이내)', '영업일수', '포함상품', '고객명', '휴대전화', '문자내용'],
+    b: ['주문번호', '기존 안내일', '변경 발송예정일', '포함상품', '고객명', '휴대전화', '문자내용'],
+    c: ['주문번호', '기존 안내일', '현재 최대발송예정일', '포함상품', '고객명', '휴대전화'],
+    d: ['주문번호', '주문일', '최대발송예정일', '영업일수', '포함상품', '고객명', '휴대전화'],
+  }[t];
+  const td = (v, cls, st) => `<td class="${cls || 'nw'}" style="text-align:left;${st || ''}">${v}</td>`;
+  const mono = 'font-family:monospace;', red = 'color:#c2410c;font-weight:800;';
+  const items = o => td(escHtml(seItemsDisplay(o.items)), 'se-pre', 'min-width:170px;max-width:280px;');
+  const tail = o => td(escHtml(o.cust)) + td(escHtml(o.phone), 'nw', mono);
+  // 문자 문구는 줄마다 접어 둔다(열두 줄짜리 글이 줄마다 펼쳐져 있으면 표가 너무 길어짐) — 눌러서 그 주문에 나갈 문구를 확인
+  const sms = o => td(`<details class="se-sms"><summary>문자 보기</summary><div class="se-pre">${escHtml(o.sms)}</div></details>`, '', 'min-width:96px;max-width:340px;color:#4b5563;');
+  const row = {
+    a: o => td(escHtml(o.ordNo), 'nw', mono) + td(o.orderDateStr) + td(`${o.maxDateStr} 이내`, 'nw', red) + td(`${o.biz}일`, 'nw', 'color:#6b7280;') + items(o) + tail(o) + sms(o),
+    b: o => td(escHtml(o.ordNo), 'nw', mono) + td(escHtml(o.prevDateStr), 'nw', 'color:#9ca3af;text-decoration:line-through;') + td(`${o.maxDateStr} 이내`, 'nw', red) + items(o) + tail(o) + sms(o),
+    c: o => { const p = seParseYMD(o.prevDateStr), up = p && o.maxDate < p; return td(escHtml(o.ordNo), 'nw', mono) + td(escHtml(o.prevDateStr)) + td(o.maxDateStr + (up ? ' <span style="font-size:.68rem;">당겨짐</span>' : ''), 'nw', up ? 'color:#16a34a;font-weight:800;' : '') + items(o) + tail(o); },
+    d: o => td(escHtml(o.ordNo), 'nw', mono) + td(o.orderDateStr) + td(o.maxDateStr) + td(`${o.biz}일`, 'nw', 'color:#6b7280;') + items(o) + tail(o),
+  }[t];
+  el.innerHTML = `<div class="table-wrap" style="max-height:480px;overflow:auto;"><table class="cxl-tbl se-tbl" style="width:100%;font-size:.78rem;"><thead><tr>${head.map(h => `<th style="text-align:left;">${h}</th>`).join('')}</tr></thead><tbody>${data.map(o => `<tr>${row(o)}</tr>`).join('')}</tbody></table></div>`;
+}
+// 내려받기 전 확인 — 결과가 없거나, 분석한 날과 오늘 날짜가 다르면(창을 밤새 켜 둠) 내려받지 않고 다시 분석하게 한다
+function seFresh() {
+  const r = seState.res; if (!r) return null;
+  if (seToYMD(r.today) !== seToYMD(new Date())) {
+    seState.res = null; seResultsPaint();
+    seStatus('<span style="color:#b45309;font-weight:700;">날짜가 바뀌어 앞의 분석 결과를 지웠어요 — [분석 시작]을 다시 눌러 주세요.</span>');
+    showToast('날짜가 바뀌었어요 — [분석 시작]을 다시 눌러 주세요');
+    return null;
+  }
+  return r;
+}
+async function seDlIsend() {
+  let r = seFresh(); if (!r) return;
+  try { await loadSheetJS(); } catch (e) { showToast(e.message); return; }
+  if (seState.res !== r) return;   // 엑셀 도구를 받는 사이 파일이 바뀌었으면 그만둔다
+  const todayStr = seToYMD(new Date());
+  const a = seIsendRows(r.A), b = seIsendRows(r.B);
+  const skipped = (r.A.length - a.length) + (r.B.length - b.length);
+  seXlsxSave(a, `아이센드_신규안내_${todayStr}.xlsx`);
+  setTimeout(() => seXlsxSave(b, `아이센드_추가지연_${todayStr}.xlsx`), 400);
+  setTimeout(() => seCsvSave(seRowsHistory(r, todayStr), `이력_업데이트_${todayStr}.csv`), 800);
+  seStatus(`<i class="fa-solid fa-circle-check" style="color:#16a34a;"></i> 아이센드 파일 저장 · 신규 안내 ${fmt(a.length)}건 · 추가 지연 ${fmt(b.length)}건 · 이력 저장${skipped ? ` · 전화번호 없어 뺀 ${fmt(skipped)}건` : ''} — 이력_업데이트_${todayStr}.csv 는 내일 올릴 파일이에요`);
+}
+function seDl(type) {
+  const r = seFresh(); if (!r) return;
+  if (type === 1) seCsvSave(seRowsSms(r), '문자대상_전체.csv');
+  else if (type === 2) seCsvSave(seRowsBulk(r), '발송예정일_일괄변경용.csv');
+}
+function seDlHistory() {
+  const r = seFresh(); if (!r) return;
+  const todayStr = seToYMD(new Date());
+  seCsvSave(seRowsHistory(r, todayStr), `이력_업데이트_${todayStr}.csv`);
+}
 
 /* ══ 고액 반품 관리 (#bigret, 2026-10-20 사용자 요청 — 물류·CS, 관리자·MD·CS팀·물류팀) ══
    서버 cafe24-analytics bigret_list: 카페24 환불 내역에서 환불 금액 30만 원 이상 '반품'만 모아 bigret_refunds에 두고(처음엔 최근 1년을 나눠 — 화면이 끝날 때까지 다시 부름),
@@ -24857,7 +25476,7 @@ async function myChangePw() {
   } catch (e) { showToast('변경 실패 — ' + e.message); }
 }
 
-const MENU_KEYS = ['home', 'today', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'soldout', 'autodisp', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
+const MENU_KEYS = ['home', 'today', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'shipeta', 'soldout', 'autodisp', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
 
 /* 모바일 메뉴 서랍 (2026-08-27) — 열기/닫기. 데스크톱에선 ☰ 버튼이 숨겨져 호출되지 않는다. */
 /* ── 홈 접기 (2026-08-27 UI 정리) ──
@@ -24931,7 +25550,7 @@ function showMenu(key) {
   if (key === 'cxl' && !isAdmin() && !cxlAccessState.loaded) { cxlAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 cxlAccessLoad가 다시 연다
   if (key === 'disp' && !isAdmin() && !isStaff() && !dispAccessState.loaded) { dispAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 dispAccessLoad가 다시 연다
   if (key === 'gif' && !isAdmin() && !isStaff() && !gifAccessState.loaded) { gifAccessState.pending = true; key = 'home'; }   // 허용 목록 확인 전 — 확인되면 gifAccessLoad가 다시 연다
-  if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed()) && !(key === 'disp' && dispAllowed()) && !(key === 'madechk' && madeViewOnly()) && !(key === 'today' && todayAllowed())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
+  if (isCS() && !['home', 'my', 'purch', 'rscan', 'unship', 'shipeta', 'bigret', 'soldout', 'cnbuy', 'hire', 'upcal'].includes(key) && !(key === 'cxl' && cxlAllowed()) && !(key === 'gif' && gifAllowed()) && !(key === 'disp' && dispAllowed()) && !(key === 'madechk' && madeViewOnly()) && !(key === 'today' && todayAllowed())) key = 'perf';   // soldout은 물류팀만(아래 soldoutAllowed에서 CS팀은 홈으로)   // 미발송 관리(2026-09-28) 추가 — 위 applyRole 목록과 함께 고칠 것.   // CS팀·물류팀은 판매 성과 + 마이페이지 + 구매요청 + 반품 스캔(2026-09-22 — 메뉴는 보였는데 여기서 되돌려 보내던 버그 수정)
   // 권한 없는 메뉴는 홈으로 되돌린다 — 여기서 return하면 URL에 #disp 등을 달고 들어온
   // 권한 없는 사용자에게 아무 섹션도 표시되지 않아 화면이 비어버림
   const denied = (key === 'cr' && isStaff())
@@ -24989,6 +25608,7 @@ function showMenu(key) {
   if (key === 'rwatch') rwInit();
   if (key === 'rscan') rscanInit();
   if (key === 'unship') unshipInit();
+  if (key === 'shipeta') seInit();
   if (key === 'bigret') bigretInit();
   if (key === 'upcal') upcalInit();
   if (key === 'gif') gifInit();
