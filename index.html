@@ -686,6 +686,16 @@
     .cn-tbl td.cn-opt .cn-optnm { white-space: nowrap; }
     .cn-fu-tbl th, .cn-fu-tbl td { padding: 5px 7px; border-bottom: 1px solid #fee2e2; vertical-align: middle; }
     .cn-fu-tbl th { background: #fef2f2; color: #7f1d1d; font-weight: 800; white-space: nowrap; }
+    /* 추후 체크 — 제목·교환분 카드·상태 뜻(2026-12-29) */
+    .cn-fuh { font-weight: 800; font-size: .86rem; margin: 16px 0 6px; line-height: 1.5; } .cn-fuh span { font-weight: 500; font-size: .74rem; color: #4b5563; margin-left: 8px; }
+    .cn-fuc { background: #fff; border: 1px solid currentColor; border-radius: 99px; padding: 1px 9px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+    .cn-exc { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; color: #111827; } .cn-exc.need { border: 2px solid #16a34a; }
+    .cn-exc .h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; line-height: 1.4; }
+    .cn-exg { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: center; } .cn-exg > i { color: #6b7280; }
+    .cn-exb { align-self: stretch; background: #f9fafb; border-radius: 8px; padding: 8px 10px; } .cn-exb.got { background: #f0fdf4; } .cn-exb.way { background: #f5f3ff; } .cn-exb.rest { background: #fff7ed; }
+    .cn-exb .t { font-size: .72rem; font-weight: 700; color: #4b5563; } .cn-exb .n { font-size: 1.15rem; font-weight: 800; } .cn-exb .n small { font-size: .78rem; } .cn-exb .n span { font-size: .82rem; } .cn-exb .s { font-size: .74rem; color: #4b5563; line-height: 1.5; }
+    .cn-fuhelp { font-size: .76rem; color: #374151; margin-bottom: 6px; } .cn-fuhelp summary { cursor: pointer; font-weight: 700; color: #4f46e5; width: fit-content; padding: 3px 0; } .cn-fuhelp table { border-collapse: collapse; background: #fff; border-radius: 8px; } .cn-fuhelp td { padding: 5px 10px; border-bottom: 1px solid #f3f4f6; text-align: left; } .cn-fuhelp ul { margin: 6px 0 4px; padding-left: 18px; line-height: 1.7; }
+    @media (max-width: 720px) { .cn-exg { grid-template-columns: 1fr; } .cn-exg > i { transform: rotate(90deg); justify-self: center; } }
     .cn-def-hit { display: inline-flex; align-items: center; gap: 7px; background: #fff; border: 1.5px solid #e5e7eb; border-radius: 9px; padding: 4px 10px 4px 5px; font-size: .78rem; color: #111827; cursor: pointer; min-height: 40px; transition: border-color .12s, background-color .12s; }
     .td-how { margin: 0 0 14px; padding: 12px 14px 12px 34px; background: #f8f9ff; border: 1px solid #e0e7ff; border-radius: 12px; font-size: .8rem; line-height: 1.8; color: #374151; }
     .td-box { border: 1px solid #e5e7eb; background: #f9fafb; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: .8rem; line-height: 1.7; overflow-wrap: anywhere; }
@@ -8610,7 +8620,8 @@ async function cnShipDoneSet(id, done) {
   try {
     const r = await cnPost('cn_ship', { id, done });
     Object.assign(ship, r.shipment);
-    showToast(done ? '검수 완료로 표시했어요 — 이 차수는 이제 고칠 수 없어요' : '검수 완료를 취소했어요 — 다시 고칠 수 있어요');
+    const exN = done ? cnExNeedN(id) : 0;
+    showToast(exN ? `검수 완료했어요 — 교환분 ${exN}건은 위 '추후 체크'에서 [확인 완료]를 눌러 주세요` : done ? '검수 완료로 표시했어요 — 이 차수는 이제 고칠 수 없어요' : '검수 완료를 취소했어요 — 다시 고칠 수 있어요');
     if (done && cnState.shipId === id) cnState.shipId = cnDefaultShip();   // 끝낸 차수에서 다음 검수할 입고로
     cnCheckRender();
   } catch (e) { showToast('저장 실패: ' + e.message); }
@@ -9220,7 +9231,7 @@ function cnExch(dIn) {
     const rank = x => x.l.fu_status === 'exch_wait' ? 0 : x.l.fu_status === 'add_wait' ? 1 : 2, r = { of: new Map(), to: new Map(), list: c.ex };
     for (const e of c.ex.filter(ord).sort((a, b) => ord(a) < ord(b) ? -1 : ord(a) > ord(b) ? 1 : a.id - b.id)) {
       const t = { n: 0, left: e.qty_sent, list: [] }, my = cand.filter(x => x.k === cnLKey(e) && x.o < ord(e) && x.l.id !== e.id);
-      const take = (x, w) => { const n = Math.min(t.left, x[w]); if (n <= 0) return; const p = r.of.get(x.l.id) || { open: 0, closed: 0, list: [] }; p[w] += n; p.list.push({ l: e, n, at: t.n }); r.of.set(x.l.id, p); t.list.push({ l: x.l, n, at: t.n }); x[w] -= n; t.n += n; t.left -= n; };
+      const take = (x, w) => { const n = Math.min(t.left, x[w]); if (n <= 0) return; const p = r.of.get(x.l.id) || { open: 0, closed: 0, list: [] }; p[w] += n; p.list.push({ l: e, n, at: t.n, w }); r.of.set(x.l.id, p); t.list.push({ l: x.l, n, at: t.n, w }); x[w] -= n; t.n += n; t.left -= n; };
       for (const x of my.slice().sort((a, b) => rank(a) - rank(b) || (a.o < b.o ? -1 : a.o > b.o ? 1 : 0))) take(x, 'open');
       for (const x of my.slice().sort((a, b) => String(b.l.fu_at || '').localeCompare(String(a.l.fu_at || '')))) take(x, 'closed');
       r.to.set(e.id, t);
@@ -9255,9 +9266,56 @@ function cnExTag(l) {   // 교환분 줄의 옵션 이름 옆 꼬리표
   const t = cnExch().to.get(l.id) || { n: 0, list: [] };
   return ' ' + cnExChip(`오배송 교환분${t.n ? ' · ' + cnExByShip(t.list).map(x => `${cnExMd(cnExShip(x.l).ship_date)} 출고 ${fmt(x.n)}장`).join(', ') + ' 대신' : ''}`, '새 주문 출고가 아니라 먼저 덜 온 수량을 다시 보낸 거예요 — 주문 수량에서 빼지 않아요');
 }
-function cnExOfHtml(l) {   // 덜 온 줄 쪽 — 어느 출고로 다시 오는지
+function cnExOfHtml(l) {   // 덜 온 줄 쪽 — 어느 출고로 다시 오는지, 도착했으면 누가 확인했는지(2026-12-29)
   const p = l._sum ? null : cnExch().of.get(l.id); if (!p) return '';
-  return p.list.map(x => { const s = cnExShip(x.l), ok = x.l.qty_actual != null; return `<div style="margin-top:2px;">${cnExChip(`${ok ? '교환완료' : '교환분 오는 중'} ${fmt(x.n)} · ${cnExMd(s.ship_date)} 출고`, ok ? '교환분이 들어와 실입고를 적었어요' : '이 수량은 교환분으로 다시 오고 있어요' + (s.arrival_date ? ' — 입고 예정 ' + cnExMd(s.arrival_date) : ''), ok)}</div>`; }).join('');
+  return p.list.map(x => {
+    const s = cnExShip(x.l), came = x.l.qty_actual != null, g = came ? cnExGroupOf(x.l) : null, ok = g && cnExOkOf(g), wait = came && !ok && x.w === 'open';
+    const tip = !came ? '이 수량은 교환분으로 다시 오고 있어요' + (s.arrival_date ? ' — 입고 예정 ' + cnExMd(s.arrival_date) : '') : ok ? `${ok.by || ''} ${ok.at ? unshipKst(ok.at) : ''}에 확인했어요` : wait ? "추후 체크에서 [확인 완료]를 눌러 주세요" : '교환분이 들어왔어요';
+    return `<div style="margin-top:2px;">${cnExChip(`${came ? '교환분 도착' : '교환분 오는 중'} ${fmt(x.n)} · ${cnExMd(s.ship_date)} 출고${wait ? ' · 확인 전' : ''}`, tip, came && !wait)}</div>`;
+  }).join('');
+}
+/* ── 교환분 도착 확인(2026-12-29 대표 요청 — "검수 완료하자 50장짜리가 저절로 사라져서 처리가 잘됐는지 확인할 수 없다") ──
+   짝짓기·수량 계산(cnExch)은 그대로 저절로 한다 — 안 그러면 도착한 물건과 '들어올 수량'이 두 번 잡힌다. 대신 **[확인 완료]를 누르기 전에는 추후 체크에 카드로 남고**, 누른 때의 숫자를 교환분 줄(exch_ok)에 적어 둔다.
+   카드 하나 = 같은 입고·같은 옵션의 교환분 줄 묶음(es). 덜 온 쪽도 같은 입고·같은 옵션이면 합쳐 '58장(50 + 8)'으로 보인다.
+   덜 온 합(tot) = 앞서 온 교환분(before) + 이번 교환분(n) + 다음 교환분(after) + 환불·폐기·완료로 고른 것(closed) + 아직 남은 것(left). 이번에 온 것 got ≤ n(교환분도 덜 왔으면 그 줄이 따로 추후 체크에 뜬다).
+   확인한 뒤 실입고나 짝 수량이 바뀌면(sig가 달라지면) 다시 확인하게 카드가 돌아온다. */
+const cnExShort = l => l.qty_actual == null ? 0 : Math.max(0, l.qty_sent - (cnGapQ(l) - (Number(l.fu_closed) || 0)) - l.qty_actual);   // 처음 덜 온 수량(상태로 닫은 몫 포함)
+function cnExGroups() {
+  const ex = cnExch(); if (!ex.list.length) return []; if (ex.groups) return ex.groups;
+  const m = new Map();
+  for (const [id, t] of ex.to) { const l = ex.list.find(x => x.id === id), k = l.shipment_id + '\u0001' + cnLKey(l), g = m.get(k) || { k, key: cnLKey(l), l, es: [], ts: [] }; g.es.push(l); g.ts.push(t); m.set(k, g); }
+  return ex.groups = [...m.values()];
+}
+const cnExGroupOf = l => cnExGroups().find(g => g.es.some(x => x.id === l.id)) || null;
+const cnExPairs = g => g.ts.flatMap(t => t.list);
+const cnExN = g => g.ts.reduce((a, t) => a + t.n, 0);
+function cnExSig(g) { const m = new Map(); for (const p of cnExPairs(g)) m.set(p.l.shipment_id, (m.get(p.l.shipment_id) || 0) + p.n); return g.es.reduce((a, l) => a + (l.qty_actual || 0), 0) + '|' + [...m].sort((a, b) => a[0] - b[0]).map(x => x.join(':')).join(','); }
+const cnExSaved = g => (g.es.find(l => l.exch_ok) || {}).exch_ok || null;
+function cnExOkOf(g) { const s = cnExSaved(g); return s && g.es.every(l => l.exch_ok) && s.sig === cnExSig(g) ? s : null; }
+const cnExReady = g => g.es.every(l => l.qty_actual != null) && cnShipDone(cnExShip(g.l));
+const cnExNeed = g => cnExN(g) > 0 && cnExReady(g) && cnExPairs(g).some(p => p.w === 'open') && !cnExOkOf(g);   // 덜 온 쪽을 사람이 이미 '교환완료'로 고른 것만 있으면 또 묻지 않는다
+const cnExNeedN = shipId => cnState.data ? cnExGroups().filter(g => (shipId == null || g.l.shipment_id === shipId) && cnExNeed(g)).length : 0;
+function cnExSame(l) {   // 같은 입고·같은 옵션으로 덜 온 줄들(한 옵션이 50장·8장 두 줄로 적혀 오는 일이 많다)
+  const k = cnLKey(l), sn = String(l.sname).trim();
+  return ((cnState.data || {}).lines || []).filter(p => p.shipment_id === l.shipment_id && String(p.sname).trim() === sn && !p.swap_of && cnExShort(p) > 0 && cnLKey(p) === k);
+}
+const cnExPlus = parts => parts.length > 1 ? ` <span style="font-weight:600;color:#4b5563;">(${parts.map(n => fmt(n)).join(' + ')})</span>` : '';
+function cnExOfTot(l, n) { const ls = cnExSame(l), parts = ls.map(cnExShort), tot = parts.reduce((a, b) => a + b, 0); return tot > n ? `<span style="white-space:nowrap;">${fmt(tot)}장${cnExPlus(parts)} 중</span> <b style="white-space:nowrap;">${fmt(n)}장</b>` : `${fmt(n)}장`; }
+function cnExStory(g, mis) {
+  const ex = cnExch(), pairs = cnExPairs(g), ids = new Set(g.es.map(l => l.id)), idx = new Map([...ex.to.keys()].map((id, i) => [id, i])), me = Math.min(...g.es.map(l => idx.get(l.id)));
+  const seen = new Set(), lines = []; for (const p of pairs) if (!seen.has(p.l.shipment_id)) { seen.add(p.l.shipment_id); lines.push(...cnExSame(p.l).filter(x => !ids.has(x.id))); }
+  const o = { lines, pairLines: [...new Set(pairs.map(p => p.l))], parts: lines.map(cnExShort), before: 0, n: cnExN(g), after: [], closed: {}, closedN: 0, left: 0, m: 0, due: null };
+  for (const p of lines) {
+    const q = ex.of.get(p.id) || { closed: 0, list: [] };
+    for (const e of q.list) if (!ids.has(e.l.id)) { if (idx.get(e.l.id) < me) o.before += e.n; else o.after.push(e); }
+    const fc = (Number(p.fu_closed) || 0) - q.closed; if (fc > 0) { o.closed[p.fu_status || ''] = (o.closed[p.fu_status || ''] || 0) + fc; o.closedN += fc; }
+    o.left += Math.max(0, cnFuLeft(p));
+    const x = mis && mis.by.get(p.id); if (x) { o.m += x.n; if (x.due && (!o.due || x.due < o.due)) o.due = x.due; }
+  }
+  o.tot = o.parts.reduce((a, b) => a + b, 0); o.sent = g.es.reduce((a, l) => a + l.qty_sent, 0); o.actual = g.es.reduce((a, l) => a + (l.qty_actual || 0), 0);
+  o.came = g.es.every(l => l.qty_actual != null); o.got = g.es.reduce((a, l, i) => a + Math.min(g.ts[i].n, l.qty_actual == null ? 0 : l.qty_actual), 0);
+  o.afterN = o.after.reduce((a, e) => a + e.n, 0); o.lack = o.came ? o.n - o.got : 0; o.rest = o.left + o.afterN + (o.came ? o.lack : 0); o.ships = [...seen].map(id => cnExShip({ shipment_id: id }));
+  return o;
 }
 const cnFuLeft = l => l.qty_actual == null ? 0 : l.qty_sent - cnGapQ(l) - l.qty_actual - cnExQ(l);   // > 0 덜 옴, < 0 더 옴
 function cnSubTag(l) {
@@ -9355,7 +9413,7 @@ function cnFuItems() {
   gaps.sort((a, b) => sd(b).localeCompare(sd(a)) || String(a.l.sname).localeCompare(String(b.l.sname)) || a.l.seq - b.l.seq);
   return { swaps: [...flows, ...swaps], gaps };
 }
-const cnFuCount = () => { if (!cnState.data) return 0; const x = cnFuItems(); return x.swaps.length + x.gaps.length; };
+const cnFuCount = () => { if (!cnState.data) return 0; const x = cnFuItems(); return x.swaps.length + x.gaps.length + cnExNeedN(); };
 function cnFuShipTxt(ship) {
   if (!ship) return '';
   const done = cnShipDone(ship);
@@ -9379,11 +9437,11 @@ const cnFuPriceDiff = it => !!(cnState.data && cnState.data.can_price) && it.pai
   if (it.kind === 'line') return p.short.unit_price != null && p.over.unit_price != null && Math.abs(Number(p.short.unit_price) - Number(p.over.unit_price)) >= 0.005;
   const a = cnOptPrice(p.short.k, cnState.data), b = cnOptPrice(p.over.k, cnState.data); return a != null && b != null && Math.abs(a - b) >= 0.005;
 });
-function cnFuMemoHtml(l) {   // 확인 중 메모(줄 하나) — 적고 칸을 벗어나면 저장
+function cnFuMemoHtml(l, also) {   // 확인 중 메모(줄 하나) — 적고 칸을 벗어나면 저장
   const who = l.chk_by_name ? `${l.chk_by_name} ${unshipKst(l.chk_at || '')}` : '';
   const can = !!(cnState.data && cnState.data.can_edit) || cnCanDisc();
   if (!can) return l.chk_note ? `<span style="font-size:.74rem;" title="${escHtml(who)}">${escHtml(l.chk_note)}</span>` : '<span style="color:#6b7280;">—</span>';
-  return `<input type="text" maxlength="300" value="${escHtml(l.chk_note || '')}" placeholder="확인 메모 (예: 에이전시에 물어봄)" aria-label="${escHtml(l.sname + ' ' + cnOpt(l))} 확인 메모" title="${escHtml(who)}" data-id="${l.id}" onchange="cnFuNote(this)" style="width:100%;min-width:130px;border:1.5px solid #e5e7eb;border-radius:7px;padding:3px 7px;font-size:.74rem;">`;
+  return `<input type="text" maxlength="300" value="${escHtml(l.chk_note || '')}" placeholder="확인 메모 (예: 에이전시에 물어봄)" aria-label="${escHtml(l.sname + ' ' + cnOpt(l))} 확인 메모" title="${escHtml(who)}" data-id="${l.id}"${also && also.length ? ` data-also="${also.join(',')}"` : ''} onchange="cnFuNote(this)" style="width:100%;min-width:130px;border:1.5px solid #e5e7eb;border-radius:7px;padding:3px 7px;font-size:.74rem;">`;
 }
 function cnFuSwapHtml(it, i) {
   const pairs = it.pairs.map(p => it.kind === 'line'
@@ -9398,6 +9456,10 @@ function cnFuSwapHtml(it, i) {
     ${cnThumbHtml(it.sname)}<div style="flex:1;min-width:240px;line-height:1.55;"><b style="font-size:.86rem;">${escHtml(it.sname)}</b> <span style="font-size:.72rem;color:#9a3412;">${where}</span><div>${pairs}</div>${memo}</div>
     <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${flowBtns}${btn}</span></div>`;
 }
+function cnFuGapEx(l) {   // 교환분이 일부 온(오는) 줄 — 같은 옵션 여러 줄을 합쳐 '58장(50 + 8) 중 53장 교환분 도착'
+  const ls = cnExSame(l), parts = ls.map(cnExShort), of = cnExch().of, es = ls.flatMap(p => (of.get(p.id) || { list: [] }).list), n = f => es.filter(f).reduce((a, e) => a + e.n, 0), came = n(e => e.l.qty_actual != null), way = n(e => e.l.qty_actual == null);
+  return `<div class="cn-sub" style="color:#5b21b6;white-space:normal;">${fmt(parts.reduce((a, b) => a + b, 0))}장${cnExPlus(parts)} 중 ${[came ? `${fmt(came)}장 교환분 도착` : '', way ? `${fmt(way)}장 교환분 오는 중` : ''].filter(Boolean).join(' · ')}</div>`;
+}
 function cnFuGapRow(g) {
   const l = g.l, canEdit = !!(cnState.data && cnState.data.can_edit), done = cnShipDone(g.ship);
   const canFix = canEdit || (!done && cnCanDisc());
@@ -9405,18 +9467,20 @@ function cnFuGapRow(g) {
   return `<tr><td style="text-align:left;">${cnFuShipTxt(g.ship)}</td>
     <td style="text-align:left;"><span style="display:inline-flex;align-items:center;gap:6px;">${cnThumbHtml(l.sname)}<span><b>${escHtml(l.sname)}</b><br><span style="font-size:.76rem;">${escHtml(cnOpt(l))}</span></span></span></td>
     <td style="text-align:right;">${fmt(l.qty_sent)}</td><td style="text-align:right;">${fmt(l.qty_actual)}</td>
-    <td style="text-align:right;">${left}${g.part ? '<div class="cn-sub" title="다른 옵션과 바뀐 것으로 짝지은 나머지">짝 맞춘 나머지</div>' : cnGapQ(l) ? `<div class="cn-sub">정리 ${fmt(Math.abs(cnGapQ(l)))} 뒤 남음</div>` : ''}${cnExQ(l) ? `<div class="cn-sub" style="color:#5b21b6;">교환분 ${fmt(cnExQ(l))} 빼고</div>` : ''}${(m => m ? `<div class="cn-sub" style="color:#5b21b6;white-space:normal;" title="'출고 후 미송' 시트에 교환분으로 적혀 있어요">중국에 ${fmt(m.n)}장 남음${cnExDue(m.due)}</div>` : '')(cnFuState.mis && cnFuState.mis.by.get(l.id))}</td>
+    <td style="text-align:right;${cnExQ(l) ? 'min-width:150px;' : ''}">${left}${g.part ? '<div class="cn-sub" title="다른 옵션과 바뀐 것으로 짝지은 나머지">짝 맞춘 나머지</div>' : cnGapQ(l) ? `<div class="cn-sub">정리 ${fmt(Math.abs(cnGapQ(l)))} 뒤 남음</div>` : ''}${cnExQ(l) ? cnFuGapEx(l) : ''}${(m => m ? `<div class="cn-sub" style="color:#5b21b6;white-space:normal;" title="'출고 후 미송' 시트에 교환분으로 적혀 있어요">중국에 ${fmt(m.n)}장 남음${cnExDue(m.due)}</div>` : '')(cnFuState.mis && cnFuState.mis.by.get(l.id))}</td>
     <td style="text-align:left;min-width:140px;">${cnFuMemoHtml(l)}</td><td style="text-align:center;">${cnFuDays(l)}</td>
     <td style="text-align:center;">${g.left > 0 ? cnFuStSelect(l) : '<span style="color:#6b7280;" title="더 온 줄은 상태 없이 [정리]로 끝내요">—</span>'}</td>
     <td style="text-align:left;"><span style="display:inline-flex;gap:5px;flex-wrap:wrap;">${canFix ? `<button type="button" class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="cnFuFix(${l.id})" title="다시 세어 실입고를 고쳐요${done ? ' — 검수 완료한 입고라 관리자·MD만' : ''}"><i class="fa-solid fa-pen"></i> 수량 고치기</button>` : ''}${canEdit && g.left < 0 ? `<button type="button" class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="cnFuGapClose(${l.id})" title="이유를 적고 이 차이를 끝내요(실입고 숫자는 그대로)"><i class="fa-solid fa-check-double"></i> 정리</button>` : ''}</span></td></tr>`;
 }
 function cnFuDoneHtml() {   // 끝난 것(최근 30일) — 해결된 것(교환완료·추가입고완료 + 예전 정리·옵션 바뀜 인정) / 폐기한 것. 2026-12-15 사용자 지정: '해결'은 완료 둘뿐, 폐기는 따로.
-  const d = cnState.data || {}, since = Date.now() - 30 * 864e5, shipOf = new Map((d.ships || []).map(x => [x.id, x])), canEdit = !!d.can_edit;
+  const d = cnState.data || {}, since = cnFuState.all ? 0 : Date.now() - 30 * 864e5, shipOf = new Map((d.ships || []).map(x => [x.id, x])), canEdit = !!d.can_edit;
   const td = (h, st) => `<td style="text-align:left;${st || ''}">${h}</td>`, who = (n, at) => td(`${escHtml(n || '')} ${escHtml(unshipKst(at))}`, 'white-space:nowrap;font-size:.72rem;color:#6b7280;');
   const byStatus = (d.lines || []).filter(l => l.fu_closed != null && cnFuStClosed(l.fu_status) && l.fu_at && Date.parse(l.fu_at) >= since);
-  const stRow = l => ({ at: l.fu_at, h: `<tr>${td(cnFuShipTxt(shipOf.get(l.shipment_id)))}${td(`<b>${escHtml(l.sname)}</b> ${escHtml(cnOpt(l))}`)}<td style="text-align:right;">${fmt(l.fu_closed)}장</td>${td(cnFuStSelect(l))}${td(escHtml(l.chk_note || '메모 없음'), 'font-size:.74rem;white-space:normal;min-width:150px;')}${who(l.fu_by_name, l.fu_at)}</tr>` });
+  const stRow = l => ({ at: l.fu_at, h: `<tr>${td(cnFuShipTxt(shipOf.get(l.shipment_id)))}${td(`<b>${escHtml(l.sname)}</b> ${escHtml(cnOpt(l))}`)}<td style="text-align:right;">${cnExOfTot(l, l.fu_closed)}</td>${td(cnFuStSelect(l))}${td(escHtml(l.chk_note || '메모 없음'), 'font-size:.74rem;white-space:normal;min-width:150px;')}${who(l.fu_by_name, l.fu_at)}</tr>` });
+  const needK = new Set(cnExGroups().filter(cnExNeed).map(g => g.k)), exSeen = new Set(), exDone = [];
+  for (const l of d.lines || []) { const s = l.exch_ok; if (!s || !(Date.parse(s.at) >= since)) continue; const k = l.shipment_id + '\u0001' + cnLKey(l); if (needK.has(k) || exSeen.has(k)) continue; exSeen.add(k); const g = cnExGroupOf(l); exDone.push({ l, s, notes: g ? [...new Set(cnExPairs(g).map(p => p.l.chk_note).filter(Boolean))].join(' / ') : '' }); }
   const solved = [
-    ...cnExch().list.filter(l => l.qty_actual != null && l.checked_at && Date.parse(l.checked_at) >= since).flatMap(l => ((cnExch().to.get(l.id) || {}).list || []).filter(p => p.l.fu_closed == null).map(p => ({ at: l.checked_at, h: `<tr>${td(cnFuShipTxt(shipOf.get(p.l.shipment_id)))}${td(`<b>${escHtml(l.sname)}</b> ${escHtml(cnOpt(l))}`)}<td style="text-align:right;">${fmt(p.n)}장</td>${td(cnExChip(`교환분 도착 · ${cnExMd(cnExShip(l).ship_date)} 출고`, '교환분이 들어와 실입고를 적었어요', true))}${td(escHtml(p.l.chk_note || '메모 없음'), 'font-size:.74rem;white-space:normal;min-width:150px;')}${who(l.checked_by_name, l.checked_at)}</tr>` }))),   // 오배송 교환분(2026-12-27)
+    ...exDone.map(({ l, s, notes }) => ({ at: s.at, h: `<tr>${td(`${(s.from || []).map(f => cnFuShipTxt(shipOf.get(f.id) || { title: '지운 입고', ship_date: f.date })).join('<br>')}<div class="cn-sub" style="color:#5b21b6;white-space:normal;"><i class="fa-solid fa-arrow-right"></i> ${escHtml(cnShipShort(cnExShip(l)))}</div>`)}${td(`<b>${escHtml(l.sname)}</b> ${escHtml(cnOpt(l))}`)}<td style="text-align:right;"><span style="white-space:nowrap;">${fmt(s.tot)}장${cnExPlus(s.parts || [])} 중</span> <b style="white-space:nowrap;">${fmt(s.got)}장</b><div class="cn-sub">${s.before ? `앞서 ${fmt(s.before)}장 · ` : ''}${s.rest ? `확인할 때 ${fmt(s.rest)}장 남음` : '남은 것 없음'}</div></td>${td(`${cnExChip(`교환분 도착 · ${cnExMd(cnExShip(l).ship_date)} 출고`, '교환분이 들어와 사람이 확인한 기록이에요', true)}${cnCanAccept() ? ` <button type="button" class="toggle-btn" style="font-size:.66rem;padding:1px 7px;" onclick="cnFuExchOk(${l.id}, false, this)" title="추후 체크로 다시 돌려요">확인 취소</button>` : ''}`)}${td(escHtml(notes || '메모 없음'), 'font-size:.74rem;white-space:normal;min-width:150px;')}${who(s.by, s.at)}</tr>` })),   // 교환분 도착 확인(2026-12-29 — 그 전엔 실입고만 적으면 저절로 여기로 왔다)
     ...byStatus.filter(l => l.fu_status !== 'discard' && l.fu_status !== 'refund').map(stRow),   // 중국 환불(2026-12-17)은 폐기 쪽에
     ...(d.lines || []).filter(l => l.swap_of && l.gap_at && Date.parse(l.gap_at) >= since).map(l => { const p = (d.lines || []).find(x => x.id === l.swap_of) || {}; return { at: l.gap_at, h: `<tr>${td(cnFuShipTxt(shipOf.get(l.shipment_id)))}${td(`<b>${escHtml(l.sname)}</b> ${escHtml(cnOpt(p))} → <b>${escHtml(cnOpt(l))}</b>`)}<td style="text-align:right;">${fmt(l.qty_actual)}장</td>${td(`<span style="display:inline-block;font-size:.7rem;font-weight:800;color:#0f766e;background:#ccfbf1;border-radius:99px;padding:1px 9px;white-space:nowrap;">대체 입고(판매)</span>${cnCanAccept() ? ` <button type="button" class="toggle-btn" style="font-size:.66rem;padding:1px 7px;" onclick="cnFuSubUndo(${l.id})">되돌리기</button>` : ''}`)}${td(escHtml(p.chk_note || l.memo || '메모 없음'), 'font-size:.74rem;white-space:normal;min-width:150px;')}${who(l.gap_by_name, l.gap_at)}</tr>` }; }),   // 대체 입고(판매)(2026-12-23)
     ...(d.lines || []).filter(l => !l.swap_of && cnGapQ(l) && l.fu_closed == null && l.gap_at && Date.parse(l.gap_at) >= since && cnGapQ(l) !== cnSubsOf(l).reduce((t, x) => t + x.qty_actual, 0)).map(l => ({ at: l.gap_at, h: `<tr>${td(cnFuShipTxt(shipOf.get(l.shipment_id)))}${td(`<b>${escHtml(l.sname)}</b> ${escHtml(cnOpt(l))}`)}<td style="text-align:right;">${cnGapQ(l) > 0 ? '덜 옴 ' + fmt(cnGapQ(l)) : '더 옴 ' + fmt(-cnGapQ(l))}</td>${td(`<span style="font-size:.7rem;font-weight:700;color:#4b5563;white-space:nowrap;">${/^옵션 바뀜/.test(l.gap_note || '') ? '옵션 바뀜 인정' : '정리'}</span>${canEdit ? ` <button type="button" class="toggle-btn" style="font-size:.66rem;padding:1px 7px;" onclick="cnGapUndo(${l.id})">되돌리기</button>` : ''}`)}${td(escHtml(l.gap_note || '메모 없음'), 'font-size:.74rem;white-space:normal;min-width:150px;')}${who(l.gap_by_name, l.gap_at)}</tr>` })),
@@ -9425,54 +9489,77 @@ function cnFuDoneHtml() {   // 끝난 것(최근 30일) — 해결된 것(교환
   const disc = byStatus.filter(l => l.fu_status === 'discard' || l.fu_status === 'refund').map(stRow).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const tbl = rows => `<div style="overflow-x:auto;"><table class="cn-fu-tbl" style="width:100%;font-size:.78rem;"><thead><tr><th style="text-align:left;">입고</th><th style="text-align:left;">상품 · 옵션</th><th>수량</th><th style="text-align:left;">상태</th><th style="text-align:left;">메모 · 이유</th><th style="text-align:left;">누가 · 언제</th></tr></thead><tbody>${rows.map(r => r.h).join('')}</tbody></table></div>`;
   const none = t => `<div style="font-size:.78rem;color:#6b7280;padding:6px 0;">${t}</div>`;
-  return `<div style="font-weight:800;color:#166534;margin-top:10px;"><i class="fa-solid fa-clock-rotate-left"></i> 해결된 것 ${fmt(solved.length)} <span style="font-size:.74rem;font-weight:600;">— 교환완료 · 추가입고완료 · 대체 입고(판매) · 옵션 바뀜 인정 · 예전 정리 (최근 30일)</span></div>${solved.length ? tbl(solved) : none('최근 30일에 해결한 것이 없어요.')}
-    <div style="font-weight:800;color:#374151;margin-top:10px;"><i class="fa-solid fa-ban"></i> 폐기·중국 환불한 것 ${fmt(disc.length)} <span style="font-size:.74rem;font-weight:600;">— 안 들어오는 수량, 주문 점검의 입고 예정에서 뺌 (최근 30일)</span></div>${disc.length ? tbl(disc) : none('최근 30일에 폐기로 고른 것이 없어요.')}`;
+  const per = cnFuState.all ? '전체 기간' : '최근 30일', perBtn = `<button type="button" class="toggle-btn" style="display:inline-flex;width:auto;font-size:.7rem;padding:2px 9px;margin-left:8px;" onclick="cnFuState.all=!cnFuState.all;cnFuPaint()">${cnFuState.all ? '최근 30일만 보기' : '전체 기간 보기'}</button>`;
+  return `${cnFuHead('clock-rotate-left', '#166534', '해결된 것', solved.length, per + perBtn)}${solved.length ? tbl(solved) : none('해결한 것이 없어요.')}
+    ${cnFuHead('ban', '#374151', '폐기·중국 환불한 것', disc.length, per + ' · 안 들어올 수량')}${disc.length ? tbl(disc) : none('폐기·환불한 것이 없어요.')}`;
 }
-function cnExchList() {   // 교환분 — ok: 짝지은 것(실입고를 적어도 그 입고를 검수 완료하고 남은 수량이 없어질 때까지 보여 비교, 2026-12-28) / no: 짝을 못 찾은 것(실입고 적기 전)
-  const ex = cnExch(), on = ex.list.filter(l => ex.to.has(l.id)).map(l => ({ l, t: ex.to.get(l.id) }));
-  return { ok: on.filter(x => x.t.n && (x.l.qty_actual == null || !cnShipDone(cnExShip(x.l)) || cnFuLeft(x.l) > 0 || x.t.list.some(p => cnFuLeft(p.l) > 0))), no: on.filter(x => x.t.left > 0 && x.l.qty_actual == null) };
+function cnExchList() {   // 교환분 — need: 도착해서 [확인 완료]를 기다리는 것 / way: 오는 중·검수 중 / no: 짝을 못 찾은 것(실입고 적기 전)
+  const gs = cnExGroups(), on = gs.filter(g => cnExN(g) > 0);
+  return { need: on.filter(cnExNeed), way: on.filter(g => !cnExReady(g)), no: gs.flatMap(g => g.es.map((l, i) => ({ l, t: g.ts[i] }))).filter(x => x.t.left > 0 && x.l.qty_actual == null) };
 }
-// 짝지은 교환분 한 줄의 비교: 덜 온 수량 = 교환분 출고 + 중국에 남은 것, 실입고를 적었으면 교환분과 견줌
-function cnExchCmp({ l, t }, mis) {
-  const of = cnExch().of, ls = [...new Set(t.list.map(p => p.l))], q = p => (x => x ? x.open + x.closed : 0)(of.get(p.id)), left = p => Math.max(0, cnFuLeft(p)), sum = f => ls.reduce((a, p) => a + f(p), 0);
-  const by = new Map(); for (const p of ls) by.set(p.shipment_id, (by.get(p.shipment_id) || 0) + q(p) + left(p));
-  const ms = ls.map(p => mis.by.get(p.id)).filter(Boolean), m = ms.reduce((a, x) => a + x.n, 0), rest = sum(left);
-  return { ships: [...by].map(([id, n]) => ({ s: cnExShip({ shipment_id: id }), n })), tot: sum(q) + rest, rest, m, due: ms.map(x => x.due).filter(Boolean).sort()[0] || null, exact: rest > 0 && m === rest && sum(q) === t.n, lines: ls };
+function cnExCard(g, mis) {   // 교환분 카드 — 덜 온 수량 → 온(오는) 교환분 → 남은 수량
+  const o = cnExStory(g, mis), l = g.l, s = cnExShip(l), need = cnExNeed(g), old = need ? cnExSaved(g) : null, bad = 'color:#b91c1c;font-weight:700;';
+  const box = (t, n, extra, subs, cls) => `<div class="cn-exb ${cls || ''}"><div class="t">${t}</div><div class="n">${fmt(n)}<small>장</small>${extra}</div>${subs.filter(Boolean).map(x => `<div class="s">${x}</div>`).join('')}</div>`;
+  const over = o.came ? o.actual - o.sent + g.es.reduce((a, x) => a + cnGapQ(x), 0) : 0, day = x => `<span title="${escHtml(x.title || '')}">${cnExMd(x.ship_date)} 출고</span>`;
+  const b1 = box('덜 온 수량', o.tot, cnExPlus(o.parts), [o.ships.map(day).join(' · '), o.before ? `앞서 ${fmt(o.before)}장 도착` : '', ...Object.entries(o.closed).map(([k, n]) => `${cnFuStName(k) || '정리'} ${fmt(n)}장`)]);
+  const b2 = o.came ? box('도착한 교환분', o.got, '', [day(s), over === 0 ? `<span style="color:#166534;font-weight:700;">✓ 보낸 ${fmt(o.sent)}장과 실입고가 같아요</span>` : `<span style="${bad}">보낸 ${fmt(o.sent)}장 · 실입고 ${fmt(o.actual)}장 (${over < 0 ? fmt(-over) + '장 덜 옴' : fmt(over) + '장 더 옴'})</span>`, o.sent > o.n ? `${fmt(o.sent - o.n)}장은 짝지을 덜 온 수량이 없어요` : ''], 'got')
+    : box('오는 중인 교환분', o.n, '', [day(s), s.arrival_date ? `${cnExMd(s.arrival_date)} 입고 예정` : ''], 'way');
+  const b3 = box(o.came ? '남은 수량' : '이게 다 오면 남는 수량', o.rest, '', o.rest ? [o.m ? `중국에 ${fmt(o.m)}장${cnExDue(o.due)}` : '', o.left > o.m ? `<span style="${bad}">${fmt(o.left - o.m)}장은 중국 서류에 없어요</span>` : '', o.afterN ? `${fmt(o.afterN)}장은 다음 교환분(${[...new Set(o.after.map(e => cnExMd(cnExShip(e.l).ship_date)))].join(', ')} 출고)` : '', o.lack ? `<span style="${bad}">${fmt(o.lack)}장은 교환분에서 또 덜 왔어요</span>` : ''] : ['<span style="color:#166534;font-weight:700;">✓ 남은 것 없음</span>'], o.rest ? 'rest' : 'got');
+  const memo = new Map(); for (const p of o.pairLines) { const k = p.chk_note || ''; memo.set(k, [...(memo.get(k) || []), p]); }
+  const act = need ? (cnCanAccept() ? `<button type="button" class="toggle-btn" style="font-size:.8rem;padding:8px 16px;background:#16a34a;color:#fff;border-color:#16a34a;font-weight:800;" onclick="cnFuExchOk(${l.id}, true, this)" title="누르면 '해결·폐기한 것'으로 옮겨지고, 이 숫자와 누른 사람이 기록으로 남아요"><i class="fa-solid fa-check"></i> 확인 완료</button>` : '<span style="font-size:.72rem;color:#6b7280;">확인은 관리자·물류팀</span>')
+    : `<span style="font-size:.72rem;font-weight:700;color:#5b21b6;">${o.came ? '검수 완료하면 확인할 수 있어요' : '도착하면 확인할 수 있어요'}</span>`;
+  return `<div class="cn-exc${need ? ' need' : ''}"><div class="h">${cnThumbHtml(l.sname)}<span style="flex:1;min-width:120px;"><b style="font-size:.9rem;">${escHtml(l.sname)}</b><br>${escHtml(cnOpt(l))}</span>${act}</div>${old ? `<div style="font-size:.74rem;${bad}margin-bottom:6px;">${escHtml(old.by || '')} ${old.at ? escHtml(unshipKst(old.at)) : ''}에 확인했는데 그 뒤 숫자가 바뀌었어요(그때 ${fmt(old.got)}장 도착). 다시 확인해 주세요.</div>` : ''}
+    <div class="cn-exg">${b1}<i class="fa-solid fa-arrow-right"></i>${b2}<i class="fa-solid fa-arrow-right"></i>${b3}</div>
+    ${[...memo.values()].map(ps => `<div style="margin-top:7px;">${cnFuMemoHtml(ps[0], ps.slice(1).map(p => p.id))}</div>`).join('')}</div>`;
 }
-function cnExchHtml(x, mis) {
-  const name = l => `${cnThumbHtml(l.sname)}<div style="flex:1;min-width:240px;line-height:1.6;"><b style="font-size:.86rem;">${escHtml(l.sname)}</b> <b>${escHtml(cnOpt(l))}</b>`;
-  const row = h => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px dashed #ddd6fe;color:#374151;">${h}</div></div>`, eta = l => { const s = cnExShip(l); return s.arrival_date ? ` · 입고 예정 ${cnExMd(s.arrival_date)}` : ''; };
-  const got = l => { if (l.qty_actual == null) return eta(l); const g = l.qty_sent - cnGapQ(l) - l.qty_actual; return ` · 실입고 <b>${fmt(l.qty_actual)}장</b> ${cnExChip(g > 0 ? `${fmt(g)}장 덜 왔어요` : g < 0 ? `${fmt(-g)}장 더 왔어요` : '교환분 수량과 맞아요', '교환분으로 보낸 수량과 실입고를 견준 거예요', g === 0)}`; };
+async function cnFuExchOk(id, on, btn) {   // [확인 완료]·[확인 취소] — 관리자·물류팀. 지금 화면의 숫자를 같이 보내고, 그 사이 달라졌으면 서버가 거절
+  const d = cnState.data || {}, l = (d.lines || []).find(x => x.id === id), g = l && cnExGroupOf(l); if (!l || (btn && btn.disabled)) return;
+  if (btn) btn.disabled = true;
+  try {
+    let body = { on: false, line_ids: (d.lines || []).filter(x => x.exch_ok && x.shipment_id === l.shipment_id && cnLKey(x) === cnLKey(l)).map(x => x.id) };
+    if (on) { const o = cnExStory(g, null); body = { on: true, line_ids: g.es.map(x => x.id), src: o.lines.map(x => ({ id: x.id, sent: x.qty_sent, actual: x.qty_actual, gap: cnGapQ(x) })), snap: { sig: cnExSig(g), tot: o.tot, parts: o.parts, before: o.before, n: o.n, got: o.got, rest: o.rest, actual: o.actual, from: o.ships.map(x => ({ id: x.id, date: x.ship_date || null })) } }; }
+    const r = await cnPost('cn_exch_ok', body);
+    for (const row of r.lines || []) { const t = (d.lines || []).find(x => x.id === row.id); if (t) Object.assign(t, row); }
+    showToast(on ? "확인했어요 — '해결·폐기한 것 보기'에서 언제든 다시 볼 수 있어요" : '확인을 취소했어요 — 추후 체크에 다시 떠요'); cnTabRender();
+  } catch (e) { showToast((on ? '확인하지 못했어요: ' : '취소하지 못했어요: ') + e.message); if (btn) btn.disabled = false; }
+}
+function cnExchHtml(x, mis) {   // 오는 중 · 짝 없음 · 중국이 더 적은 것
+  const name = l => `${cnThumbHtml(l.sname)}<div style="flex:1;min-width:200px;line-height:1.6;"><b style="font-size:.86rem;">${escHtml(l.sname)}</b> ${escHtml(cnOpt(l))}`, row = h => `<div class="cn-exc"><div class="h" style="margin:0;">${h}</div></div></div>`;
   let h = '';
-  if (x.ok.length) h += `<div style="font-weight:800;color:#5b21b6;margin-top:10px;"><i class="fa-solid fa-right-left"></i> 오배송 교환분 ${fmt(x.ok.length)}</div><div style="font-size:.74rem;color:#5b21b6;">덜 온 수량과 저절로 짝지었어요 — 도착해서 실입고를 적으면 여기서 바로 비교되고, 검수 완료한 뒤 남은 수량이 없으면 '해결된 것'으로 옮겨져요.</div>`
-    + x.ok.map(it => { const { l, t } = it, c = cnExchCmp(it, mis);
-      return row(`${name(l)}<div>${c.ships.map(p => `${cnFuShipTxt(p.s)} 덜 온 <b>${fmt(p.n)}장</b>`).join(' + ')} <i class="fa-solid fa-arrow-right" style="color:#5b21b6;"></i> ${cnFuShipTxt(cnExShip(l))} 교환분 <b>${fmt(t.n)}장</b>${got(l)}</div>${
-        c.rest ? `<div style="font-size:.76rem;">나머지 <b>${fmt(c.rest)}장</b> — ${c.m ? `${c.m < c.rest ? `<b>${fmt(c.m)}장</b>은 ` : ''}중국에 남아 있어요(출고 후 미송${cnExDue(c.due)})${c.m < c.rest ? ` · <b style="color:#b91c1c;">${fmt(c.rest - c.m)}장은 중국 서류에 없어요</b>` : ''}` : '<b style="color:#b91c1c;">중국 서류에 없어요 — 중국에 확인해 주세요</b>'}${c.exact ? ' ' + cnExChip(`${fmt(c.tot)} = ${fmt(t.n)} + ${fmt(c.m)} 맞아요`, '덜 온 수량 = 교환분으로 나온 수량 + 중국에 남은 수량', true) : ''}</div>` : ''}${
-        c.lines.map(p => `<div style="margin-top:4px;max-width:420px;">${c.lines.length > 1 ? `<span class="cn-sub">${cnExMd(cnExShip(p).ship_date)} 출고 ${fmt(p.qty_sent)}장 줄 메모</span>` : ''}${cnFuMemoHtml(p)}</div>`).join('')}`); }).join('');
-  if (x.no.length) h += `<div style="font-weight:800;color:#92400e;margin-top:10px;"><i class="fa-solid fa-link-slash"></i> 짝을 못 찾은 교환분 ${fmt(x.no.length)}</div><div style="font-size:.74rem;color:#92400e;">같은 품번·옵션으로 먼저 덜 온 수량이 없어요. 불량 교환이면 그대로 두면 되고, 오배송이면 먼저 온 입고의 <b>실입고 수량</b>이 맞게 적혔는지 확인해 주세요.</div>`
-    + x.no.map(({ l, t }) => row(`${name(l)}<div>${cnFuShipTxt(cnExShip(l))} 교환분 ${fmt(l.qty_sent)}장 중 <b>${fmt(t.left)}장</b>${eta(l)}</div>`)).join('');
-  if (mis.over.length) h += `<div style="font-weight:800;color:#92400e;margin-top:10px;"><i class="fa-solid fa-circle-question"></i> 중국이 교환분으로 더 남았다고 적은 것 ${fmt(mis.over.length)}</div><div style="font-size:.74rem;color:#92400e;">'출고 후 미송'에는 있는데 우리 쪽에 그만큼 덜 온 수량이 없어요 — 실입고 수량이나 중국 기록을 확인해 주세요.</div>`
-    + mis.over.map(o => row(`${name(o.r)}<div>중국에 교환분 <b>${fmt(o.qty)}장</b>${cnExDue(o.due)}</div>`)).join('');
+  if (x.way.length) h += cnFuHead('right-left', '#5b21b6', '교환분 오는 중', x.way.length, '도착해서 검수 완료하면 위로 올라와 [확인 완료]를 기다려요') + x.way.map(g => cnExCard(g, mis)).join('');
+  if (x.no.length) h += cnFuHead('link-slash', '#92400e', '짝을 못 찾은 교환분', x.no.length, '불량 교환이면 그대로 두세요 · 오배송이면 먼저 온 입고의 실입고를 확인해 주세요')
+    + x.no.map(({ l, t }) => row(`${name(l)}<div><b>${fmt(t.left)}장</b> · ${cnExMd(cnExShip(l).ship_date)} 출고</div>`)).join('');
+  if (mis.over.length) h += cnFuHead('circle-question', '#92400e', '중국이 교환분으로 더 적은 것', mis.over.length, "'출고 후 미송'에는 있는데 우리 쪽에는 그만큼 덜 온 수량이 없어요")
+    + mis.over.map(o => row(`${name(o.r)}<div><b>${fmt(o.qty)}장</b>${cnExDue(o.due)}</div>`)).join('');
   return h;
 }
+const cnFuHead = (icon, color, t, n, sub) => `<div class="cn-fuh" style="color:${color};"><i class="fa-solid fa-${icon}"></i> ${t} ${fmt(n)}<span>${sub}</span></div>`;
+const CN_FU_HELP = `<details class="cn-fuhelp"><summary>상태 뜻 보기</summary><table><tbody>${[
+  ['exch_wait', '잘못 온 것을 바꿔 받기로 함', '들어올 수량으로 계속 남아요'], ['add_wait', '빠진 것을 더 받기로 함', '들어올 수량으로 계속 남아요'],
+  ['exch_done', '바꿔 받았음', '해결된 것으로 옮겨져요'], ['add_done', '더 받았음', '해결된 것으로 옮겨져요'],
+  ['sub', '우리가 파는 다른 색이 와서 그대로 판매', '온 색이 실입고로 적혀요'], ['refund', '물건 대신 돈으로 돌려받음', '안 들어올 수량으로 빠져요'], ['discard', '더 받지 않음', '안 들어올 수량으로 빠져요']
+].map(([k, a, b]) => `<tr><td>${k === 'sub' ? '<span style="display:inline-block;font-size:.7rem;font-weight:800;color:#0f766e;background:#ccfbf1;border-radius:99px;padding:1px 9px;white-space:nowrap;">대체 입고(판매)</span>' : cnFuStChip(k)}</td><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table>
+  <ul><li>상태는 관리자·물류팀이 골라요.</li><li>확인 메모는 아래 검수 표의 메모와 같은 메모예요.</li><li>실입고를 적은 지 7일이 넘으면 날짜가 빨갛게 보여요.</li></ul></details>`;
 function cnFuPaint() {
   const el = $('cn-swap-check'); if (!el) return;
   if (!cnState.data) { el.innerHTML = ''; return; }
-  const x = cnFuItems(), n = x.swaps.length + x.gaps.length, exl = cnExchList(), mis = cnFuState.mis = cnExchMis(), exn = exl.ok.length + exl.no.length + mis.over.length; cnFuState.list = x.swaps;
+  const x = cnFuItems(), exl = cnExchList(), n = x.swaps.length + x.gaps.length + exl.need.length, mis = cnFuState.mis = cnExchMis(), exn = exl.way.length + exl.no.length + mis.over.length; cnFuState.list = x.swaps;
   const tabN = cnFuState.tabN; cnFuState.tabN = n;
   if (tabN != null && tabN !== n && $('cn-tabs')) uiTabs('cn-tabs', cnTabs(), cnState.tab, 'cnSetTab');
-  const head = n ? `<i class="fa-solid fa-flag"></i> 추후 체크 ${fmt(n)}건 <span style="font-size:.76rem;font-weight:600;">— 색·사이즈 바뀐 것 같아요 ${fmt(x.swaps.length)} · 수량이 달라요 ${fmt(x.gaps.length)}</span>` : '<i class="fa-solid fa-circle-check"></i> 추후 체크할 것이 없어요 <span style="font-size:.76rem;font-weight:600;">— 실입고가 엑셀 수량과 다른 옵션은 모두 정리됐어요</span>', exHead = exn ? ` <span style="font-size:.76rem;font-weight:700;color:#5b21b6;">· 교환분 ${fmt(exn)}</span>` : '';
+  const cnt = (t, k, c) => k ? ` <span class="cn-fuc" style="color:${c};">${t} ${fmt(k)}</span>` : '';
+  const head = (n ? `<i class="fa-solid fa-flag"></i> 추후 체크 ${fmt(n)}건` : '<i class="fa-solid fa-circle-check"></i> 추후 체크할 것이 없어요') + cnt('교환분 확인', exl.need.length, '#166534') + cnt('색·사이즈 바뀜', x.swaps.length, '#9a3412') + cnt('수량 다름', x.gaps.length, '#b91c1c') + cnt('교환분 오는 중', exl.way.length, '#5b21b6');
   const tog = `<span style="margin-left:auto;display:flex;gap:6px;">${n || exn ? `<button type="button" class="toggle-btn" style="font-size:.72rem;padding:3px 10px;" aria-expanded="${cnFuState.open}" onclick="cnFuToggle()">${cnFuState.open ? '접기' : '펼치기'}</button>` : ''}<button type="button" class="toggle-btn" style="font-size:.72rem;padding:3px 10px;" aria-pressed="${cnFuState.done}" onclick="cnFuState.done=!cnFuState.done;cnFuPaint()">${cnFuState.done ? '해결·폐기한 것 닫기' : '해결·폐기한 것 보기'}</button></span>`;
   let body = '';
   if (n && cnFuState.open) {
-    if (x.swaps.length) body += `<div style="font-weight:800;color:#9a3412;margin-top:8px;"><i class="fa-solid fa-shuffle"></i> 색·사이즈가 바뀌어 들어온 것 같아요 ${fmt(x.swaps.length)}</div><div style="font-size:.74rem;color:#9a3412;">한 옵션이 덜 온 만큼 다른 옵션이 더 왔어요 — 맞으면 <b>[인정]</b>(관리자·물류팀)으로 끝내요.</div>${x.swaps.map((it, i) => cnFuSwapHtml(it, i)).join('')}`;
-    if (x.gaps.length) body += `<div style="font-weight:800;color:#b91c1c;margin-top:10px;"><i class="fa-solid fa-not-equal"></i> 수량이 달라요 ${fmt(x.gaps.length)}</div><div style="font-size:.74rem;color:#7f1d1d;margin-bottom:4px;">다시 세어 <b>[수량 고치기]</b>, 어떻게 할지 정해지면 <b>상태</b>를 골라요(관리자·물류팀) — 교환대기·추가입고대기는 '들어올 수량'으로 남고, 교환완료·추가입고완료는 해결된 것으로, 폐기는 안 들어오는 수량으로 빠져요. <b>우리가 파는 다른 색이 와서 그대로 판매</b>하면 '대체 입고(판매)' — 실제로 온 색이 실입고로 기입돼요(안 파는 색이면 교환대기·중국 환불). 확인 메모는 표의 <b>메모</b>와 같은 메모예요 — 어느 쪽에서 고쳐도 둘 다 바뀌어요. 7일 넘은 건 빨간 글씨.</div>
+    if (exl.need.length) body += cnFuHead('box-open', '#166534', '교환분 도착 — 확인해 주세요', exl.need.length, '숫자가 맞으면 [확인 완료]') + exl.need.map(g => cnExCard(g, mis)).join('');
+    if (x.swaps.length) body += `${cnFuHead('shuffle', '#9a3412', '색·사이즈가 바뀌어 들어온 것 같아요', x.swaps.length, '한 옵션이 덜 온 만큼 다른 옵션이 더 왔어요 · 맞으면 [인정]')}${x.swaps.map((it, i) => cnFuSwapHtml(it, i)).join('')}`;
+    if (x.gaps.length) body += `${cnFuHead('not-equal', '#b91c1c', '수량이 달라요', x.gaps.length, '잘못 셌으면 [수량 고치기] · 맞으면 상태 고르기')}${CN_FU_HELP}
       <div style="overflow-x:auto;background:#fff;border-radius:8px;"><table class="cn-fu-tbl" style="width:100%;font-size:.78rem;"><thead><tr><th style="text-align:left;">입고</th><th style="text-align:left;">상품 · 옵션</th><th>엑셀</th><th>실입고</th><th>차이</th><th style="text-align:left;">확인 메모</th><th>지난 날</th><th>상태</th><th style="text-align:left;">처리</th></tr></thead><tbody>${x.gaps.map(cnFuGapRow).join('')}</tbody></table></div>`;
   }
   if (exn && cnFuState.open) body += cnExchHtml(exl, mis);
   if (cnFuState.done) body += cnFuDoneHtml();
   el.innerHTML = `<div class="cn-fu" style="border:2px solid ${n ? '#f87171' : '#bbf7d0'};background:${n ? '#fff7f7' : '#f0fdf4'};border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.8rem;color:${n ? '#7f1d1d' : '#166534'};">
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:.9rem;">${head}${exHead}${tog}</div>${body}</div>`;
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:.9rem;">${head}${tog}</div>${body}</div>`;
   if (body) cnThumbsApply && cnThumbsApply();
 }
 function cnFuToggle() { cnFuState.open = !cnFuState.open; try { localStorage.setItem('dnrb_cn_fu_open', cnFuState.open ? '1' : '0'); } catch (e) {} cnFuPaint(); }
@@ -9480,7 +9567,9 @@ async function cnFuNote(el) {
   const l = ((cnState.data || {}).lines || []).find(x => x.id === Number(el.dataset.id)); if (!l) return;
   const note = el.value.trim(); if (note === (l.chk_note || '')) return;
   el.disabled = true;
-  try { const r = await cnPost('cn_chk_note', { line_id: l.id, note: note || null }); Object.assign(l, r.line); showToast(note ? '메모를 저장했어요 — 표의 메모도 같이 바뀌어요' : '메모를 지웠어요'); el.disabled = false; cnMemoTableSync(l); cnFuMemoSync(l); }
+  try { const r = await cnPost('cn_chk_note', { line_id: l.id, note: note || null }); Object.assign(l, r.line); cnMemoTableSync(l); cnFuMemoSync(l);
+    for (const id of String(el.dataset.also || '').split(',').filter(Boolean)) { const p = ((cnState.data || {}).lines || []).find(x => x.id === Number(id)); if (!p) continue; const q = await cnPost('cn_chk_note', { line_id: p.id, note: note || null }); Object.assign(p, q.line); cnMemoTableSync(p); cnFuMemoSync(p); }   // 교환분 카드 — 같은 메모인 줄(50장·8장)은 한 칸으로 같이
+    showToast(note ? '메모를 저장했어요 — 표의 메모도 같이 바뀌어요' : '메모를 지웠어요'); el.disabled = false; }
   catch (e) { showToast('메모 저장 실패: ' + e.message); el.disabled = false; }
 }
 async function cnFuFix(id) {
