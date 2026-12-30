@@ -5588,6 +5588,100 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ── 시즌 오프 체크 (#soff, 2026-12-30 대표 요청) — 관리자·MD ──
+    //   soff_list  GET → 판매중 상품(+이미 고른 상품)의 판매가·공급가(중국 사입 = 단가 × 250원, 종합 판매 데이터와 같은 규칙) + 고른 옵션 + 할인율
+    //   soff_sales GET start_date,end_date(최대 62일) → 상품·옵션별로 날짜마다 주문·취소 수량(주문이 있던 날만). 3·7·14·30일 평균과 고른 기간 합계는 화면이 이걸로 계산
+    //                (세는 법은 madeavg 와 같다 — 주문일 기준, 취소 = C40·R40)
+    //   soff_set   POST {product_no, opts[], on} — 한 상품의 옵션 여러 개를 한 번에 고르기/풀기(DB 함수 season_off_set, 고른 옵션이 안 남으면 할인율도 지움)
+    //   soff_rate  POST {product_no, pct|null} — 할인율(0 초과 100 미만, 소수 한 자리)
+    if (action === "soff_list" || action === "soff_sales" || action === "soff_set" || action === "soff_rate") {
+      if (!["admin", "staff"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
+      if (action === "soff_set" || action === "soff_rate") {
+        if (req.method !== "POST") return json({ error: "POST로 호출해주세요" }, 405);
+        const b = await req.json().catch(() => ({})) as Record<string, any>;
+        const no = Number(b.product_no);
+        if (!Number.isInteger(no) || no < 1) return json({ error: "상품이 올바르지 않아요" }, 400);
+        if (action === "soff_set") {
+          const opts = (Array.isArray(b.opts) ? b.opts : []) as unknown[];
+          if (!opts.length || opts.length > 300 || opts.some((o) => typeof o !== "string" || o.length > 200) || typeof b.on !== "boolean") return json({ error: "고른 옵션이 올바르지 않아요" }, 400);
+          const r = (await sbRest("rpc/season_off_set", { method: "POST", body: JSON.stringify({ p_product_no: no, p_opts: [...new Set(opts as string[])], p_on: b.on, p_by_name: authed.name }) })) as Record<string, any> | null;
+          if (!r || !Array.isArray(r.opts)) return json({ error: "저장하지 못했어요" }, 500);
+          return json({ ok: true, product_no: no, opts: r.opts, rate: r.rate ? { ...r.rate, pct: Number(r.rate.pct) } : null, rate_gone: !!r.rate_gone });
+        }
+        const raw = b.pct;
+        const pct = raw === null || raw === "" || raw === undefined ? null : Number(raw);
+        if (raw === undefined || (pct !== null && (typeof raw === "boolean" || !Number.isFinite(pct) || pct <= 0 || pct >= 100 || Math.abs(Math.round(pct * 10) - pct * 10) > 1e-6))) return json({ error: "할인율은 0보다 크고 100보다 작게, 소수 한 자리까지 적어 주세요" }, 400);
+        const r = (await sbRest("rpc/season_off_rate", { method: "POST", body: JSON.stringify({ p_product_no: no, p_pct: pct === null ? null : Math.round(pct * 10) / 10, p_by_name: authed.name }) })) as Record<string, any> | null;
+        if (r?.err === "nosel") return json({ error: "시즌 오프로 고른 옵션이 없는 상품이에요 — 먼저 체크해 주세요" }, 409);
+        if (!r) return json({ error: "저장하지 못했어요" }, 500);
+        return json({ ok: true, product_no: no, rate: r.rate ? { ...r.rate, pct: Number(r.rate.pct) } : null });
+      }
+      if (action === "soff_list") {
+        const optRows: Record<string, any>[] = [];
+        for (let off = 0; off < 200000; off += 1000) {   // 한 번에 1,000줄까지만 오므로 나눠 읽음
+          const page = ((await sbRest(`season_off_opts?select=product_no,opt,by_name,created_at&order=product_no,opt&limit=1000&offset=${off}`)) ?? []) as Record<string, any>[];
+          optRows.push(...page); if (page.length < 1000) break;
+        }
+        const rateRows = (((await sbRest("season_off_rates?select=product_no,pct,by_name,updated_at&order=product_no&limit=1000")) ?? []) as Record<string, any>[]).map((r) => ({ ...r, pct: Number(r.pct) }));
+        type P = { product_no: number; product_name: string; price: number; supply_price: number; display: string; selling: string; created_date: string | null };
+        let saved = noCache ? null : (await cacheGet("soff:products", 30 * 60 * 1000)) as { at: string; list: P[] } | null;
+        if (!saved || !Array.isArray(saved.list)) {
+          const list: P[] = [];
+          for (let offset = 0; offset < 10000; offset += 100) {
+            const body = await apiGet(`${API_BASE}/admin/products?shop_no=1&limit=100&offset=${offset}&fields=product_no,product_name,price,supply_price,display,selling,created_date`, token);
+            const page = (body.products ?? []) as Record<string, any>[];
+            list.push(...page.map((x) => ({ product_no: Number(x.product_no), product_name: String(x.product_name ?? ""), price: num(x.price), supply_price: num(x.supply_price), display: String(x.display ?? ""), selling: String(x.selling ?? ""), created_date: x.created_date ? String(x.created_date).slice(0, 10) : null })));
+            if (page.length < 100) break;
+          }
+          saved = { at: new Date().toISOString(), list };
+          await cacheSet("soff:products", saved);
+        }
+        const picked = new Set(optRows.map((r) => Number(r.product_no)));
+        const products = saved.list.filter((x) => x.selling === "T" || picked.has(x.product_no)).map((x) => ({ ...x })) as (P & Record<string, unknown>)[];
+        // 중국 사입 상품의 공급가 = 단가(위안) × 250원(종합 판매 데이터·상품 분석과 같은 규칙). 못 읽으면 카페24 공급가 그대로 + 알림
+        let cnCostError: string | null = null;
+        try {
+          const cn = await cnRealCostByProduct(token, noCache);
+          for (const x of products) {
+            const c = cn.get(x.product_no); if (!c || !(Number(c.yuan) > 0)) continue;
+            x.supply_c24 = x.supply_price; x.supply_price = Math.round(Number(c.yuan) * CN_WON_PER_YUAN); x.cost_src = "cn"; x.cn_yuan = Number(c.yuan); x.cn_snames = c.snames;
+            x.cn_price_warn = c.warn(x.supply_price, x.supply_c24 as number);
+          }
+        } catch (e) { cnCostError = "중국 사입 단가를 읽지 못해 카페24 공급가로 계산했어요 — " + String(e).slice(0, 120); }
+        const known = new Set(saved.list.map((x) => x.product_no));
+        return json({ products, products_at: saved.at, opts: optRows, rates: rateRows, gone: [...picked].filter((n) => !known.has(n)), cn_cost_error: cnCostError });
+      }
+      // soff_sales
+      const sd = url.searchParams.get("start_date") ?? "", ed = url.searchParams.get("end_date") ?? "";
+      const okDay = (t: string) => /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(t)) && new Date(t + "T00:00:00Z").toISOString().slice(0, 10) === t;
+      if (!okDay(sd) || !okDay(ed) || sd > ed) return json({ error: "기간이 올바르지 않아요" }, 400);
+      const dayMs = 24 * 3600 * 1000, startMs = Date.parse(sd), span = Math.round((Date.parse(ed) - startMs) / dayMs) + 1;
+      if (span > 62) return json({ error: "기간은 62일까지 고를 수 있어요" }, 400);
+      if (ed > new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)) return json({ error: "오늘보다 뒤의 날짜는 고를 수 없어요" }, 400);
+      const hit = await fromCache(); if (hit) return json(hit);
+      type SRow = { product_no: number; product_name: string; opts: Map<string, Map<number, [number, number]>> };
+      const smap = new Map<number, SRow>();
+      await eachOrder(token, "date_type=order_date&embed=items&fields=order_id,order_date,items", sd, ed, (orders) => {
+        for (const o of orders) {
+          const od = String(o.order_date ?? "").slice(0, 10);
+          const idx = Math.round((Date.parse(od) - startMs) / dayMs);
+          if (!(idx >= 0 && idx < span)) continue;
+          for (const it of (o.items ?? []) as Record<string, unknown>[]) {
+            const no = Number(it.product_no); if (!Number.isInteger(no) || no < 1) continue;
+            let r = smap.get(no);
+            if (!r) { r = { product_no: no, product_name: String(it.product_name ?? ""), opts: new Map() }; smap.set(no, r); }
+            const q = num(it.quantity), canceled = ["C40", "R40"].includes(String(it.order_status ?? ""));
+            const opt = String(it.option_value ?? "").trim() || "단일상품";
+            let m = r.opts.get(opt); if (!m) { m = new Map(); r.opts.set(opt, m); }
+            const cur = m.get(idx) ?? [0, 0]; cur[0] += q; if (canceled) cur[1] += q; m.set(idx, cur);
+          }
+        }
+      });
+      const rows = [...smap.values()].map((r) => ({ product_no: r.product_no, product_name: r.product_name,
+        options: [...r.opts.entries()].map(([option, m]) => ({ option, d: [...m.entries()].sort((a, b) => a[0] - b[0]).map(([i, v]) => [i, v[0], v[1]]) })) }));
+      return await respond({ start_date: sd, end_date: ed, days: span, rows });
+    }
+
     // ── 판매 성과: 기간 판매수량 + 취소·반품완료 수량 + 판매가·공급가 ──
     // rows: [{product_no, product_name, paid_qty(주문수량), order_amount(주문금액),
     //          cancel_qty(취소·반품완료 수량), price(판매가), supply_price(공급가)}]
