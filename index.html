@@ -738,10 +738,16 @@
     .cn-def-ret { display: flex; flex-direction: column; gap: 3px; width: 138px; }
     .cn-def-ret .cn-def-in { width: 100%; box-sizing: border-box; text-align: left; font-size: .74rem; padding: 2px 5px; }
     .cn-def-ret .cn-def-in.has { border-color: #7dd3fc; background: #f0f9ff; }
-    .cn-def-hd { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; font-size: .68rem; color: #6b7280; line-height: 1.3; white-space: nowrap; cursor: pointer; }
-    .cn-def-hd input { width: 18px; height: 18px; accent-color: #15803d; cursor: inherit; }
-    .cn-def-hd.on { color: #15803d; font-weight: 700; }
+    /* 반송 결과 — 교환 완료 / 환불·폐기(2026-12-30, 그 전엔 '처리 완료' 한 칸) */
+    .cn-def-res { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; }
+    .cn-def-hd { display: flex; align-items: center; gap: 4px; font-size: .7rem; color: #6b7280; line-height: 1.3; white-space: nowrap; cursor: pointer; }
+    .cn-def-hd input { width: 16px; height: 16px; accent-color: #15803d; cursor: inherit; flex: none; margin: 0; }
+    .cn-def-hd.void input { accent-color: #4b5563; }
+    .cn-def-hd.on { color: #15803d; font-weight: 800; }
+    .cn-def-hd.void.on { color: #374151; }
+    .cn-def-fu { font-size: .64rem; font-weight: 700; color: #b91c1c; background: #fee2e2; border: 1px solid #fca5a5; border-radius: 99px; padding: 0 7px; white-space: nowrap; cursor: pointer; font-family: inherit; line-height: 1.5; }
     .cn-def-tbl tr.cn-def-ok td, .cn-def-tbl tr.cn-def-rec.cn-def-ok td { background: #f0fdf4; }
+    .cn-def-tbl tr.cn-def-void td, .cn-def-tbl tr.cn-def-rec.cn-def-void td { background: #f3f4f6; }
     .cn-def-tbl tr.cn-def-rec td { background: #fff; border-top: 1px dashed #eef0f4; padding-top: 4px; padding-bottom: 4px; }
     .cn-def-tbl tr.cn-def-opt td { border-top: 1px solid #e5e7eb; }
     .cn-tbl .cn-shiptag { display: inline-block; max-width: 100%; font-size: .64rem; line-height: 1.5; color: #4f46e5; background: #eef2ff; border-radius: 9px; padding: 0 7px; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
@@ -1869,7 +1875,7 @@
         <div id="cn-mg-list"></div>
       </div>
       <div id="cn-pane-defect" class="cn-pane" style="display:none;">
-        <div class="cn-help"><span class="cn-help-k">불량 = 반송 대기 + 살림 + 반송 완료 + 상태 미정</span><span class="cn-help-k">불량률 = 불량 ÷ 검수 완료 수량</span><span class="cn-help-k">살린 비율 = 살림 ÷ 상태를 정한 불량</span><details><summary>사용법</summary><ul><li><b>반송 일자 · 송장 번호</b>: 기록 줄의 칸에 바로 적거나, 줄 앞을 체크하고 표 위 파란 줄에서 <b>한 번에</b> 넣어요 · <b>처리 완료</b>: 다 끝난 기록에 체크(다시 누르면 풀림)</li><li>검수에서 나온 <b>불량 수량</b>을 적고, 그 불량을 <b>반송 대기</b>(중국으로 보낼 것) · <b>살림</b>(고쳐서·그대로 판매) · <b>반송 완료</b>(보냄)로 나눠 적는 곳이에요 — 아직 모르는 수량은 <b>상태 미정</b>으로 보여요</li><li><b>표에서 바로 적기</b>: 옵션 아래 기록 줄의 숫자 칸에 적고 칸을 벗어나거나 Enter면 저장(Esc = 취소) · 반송을 보냈으면 반송 대기 칸 아래 [완료로 →]</li><li><b>기록일 12/04부터</b>의 기록만 보여요 · 검수 완료 수량 = 12/04 이후 검수 완료한 입고의 실입고 합</li><li><b>불량 반송 적기</b>에서 상품을 찾아 고르고(입고 엑셀에 있는 상품) 옵션·불량 수량 · 잘못 적었으면 [지우기]</li><li>상품별 · 날짜별(기록일) · 담당자별 · 상태별 보기 · 엑셀은 보이는 대로 저장</li></ul></details></div>
+        <div class="cn-help"><span class="cn-help-k">불량 = 반송 대기 + 살림 + 반송 완료 + 상태 미정</span><span class="cn-help-k">불량률 = 불량 ÷ 검수 완료 수량</span><span class="cn-help-k">살린 비율 = 살림 ÷ 상태를 정한 불량</span><details><summary>사용법</summary><ul><li><b>반송 일자 · 송장 번호</b>: 기록 줄의 칸에 바로 적거나, 줄 앞을 체크하고 표 위 파란 줄에서 <b>한 번에</b> 넣어요 · <b>반송 결과</b>: 돌려보낸 불량이 어떻게 끝났는지 하나에 체크 — <b>교환 완료</b>(바꾼 물건이 들어옴) / <b>환불/폐기</b>(더 들어오지 않음) · 다시 누르면 풀림</li><li><b>입고 검수 › 추후 체크와 다른 점</b>: 입고할 때 <b>덜 오거나 잘못 온</b> 수량은 추후 체크에서 상태를 골라요 — <b>입고 예정 수량은 거기서만</b> 바뀌어요. 여기는 <b>들어온 뒤 불량이라 돌려보낸</b> 물건의 기록이라 결과를 체크해도 입고 예정 수량은 그대로예요(두 곳에서 두 번 빠지지 않게). 같은 옵션이 추후 체크에도 남아 있으면 결과 칸에 빨간 표시가 보여요</li><li>검수에서 나온 <b>불량 수량</b>을 적고, 그 불량을 <b>반송 대기</b>(중국으로 보낼 것) · <b>살림</b>(고쳐서·그대로 판매) · <b>반송 완료</b>(보냄)로 나눠 적는 곳이에요 — 아직 모르는 수량은 <b>상태 미정</b>으로 보여요</li><li><b>표에서 바로 적기</b>: 옵션 아래 기록 줄의 숫자 칸에 적고 칸을 벗어나거나 Enter면 저장(Esc = 취소) · 반송을 보냈으면 반송 대기 칸 아래 [완료로 →]</li><li><b>기록일 12/04부터</b>의 기록만 보여요 · 검수 완료 수량 = 12/04 이후 검수 완료한 입고의 실입고 합</li><li><b>불량 반송 적기</b>에서 상품을 찾아 고르고(입고 엑셀에 있는 상품) 옵션·불량 수량 · 잘못 적었으면 [지우기]</li><li>상품별 · 날짜별(기록일) · 담당자별 · 상태별 보기 · 엑셀은 보이는 대로 저장</li></ul></details></div>
         <div id="cn-def-summary" style="margin-bottom:10px;"></div>
         <div id="cn-def-form" style="margin-bottom:12px;"></div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -12014,6 +12020,9 @@ async function cnMgAskCopy() {
 //    · 살린 비율 = 살림 ÷ 상태를 정한 수량(반송 대기 + 살림 + 반송 완료) — 상태 미정은 빠짐.
 //    · 예전 '반송 수량'(qty)은 12/04 전 기록에만 남음(화면에 안 보임). 상품별 현황 탭의 '불량 반송' 칸(cnDefectMap) = 반송(대기 + 완료), 예전 줄은 qty.
 // ── 2026-12-29 대표 요청: 반송 일자(ret_on)·반송 송장 번호(ret_no)·처리 완료(handled_at/by) 칸, 여러 줄 체크해 한 번에 넣기, '상태별' 보기.
+//    · 2026-12-30 대표 요청: '처리 완료' 한 칸 → **반송 결과 둘**(handled_kind) — 교환 완료(exch, 바꾼 물건이 들어옴) / 환불·폐기(void, 더 안 들어옴). 한 기록에 하나만.
+//      이 칸은 **기록만** — 입고 예정 수량은 입고 검수 › 추후 체크 상태(cn_fu_status)로만 바뀐다(불량 반송분은 실입고로 이미 센 물건이라 입고 예정에 들어 있지 않음. 두 곳에서 두 번 빠지지 않게).
+//      같은 옵션이 추후 체크에 '덜 온 수량'으로 남아 있으면(cnDefFuMap) 결과 칸에 빨간 표시 + 결과를 체크할 때 한 번 물어본다.
 //    · found_on 은 화면 글자를 '반송일' → **'기록일'**로 바꿈(적을 때 오늘 날짜가 들어가던 칸 — 실제 반송한 날이 아님). 반송 일자로 옮겨 채우지 않음.
 //    · 저장은 서버 cn_defect_ret {ids, 보낸 칸만} 하나로(한 줄도 여러 줄도, 전부 되거나 전부 안 되거나). 수량을 반송 완료로 옮기는 것은 체크했을 때만(to_done).
 //    · 상태별: 한 기록의 수량이 여러 상태로 나뉘어 있으면 그 상태마다 한 번씩 보임(묶음 머리의 수량 = 그 상태 수량만).
@@ -12036,6 +12045,24 @@ const cnDefUndec = x => cnDefNoDef(x) ? 0 : Math.max(0, Number(x.defect_qty) - c
 const CN_DEF_STG = [...CN_DEF_ST, ['undec', '상태 미정', '#b45309']];
 const cnDefStN = (x, k) => k === 'undec' ? cnDefUndec(x) : cnDefN(x[k]);
 const cnDefInSt = (x, k) => cnDefStN(x, k) > 0 || (k === 'undec' && cnDefNoDef(x));
+// 반송 결과(2026-12-30) — '' = 아직 / exch = 교환 완료 / void = 환불·폐기. 12-29에 '처리 완료'로 체크한 줄은 교환 완료(서버·DB도 같은 규칙)
+const CN_DEF_RES = { exch: '교환 완료', void: '환불/폐기' };
+const cnDefRes = x => x && x.handled_at ? (x.handled_kind === 'void' ? 'void' : 'exch') : '';
+const cnDefResN = (L, k) => L.filter(x => cnDefRes(x) === k).length;
+const cnDefRowCls = x => ({ exch: ' cn-def-ok', void: ' cn-def-void' })[cnDefRes(x)] || '';
+// 같은 옵션(품번·색·사이즈)이 입고 검수 › 추후 체크에 '덜 온 수량'으로 남아 있는 것 — 옵션 키 → {n: 덜 온 수량, st: 상태 이름들}. 표를 그릴 때마다 새로 셈(추후 체크 상태가 바뀌면 바로 반영)
+function cnDefFuMap() {
+  const m = new Map();
+  for (const l of ((cnState.data || {}).lines || [])) { if (l.swap_of) continue; const n = cnFuLeft(l); if (!(n > 0)) continue; const k = cnLKey(l), e = m.get(k) || { n: 0, st: new Set() }; e.n += n; e.st.add(cnFuStName(l.fu_status) || '상태 미정'); m.set(k, e); }
+  return m;
+}
+const cnDefFuTxt = e => `덜 온 ${fmt(e.n)}장(${[...e.st].join('·')})`;
+function cnDefFuAsk(rows, kind) {   // 결과를 체크하기 전 — 추후 체크에도 있는 옵션이면 한 번 물어봄(값을 대신 바꾸지는 않는다)
+  const m = cnDefFuMap(), hit = new Map(); for (const x of rows) { const e = m.get(cnLKey(x)); if (e) hit.set(cnLKey(x), `${x.sname} ${[cnColorCanon(x.sname, x.color, x.size), cnSizeCanon(x.sname, x.size)].filter(Boolean).join(' / ') || '단일'} — ${cnDefFuTxt(e)}`); }
+  if (!hit.size) return true;
+  const L = [...hit.values()];
+  return confirm(`이 옵션은 입고 검수 › 추후 체크에도 남아 있어요.\n${L.slice(0, 8).map(t => '· ' + t).join('\n')}${L.length > 8 ? `\n· 외 ${L.length - 8}개` : ''}\n\n잘못 온·덜 온 물건이면 추후 체크에서 상태(교환완료·중국 환불·폐기)를 골라야 입고 예정 수량이 바뀌어요.\n여기 표시는 '들어온 뒤 불량이라 돌려보낸 물건'의 기록이고, 입고 예정 수량은 바꾸지 않아요.\n\n이 불량 기록에 '${CN_DEF_RES[kind]}'로 표시할까요?`);
+}
 function cnDefSetView(v) { cnDefState.view = v; if (v === 'st') cnDefState.undec = false; else cnDefState.st = ''; cnDefList(); }
 function cnDefSetPeriod(v) { cnDefState.period = v; cnDefState.date = ''; cnDefList(); }   // 기간을 바꾸면 고른 날짜는 풂
 function cnDefPick(k, v) { cnDefState[k] = v; cnDefList(); }
@@ -12051,7 +12078,7 @@ function cnDefPicksHtml() {   // 날짜·담당자 펼치기 목록 — 기록�
   return `<select aria-label="날짜 고르기" onchange="cnDefPick('date', this.value)" style="${sel}"><option value="">기록일 전체</option>${dates.map(d => `<option value="${d}"${cnDefState.date === d ? ' selected' : ''}>${md(d)} · ${cnt(x => String(x.found_on || ''), d)}건</option>`).join('')}</select>
     <select aria-label="담당자 고르기" onchange="cnDefPick('who', this.value)" style="${sel}"><option value="">담당자 전체</option>${names.map(n => `<option value="${escHtml(n)}"${cnDefState.who === n ? ' selected' : ''}>${escHtml(n)} · ${cnt(x => x.created_by_name || '(이름 없음)', n)}건</option>`).join('')}</select>
     <select aria-label="반송 일자로 고르기" onchange="cnDefPick('ret', this.value)" style="${sel}"><option value="">반송 일자 전체</option><option value="none"${cnDefState.ret === 'none' ? ' selected' : ''}>아직 안 적음 · ${L.filter(x => !x.ret_on).length}건</option>${[...new Set(L.map(x => x.ret_on).filter(Boolean))].sort().reverse().map(d => `<option value="${d}"${cnDefState.ret === d ? ' selected' : ''}>${md(d)} · ${L.filter(x => x.ret_on === d).length}건</option>`).join('')}</select>
-    <span class="qp">${[['', '처리 전·완료 모두'], ['no', `처리 전 ${L.filter(x => !x.handled_at).length}`], ['yes', `처리 완료 ${L.filter(x => x.handled_at).length}`]].map(([k, l]) => `<button class="${cnDefState.hd === k ? 'active' : ''}" aria-pressed="${cnDefState.hd === k}" onclick="cnDefPick('hd','${k}')">${l}</button>`).join('')}</span>
+    <span class="qp">${[['', '반송 결과 모두'], ['no', `결과 전 ${cnDefResN(L, '')}`], ['exch', `교환 완료 ${cnDefResN(L, 'exch')}`], ['void', `환불/폐기 ${cnDefResN(L, 'void')}`]].map(([k, l]) => `<button class="${cnDefState.hd === k ? 'active' : ''}" aria-pressed="${cnDefState.hd === k}" onclick="cnDefPick('hd','${k}')">${l}</button>`).join('')}</span>
     ${cnDefState.view === 'st' ? `<span class="qp">${[['', '모든 상태'], ...CN_DEF_STG].map(([k, l]) => `<button class="${cnDefState.st === k ? 'active' : ''}" aria-pressed="${cnDefState.st === k}" onclick="cnDefPick('st','${k}')">${l}${k ? ' ' + fmt(L.reduce((t, x) => t + cnDefStN(x, k), 0)) + '장' : ''}</button>`).join('')}</span>` : ''}
     ${cnDefState.view !== 'st' && (nUn || cnDefState.undec) ? `<span class="qp"><button class="${cnDefState.undec ? 'active' : ''}" aria-pressed="${cnDefState.undec}" onclick="cnDefState.undec=!cnDefState.undec;cnDefList()" style="${cnDefState.undec ? '' : 'color:#b45309;'}">상태 미정 ${nUn}</button></span>` : ''}
     ${cnDefState.date || cnDefState.who || cnDefState.undec || cnDefState.st || cnDefState.ret || cnDefState.hd ? `<button class="toggle-btn" style="font-size:.72rem;padding:3px 9px;" onclick="cnDefState.date='';cnDefState.who='';cnDefState.undec=false;cnDefState.st='';cnDefState.ret='';cnDefState.hd='';cnDefList()">고른 것 풀기</button>` : ''}`;
@@ -12065,7 +12092,7 @@ function cnDefRecs() {   // 날짜별·담당자별 보기의 기록 줄 — 기
     && (!pw || (x.created_by_name || '(이름 없음)') === pw)
     && (!cnDefState.undec || cnDefUndec(x) > 0 || cnDefNoDef(x))
     && (!cnDefState.ret || (cnDefState.ret === 'none' ? !x.ret_on : x.ret_on === cnDefState.ret))
-    && (!cnDefState.hd || (cnDefState.hd === 'yes') === !!x.handled_at)
+    && (!cnDefState.hd || cnDefRes(x) === (cnDefState.hd === 'no' ? '' : cnDefState.hd))
     && (!cnDefState.st || cnDefInSt(x, cnDefState.st))
     && (!q || [x.sname, x.color, x.size, x.note, x.created_by_name, x.ret_no].some(v => String(v || '').toLowerCase().includes(q))));
 }
@@ -12125,10 +12152,12 @@ function cnDefRetHtml(x, canEdit) {
   return `<div class="cn-def-ret"><input class="cn-def-in${on ? ' has' : ''}" type="date" min="2026-01-01" max="${cnDefRetMax()}" data-id="${id}" data-f="ret_on" data-v="${escHtml(on)}" value="${escHtml(on)}" aria-label="${escHtml(x.sname)} 반송 일자" title="반송 일자 — 고르면 저장, 지우면 비워져요" onchange="cnDefRetWait(this)" onblur="cnDefRetCommit(this)" onkeydown="if(event.key==='Enter')this.blur()" />
     <input class="cn-def-in${no ? ' has' : ''}" type="text" maxlength="60" data-id="${id}" data-f="ret_no" data-v="${escHtml(no)}" value="${escHtml(no)}" placeholder="송장 번호" aria-label="${escHtml(x.sname)} 반송 송장 번호" title="${no ? escHtml(no) : '반송 송장 번호 — 적고 칸을 벗어나거나 Enter면 저장'}" onblur="cnDefRetCommit(this)" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur()}else if(event.key==='Escape'){this.value=this.dataset.v;this.blur()}" />${warn}</div>`;
 }
-function cnDefHdHtml(x, canEdit) {
-  const on = !!x.handled_at, who = on ? `${x.handled_by_name || ''} ${cnDefMD(cnKstDay(x.handled_at))}` : '';
-  if (!canEdit) return on ? `<span class="cn-def-hd on" style="cursor:default;">✓ 완료<span class="cn-sub">${escHtml(who)}</span></span>` : '<span style="color:#9ca3af;">—</span>';
-  return `<label class="cn-def-hd${on ? ' on' : ''}" title="${on ? escHtml(kstDT(x.handled_at)) + ' — 다시 누르면 풀려요' : '다 끝난 기록이면 체크해 주세요'}"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${escHtml(x.sname)} 처리 완료" onchange="cnDefHandled(this,${Number(x.id)})" />${on ? `완료<span class="cn-sub">${escHtml(who)}</span>` : ''}</label>`;
+function cnDefHdHtml(x, canEdit, fuM) {   // 반송 결과 칸 — 교환 완료 / 환불·폐기 중 하나(다시 누르면 풀림)
+  const r = cnDefRes(x), who = r ? `${x.handled_by_name || ''} ${cnDefMD(cnKstDay(x.handled_at))}`.trim() : '', fu = fuM && fuM.get(cnLKey(x));
+  const fuH = fu ? `<button type="button" class="cn-def-fu" onclick="cnFuState.open = true; cnSetTab('check')" title="같은 옵션이 입고 검수 › 추후 체크에 ${escHtml(cnDefFuTxt(fu))}으로 남아 있어요.\n입고 예정 수량은 추후 체크 상태로만 바뀌어요 — 여기 결과 표시는 기록만이에요.\n누르면 추후 체크로 가요."><i class="fa-solid fa-flag"></i> 추후 체크 ${fmt(fu.n)}장</button>` : '';
+  if (!canEdit) return `<span class="cn-def-res">${r ? `<span class="cn-def-hd on${r === 'void' ? ' void' : ''}" style="cursor:default;">✓ ${CN_DEF_RES[r]}</span><span class="cn-sub">${escHtml(who)}</span>` : '<span style="color:#9ca3af;">—</span>'}${fuH}</span>`;
+  const one = (k, tip) => `<label class="cn-def-hd${k === 'void' ? ' void' : ''}${r === k ? ' on' : ''}" title="${r === k ? escHtml(`${x.handled_by_name || ''} ${kstDT(x.handled_at)}`.trim()) + ' — 다시 누르면 풀려요' : tip}"><input type="checkbox" ${r === k ? 'checked' : ''} aria-label="${escHtml(x.sname)} ${CN_DEF_RES[k]}" onchange="cnDefHandled(this,${Number(x.id)},'${k}')" />${CN_DEF_RES[k]}</label>`;
+  return `<span class="cn-def-res">${one('exch', '바꾼 물건이 들어왔으면 체크해 주세요')}${one('void', '교환 없이 끝났으면(환불받았거나 더 들어오지 않음) 체크해 주세요')}${who ? `<span class="cn-sub">${escHtml(who)}</span>` : ''}${fuH}</span>`;
 }
 // 저장 — 한 줄도 여러 줄도(서버가 한 번에). 보낸 칸만 바뀜. 실패하면 화면을 저장된 값으로 되돌림
 async function cnDefRetPost(ids, patch) {
@@ -12150,7 +12179,12 @@ function cnDefRetCommit(el) {
   el._done = true; el.style.opacity = '.55';
   return cnDefRetPost([Number(el.dataset.id)], { [f]: v || null });
 }
-function cnDefHandled(el, id) { el.disabled = true; return cnDefRetPost([id], { handled: el.checked }); }
+function cnDefHandled(el, id, kind) {   // 체크 = 그 결과로(다른 결과였으면 바뀜), 체크 풀기 = 결과 없음
+  const x = ((cnState.data || {}).defects || []).find(v => v.id === id), res = el.checked ? kind : null;
+  if (res && x && !cnDefFuAsk([x], res)) { el.checked = false; return false; }
+  el.closest('.cn-def-res').querySelectorAll('input').forEach(i => { i.disabled = true; });
+  return cnDefRetPost([id], { result: res });
+}
 /* 여러 줄 고르기 — 고른 것(cnDefState.sel)은 표를 다시 그려도 남고, 찾기·칩으로 안 보이게 된 줄은 세지도 바꾸지도 않는다 */
 const cnDefVis = () => cnDefState.view === 'prod' ? cnDefFiltered().flatMap(e => e.list) : cnDefRecs();
 const cnDefCk = x => `<input type="checkbox" class="cn-def-ck" data-id="${Number(x.id)}" ${cnDefState.sel.has(x.id) ? 'checked' : ''} aria-label="${escHtml([x.sname, x.color, x.size].filter(Boolean).join(' '))} 고르기" onchange="cnDefSelOne(this)" />`;
@@ -12174,9 +12208,9 @@ function cnDefBar(n) {
     송장 번호 <input type="text" maxlength="60" aria-label="고른 줄에 넣을 반송 송장 번호" placeholder="비우면 그대로" value="${escHtml(b.no)}" oninput="cnDefState.bulk.no=this.value" style="${inp}width:140px;" />
     <label style="font-weight:600;" title="고른 줄의 반송 대기·상태 미정 수량을 모두 반송 완료로 옮겨요(살림은 그대로)"><input type="checkbox" ${b.done ? 'checked' : ''} onchange="cnDefState.bulk.done=this.checked" /> 수량도 반송 완료로</label>
     ${btn('cnDefBulk()', '고른 줄에 한 번에 넣기', 'background:#0369a1;color:#fff;border-color:#0369a1;font-weight:800;', '적은 칸만 바꿔요 — 비운 칸은 그대로 둬요')}</span>
-    <span style="margin-left:auto;display:inline-flex;gap:6px;">${btn('cnDefBulk(true)', '<i class="fa-solid fa-check"></i> 처리 완료', 'color:#15803d;font-weight:800;', '고른 줄을 처리 완료로 체크해요')}${btn('cnDefBulk(false)', '처리 완료 풀기', 'color:#6b7280;', '고른 줄의 처리 완료를 풀어요')}</span></div>`;
+    <span style="margin-left:auto;display:inline-flex;gap:6px;">${btn("cnDefBulk('exch')", '<i class="fa-solid fa-check"></i> 교환 완료', 'color:#15803d;font-weight:800;', '고른 줄을 교환 완료(바꾼 물건이 들어옴)로 표시해요')}${btn("cnDefBulk('void')", '환불/폐기', 'color:#374151;font-weight:800;', '고른 줄을 환불/폐기(더 들어오지 않음)로 표시해요')}${btn("cnDefBulk('')", '결과 풀기', 'color:#6b7280;', '고른 줄의 교환 완료·환불/폐기 표시를 풀어요')}</span></div>`;
 }
-async function cnDefBulk(handled) {   // 값 없이 부르면 = 반송 일자·송장 번호(+수량) 한 번에 넣기, true/false = 처리 완료 체크/풀기
+async function cnDefBulk(handled) {   // 값 없이 부르면 = 반송 일자·송장 번호(+수량) 한 번에 넣기, 'exch'/'void' = 반송 결과 표시, '' = 결과 풀기
   if (cnDefState.busy) return;
   const rows = cnDefVis().filter(x => cnDefState.sel.has(x.id)), b = cnDefState.bulk; if (!rows.length) return;
   if (rows.length > 500) { showToast('한 번에 500줄까지 할 수 있어요'); return; }
@@ -12198,9 +12232,14 @@ async function cnDefBulk(handled) {   // 값 없이 부르면 = 반송 일자·�
     if (!confirm(`고른 ${rows.length}줄에 넣을까요?\n(${ns.slice(0, 12).join(', ')}${ns.length > 12 ? ` 외 ${ns.length - 12}개` : ''})\n\n${L.join('\n')}`)) return;
     msg = `${fmt(rows.length)}줄에 넣었어요`;
   } else {
-    const n = rows.filter(x => !!x.handled_at !== handled).length; if (!n) { showToast(handled ? '고른 줄은 이미 모두 처리 완료예요' : '고른 줄에 처리 완료가 없어요'); return; }
-    if (!handled && !confirm(`고른 줄 중 ${n}줄의 '처리 완료'를 풀까요?`)) return;
-    patch.handled = handled; msg = handled ? `${fmt(n)}줄을 처리 완료로 했어요` : `${fmt(n)}줄의 처리 완료를 풀었어요`;
+    const lab = CN_DEF_RES[handled], ch = rows.filter(x => cnDefRes(x) !== handled), n = ch.length;
+    if (!n) { showToast(handled ? `고른 줄은 이미 모두 '${lab}'예요` : '고른 줄에 교환 완료·환불/폐기 표시가 없어요'); return; }
+    if (handled) {
+      const sw = ch.filter(x => cnDefRes(x)).length, ns = [...new Set(ch.map(x => x.sname))];
+      if (!confirm(`고른 줄 중 ${n}줄을 '${lab}'(${handled === 'exch' ? '바꾼 물건이 들어옴' : '더 들어오지 않음'})로 표시할까요?\n(${ns.slice(0, 12).join(', ')}${ns.length > 12 ? ` 외 ${ns.length - 12}개` : ''})${sw ? `\n\n이 중 ${sw}줄은 지금 '${CN_DEF_RES[handled === 'exch' ? 'void' : 'exch']}'예요 — '${lab}'로 바뀌어요.` : ''}`)) return;
+      if (!cnDefFuAsk(ch, handled)) return;
+    } else if (!confirm(`고른 줄 중 ${n}줄의 결과 표시(교환 완료 ${cnDefResN(ch, 'exch')}줄 · 환불/폐기 ${cnDefResN(ch, 'void')}줄)를 풀까요?`)) return;
+    patch.result = handled || null; msg = handled ? `${fmt(n)}줄을 '${lab}'로 표시했어요` : `${fmt(n)}줄의 결과 표시를 풀었어요`;
   }
   cnDefState.busy = true; cnDefSelPaint();
   const ids = rows.map(x => x.id); let ok = false;
@@ -12219,7 +12258,7 @@ function cnDefQtyCheck(ds, sts) {   // 화면 검사(서버도 같은 규칙) �
 const cnDefDelBtn = (x, canEdit) => canEdit ? `<button class="toggle-btn" style="font-size:.64rem;padding:0 7px;" onclick="cnDefDel(${Number(x.id)})" title="이 기록 지우기">지우기</button>` : '';
 function cnDefRecList() {
   const d = cnState.data || {}, byDate = cnDefState.view === 'date', bySt = cnDefState.view === 'st', canEdit = cnCanDisc(), shipOf = new Map((d.ships || []).map(x => [x.id, x]));
-  const recs = cnDefRecs();
+  const recs = cnDefRecs(), fuM = cnDefFuMap();
   if (!recs.length) { $('cn-def-list').innerHTML = `<div class="empty-state"><p>${cnDefAll().length ? '조건에 맞는 불량 반송 기록이 없어요 — 기간이나 찾는 말을 바꿔 보세요.' : `아직 적은 불량 반송이 없어요(기록일 ${cnDefMD(CN_DEF_FROM)}부터).`}</p></div>`; return; }
   const WD = '일월화수목금토', md = v => { const t = String(v || ''); return t ? `${Number(t.slice(5, 7))}/${Number(t.slice(8, 10))}(${WD[new Date(t.slice(0, 10) + 'T00:00:00Z').getUTCDay()]})` : '날짜 없음'; };
   const groups = new Map();
@@ -12230,22 +12269,22 @@ function cnDefRecList() {
   const byRec = (a, b) => String(b.found_on || '').localeCompare(String(a.found_on || '')) || String(b.created_at || '').localeCompare(String(a.created_at || ''));
   const nProd = new Set(recs.map(x => x.sname)).size;
   const sumLine = L => { const un = sum(L, cnDefUndec); return `불량 <b style="color:#b91c1c;">${fmt(sD(L))}장</b> · ${CN_DEF_ST.map(([f, l, c]) => `${l} <b style="color:${c};">${fmt(sum(L, x => cnDefN(x[f])))}</b>`).join(' · ')}${un ? ` · <span style="color:#b45309;">상태 미정 ${fmt(un)}</span>` : ''}`; };
-  let html = `<div style="font-size:.76rem;color:#4b5563;margin-bottom:6px;">기록 <b>${fmt(recs.length)}줄</b> · ${sumLine(recs)} · 상품 ${fmt(nProd)}개 · 처리 완료 ${fmt(recs.filter(x => x.handled_at).length)}줄${bySt ? '' : ` · ${byDate ? `날짜 ${fmt(keys.length)}일` : `담당자 ${fmt(keys.length)}명`}`} <span style="color:#6b7280;">(${bySt ? '한 기록이 여러 상태로 나뉘면 상태마다 보여요' : byDate ? '기록일 기준' : '기록한 사람 기준'})</span>${canEdit ? ' · <span style="color:#6b7280;">칸에 바로 적으면 저장돼요</span>' : ''}</div>${canEdit ? cnDefBar(recs.length) : ''}
-    <div class="table-wrap"><table class="cn-tbl cn-def-tbl" style="width:100%;font-size:.8rem;"><thead><tr>${canEdit ? '<th style="width:30px;"></th>' : ''}${byDate ? '' : '<th>기록일</th>'}<th style="text-align:left;">품번 / 옵션</th><th>불량</th>${CN_DEF_ST.map(([, l]) => `<th>${l}</th>`).join('')}<th style="text-align:left;">반송 일자 · 송장 번호</th><th>처리 완료</th><th style="text-align:left;">입고 · 불량 내용</th>${byDate || bySt ? '<th>기록한 사람</th>' : ''}${canEdit ? '<th></th>' : ''}</tr></thead><tbody>`;
+  let html = `<div style="font-size:.76rem;color:#4b5563;margin-bottom:6px;">기록 <b>${fmt(recs.length)}줄</b> · ${sumLine(recs)} · 상품 ${fmt(nProd)}개 · 교환 완료 ${fmt(cnDefResN(recs, 'exch'))}줄 · 환불/폐기 ${fmt(cnDefResN(recs, 'void'))}줄${bySt ? '' : ` · ${byDate ? `날짜 ${fmt(keys.length)}일` : `담당자 ${fmt(keys.length)}명`}`} <span style="color:#6b7280;">(${bySt ? '한 기록이 여러 상태로 나뉘면 상태마다 보여요' : byDate ? '기록일 기준' : '기록한 사람 기준'})</span>${canEdit ? ' · <span style="color:#6b7280;">칸에 바로 적으면 저장돼요</span>' : ''}</div>${canEdit ? cnDefBar(recs.length) : ''}
+    <div class="table-wrap"><table class="cn-tbl cn-def-tbl" style="width:100%;font-size:.8rem;"><thead><tr>${canEdit ? '<th style="width:30px;"></th>' : ''}${byDate ? '' : '<th>기록일</th>'}<th style="text-align:left;">품번 / 옵션</th><th>불량</th>${CN_DEF_ST.map(([, l]) => `<th>${l}</th>`).join('')}<th style="text-align:left;">반송 일자 · 송장 번호</th><th style="text-align:left;" title="돌려보낸 불량이 어떻게 끝났는지 — 교환 완료(바꾼 물건이 들어옴) / 환불·폐기(더 들어오지 않음). 기록만 남고 입고 예정 수량은 바뀌지 않아요">반송 결과</th><th style="text-align:left;">입고 · 불량 내용</th>${byDate || bySt ? '<th>기록한 사람</th>' : ''}${canEdit ? '<th></th>' : ''}</tr></thead><tbody>`;
   const cols = 9 + (bySt ? 1 : 0) + (canEdit ? 2 : 0);
   for (const k of keys) {
     const L = groups.get(k).sort(byRec), prods = new Set(L.map(x => x.sname)).size;
     const dates = L.map(x => String(x.found_on || '')).filter(Boolean).sort();
     const sg = bySt ? CN_DEF_STG.find(s => s[0] === k) : null, sgN = sg ? sum(L, x => cnDefStN(x, k)) : 0;
     html += `<tr style="background:#f8f9ff;"><td colspan="${cols}" style="text-align:left;">${canEdit && L.length ? cnDefGrpCk(L, sg ? sg[1] : byDate ? md(k) : k) : ''}<b style="color:${sg ? sg[2] : '#1e1b4b'};">${sg ? `${sg[1]} ${fmt(sgN)}장` : byDate ? md(k) : escHtml(k)}</b>
-      <span style="font-size:.74rem;color:#4b5563;margin-left:8px;">${fmt(L.length)}건${sg ? (L.length ? ` · 처리 완료 ${fmt(L.filter(x => x.handled_at).length)}건` : ' — 해당하는 기록이 없어요') : ` · ${sumLine(L)}`}${L.length ? ` · 상품 ${fmt(prods)}개` : ''}${!byDate && dates.length ? ` · ${md(dates[0])}${dates.length > 1 && dates[dates.length - 1] !== dates[0] ? ' ~ ' + md(dates[dates.length - 1]) : ''}` : ''}</span></td></tr>`;
+      <span style="font-size:.74rem;color:#4b5563;margin-left:8px;">${fmt(L.length)}건${sg ? (L.length ? ` · 교환 완료 ${fmt(cnDefResN(L, 'exch'))}건 · 환불/폐기 ${fmt(cnDefResN(L, 'void'))}건` : ' — 해당하는 기록이 없어요') : ` · ${sumLine(L)}`}${L.length ? ` · 상품 ${fmt(prods)}개` : ''}${!byDate && dates.length ? ` · ${md(dates[0])}${dates.length > 1 && dates[dates.length - 1] !== dates[0] ? ' ~ ' + md(dates[dates.length - 1]) : ''}` : ''}</span></td></tr>`;
     for (const x of L) {
       const sh = x.shipment_id ? shipOf.get(x.shipment_id) : null;
-      html += `<tr${x.handled_at ? ' class="cn-def-ok"' : ''}>${canEdit ? `<td>${cnDefCk(x)}</td>` : ''}${byDate ? '' : `<td style="white-space:nowrap;">${md(x.found_on)}</td>`}
+      html += `<tr class="${cnDefRowCls(x).trim()}">${canEdit ? `<td>${cnDefCk(x)}</td>` : ''}${byDate ? '' : `<td style="white-space:nowrap;">${md(x.found_on)}</td>`}
         <td style="text-align:left;"><div style="display:flex;align-items:center;gap:8px;">${cnThumbHtml(x.sname)}<div><b>${escHtml(x.sname)}</b><div class="cn-sub">${escHtml([cnColorCanon(x.sname, x.color, x.size), cnSizeCanon(x.sname, x.size)].filter(Boolean).join(' / ') || '단일')}</div></div></div></td>
         <td class="cn-def-c">${cnDefInp(x, 'defect_qty', canEdit)}${cnDefUndecTag(cnDefUndec(x))}</td>
         ${CN_DEF_ST.map(([f]) => `<td class="cn-def-c${bySt && f === k ? ' cn-def-here' : ''}">${cnDefInp(x, f, canEdit)}${f === 'wait_qty' ? cnDefMoveBtn(x, canEdit) : ''}</td>`).join('')}
-        <td style="text-align:left;">${cnDefRetHtml(x, canEdit)}</td><td style="text-align:center;">${cnDefHdHtml(x, canEdit)}</td>
+        <td style="text-align:left;">${cnDefRetHtml(x, canEdit)}</td><td style="text-align:left;">${cnDefHdHtml(x, canEdit, fuM)}</td>
         <td style="text-align:left;white-space:normal;min-width:110px;">${sh ? `<div class="cn-sub">${escHtml(sh.title || '')}</div>` : ''}${x.note ? escHtml(x.note) : (sh ? '' : '<span style="color:#6b7280;">—</span>')}</td>
         ${byDate || bySt ? `<td style="white-space:nowrap;" title="${escHtml(kstDT(x.created_at))}">${escHtml(x.created_by_name || '')}</td>` : ''}
         ${canEdit ? `<td>${cnDefDelBtn(x, canEdit)}</td>` : ''}</tr>`;
@@ -12305,7 +12344,7 @@ function cnDefTiles() {   // 위 요약·칩만 — 적는 칸은 건드리지 �
     + admgrTile('불량률', s.done ? cnDefRateHtml(s.defect, s.done) + `<div>${sub('불량 ÷ 검수 완료 수량')}</div>` : sub('검수 완료한 입고 없음'), false)
     + stTile(CN_DEF_ST[0], s.wait) + stTile(CN_DEF_ST[1], s.saved) + stTile(CN_DEF_ST[2], s.rdone)
     + admgrTile(admgrDot('#15803d') + '살린 비율', cnDefSaveHtml(s) + `<div>${sub(s.wait + s.saved + s.rdone ? '살림 ÷ 상태를 정한 불량' : '상태를 적으면 보여요')}</div>`, false)
-    + admgrTile(admgrDot('#15803d') + '처리 완료', `${fmt(all.filter(x => x.handled_at).length)}줄 ${sub(`처리 전 ${fmt(all.filter(x => !x.handled_at).length)}줄`)}`, false)
+    + admgrTile(admgrDot('#15803d') + '반송 결과', `교환 완료 ${fmt(cnDefResN(all, 'exch'))}줄 ${sub(`환불/폐기 ${fmt(cnDefResN(all, 'void'))}줄 · 결과 전 ${fmt(cnDefResN(all, ''))}줄`)}`, false)
     + admgrTile('불량 상품', `${fmt(defProds.size)}개 ${sub(`${fmt(defOpts.length)}옵션`)}`, false)}</div>`;
   $('cn-def-chips').innerHTML = [['has', `불량 있음 ${defOpts.length}`], ['all', '전체']].map(([k, label]) => `<button class="${cnDefState.filter === k ? 'active' : ''}" onclick="cnDefState.filter='${k}';cnDefList()">${label}</button>`).join('');
 }
@@ -12411,6 +12450,7 @@ function cnDefListDraw() {
   $('cn-def-picks').style.display = v === 'prod' ? 'none' : 'inline-flex';
   if (v !== 'prod') $('cn-def-picks').innerHTML = cnDefPicksHtml();
   if (v !== 'prod') { cnDefRecList(); return; }
+  const fuM = cnDefFuMap();   // 같은 옵션이 추후 체크에 남아 있는지(반송 결과 칸의 빨간 표시)
   document.querySelectorAll('#cn-def-chips button').forEach(b => b.classList.toggle('active', b.getAttribute('onclick').includes(`'${cnDefState.filter}'`)));
   const rows = cnDefFiltered(), canEdit = cnCanDisc(), shipOf = new Map((d.ships || []).map(x => [x.id, x]));
   if (!rows.length) { $('cn-def-list').innerHTML = `<div class="empty-state"><p>${cnDefState.filter === 'has' ? `아직 적은 불량 반송이 없어요(기록일 ${cnDefMD(CN_DEF_FROM)}부터). 위에서 상품을 찾아 고르고 불량 수량을 적으면 여기에 쌓여요.` : '조건에 맞는 옵션이 없어요.'}</p></div>`; return; }
@@ -12429,12 +12469,12 @@ function cnDefListDraw() {
     ${CN_DEF_ST.map(([f, , c]) => `<td class="cn-def-c">${num(s[KEY[f]], c)}</td>`).join('')}
     <td class="cn-def-c">${cnDefSaveHtml(s)}</td><td></td><td></td>`;
   const recRow = x => { const sh = x.shipment_id ? shipOf.get(x.shipment_id) : null;
-    return `<tr class="cn-def-rec${x.handled_at ? ' cn-def-ok' : ''}"><td style="text-align:left;padding-left:30px !important;white-space:normal;"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:.72rem;color:#4b5563;line-height:1.45;">${canEdit ? cnDefCk(x) : ''}<span style="color:#374151;font-weight:700;" title="기록일">${escHtml(cnDefMD(x.found_on))}</span>${sh ? `<span class="cn-sub">${escHtml(sh.title || '')}</span>` : ''}${x.note ? `<span>${escHtml(x.note)}</span>` : ''}<span class="cn-sub" title="${escHtml(kstDT(x.created_at))}">${escHtml(x.created_by_name || '')}</span>${cnDefDelBtn(x, canEdit)}</div></td>
+    return `<tr class="cn-def-rec${cnDefRowCls(x)}"><td style="text-align:left;padding-left:30px !important;white-space:normal;"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:.72rem;color:#4b5563;line-height:1.45;">${canEdit ? cnDefCk(x) : ''}<span style="color:#374151;font-weight:700;" title="기록일">${escHtml(cnDefMD(x.found_on))}</span>${sh ? `<span class="cn-sub">${escHtml(sh.title || '')}</span>` : ''}${x.note ? `<span>${escHtml(x.note)}</span>` : ''}<span class="cn-sub" title="${escHtml(kstDT(x.created_at))}">${escHtml(x.created_by_name || '')}</span>${cnDefDelBtn(x, canEdit)}</div></td>
       <td></td><td class="cn-def-c">${cnDefInp(x, 'defect_qty', canEdit)}${cnDefUndecTag(cnDefUndec(x))}</td><td></td>
       ${CN_DEF_ST.map(([f]) => `<td class="cn-def-c">${cnDefInp(x, f, canEdit)}${f === 'wait_qty' ? cnDefMoveBtn(x, canEdit) : ''}</td>`).join('')}<td></td>
-      <td style="text-align:left;">${cnDefRetHtml(x, canEdit)}</td><td style="text-align:center;">${cnDefHdHtml(x, canEdit)}</td></tr>`; };
+      <td style="text-align:left;">${cnDefRetHtml(x, canEdit)}</td><td style="text-align:left;">${cnDefHdHtml(x, canEdit, fuM)}</td></tr>`; };
   const byRec = (a, b) => String(b.found_on || '').localeCompare(String(a.found_on || '')) || String(b.created_at || '').localeCompare(String(a.created_at || ''));
-  let html = `${canEdit ? '<div style="font-size:.74rem;color:#6b7280;margin-bottom:6px;"><i class="fa-regular fa-keyboard"></i> 옵션 아래 기록 줄의 칸에 바로 적으면 저장돼요(칸을 벗어나거나 Enter) · 불량 = 반송 대기 + 살림 + 반송 완료 + 상태 미정</div>' + cnDefBar(rows.reduce((t, e) => t + e.list.length, 0)) : ''}<div class="table-wrap"><table class="cn-tbl cn-def-tbl" style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">품번 / 옵션<div class="cn-sub">기록: 기록일 · 입고 · 내용 · 적은 사람</div></th><th>검수 완료<div class="cn-sub">${cnDefMD(CN_DEF_FROM)}~ 실입고</div></th><th>불량</th><th>불량률<div class="cn-sub">불량 ÷ 검수 완료</div></th>${CN_DEF_ST.map(([, l, c]) => `<th style="color:${c};">${l}</th>`).join('')}<th>살린 비율<div class="cn-sub">살림 ÷ 상태 정한 불량</div></th><th style="text-align:left;">반송 일자 · 송장 번호</th><th>처리 완료</th></tr></thead><tbody>`;
+  let html = `${canEdit ? '<div style="font-size:.74rem;color:#6b7280;margin-bottom:6px;"><i class="fa-regular fa-keyboard"></i> 옵션 아래 기록 줄의 칸에 바로 적으면 저장돼요(칸을 벗어나거나 Enter) · 불량 = 반송 대기 + 살림 + 반송 완료 + 상태 미정</div>' + cnDefBar(rows.reduce((t, e) => t + e.list.length, 0)) : ''}<div class="table-wrap"><table class="cn-tbl cn-def-tbl" style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">품번 / 옵션<div class="cn-sub">기록: 기록일 · 입고 · 내용 · 적은 사람</div></th><th>검수 완료<div class="cn-sub">${cnDefMD(CN_DEF_FROM)}~ 실입고</div></th><th>불량</th><th>불량률<div class="cn-sub">불량 ÷ 검수 완료</div></th>${CN_DEF_ST.map(([, l, c]) => `<th style="color:${c};">${l}</th>`).join('')}<th>살린 비율<div class="cn-sub">살림 ÷ 상태 정한 불량</div></th><th style="text-align:left;">반송 일자 · 송장 번호</th><th style="text-align:left;" title="돌려보낸 불량이 어떻게 끝났는지 — 교환 완료(바꾼 물건이 들어옴) / 환불·폐기(더 들어오지 않음). 기록만 남고 입고 예정 수량은 바뀌지 않아요">반송 결과</th></tr></thead><tbody>`;
   for (const n of names) {
     const es = groups.get(n).sort((a, b) => (a.color + a.size).localeCompare(b.color + b.size)), pr = pOf(n), nAll = (allBy.get(n) || []).length;
     html += `<tr style="background:#f8f9ff;"><td style="text-align:left;"><div style="display:flex;align-items:center;gap:8px;">${cnThumbHtml(n)}<b class="cn-nm-title">${escHtml(n)}</b><span class="cn-sub" title="상품 줄의 수량·비율은 이 상품의 모든 옵션 합이에요">${es.length < nAll ? `옵션 ${nAll}개 중 ${es.length}개 보임` : `옵션 ${es.length}`}</span></div></td>${sumCells(pr)}</tr>`;
@@ -12449,22 +12489,22 @@ function cnDefListDraw() {
 async function cnDefXlsx() {
   const d = cnState.data; if (!d) return;
   const pct = (a, b) => b > 0 ? Math.round(a / b * 10000) / 100 : '';
-  const hdTxt = x => x.handled_at ? `완료 (${x.handled_by_name || ''} ${kstDT(x.handled_at)})` : '';
+  const hdTxt = x => cnDefRes(x) ? `${CN_DEF_RES[cnDefRes(x)]} (${x.handled_by_name || ''} ${kstDT(x.handled_at)})` : '';
   if (cnDefState.view !== 'prod') {   // 날짜별·담당자별·상태별 = 기록 줄 그대로(보이는 기간·찾기 적용)
     const byDate = cnDefState.view === 'date', shipOf = new Map((d.ships || []).map(x => [x.id, x]));
     const recs = cnDefRecs().sort((a, b) => byDate ? String(b.found_on || '').localeCompare(String(a.found_on || '')) : String(a.created_by_name || '').localeCompare(String(b.created_by_name || ''), 'ko') || String(b.found_on || '').localeCompare(String(a.found_on || '')));
     const out = recs.map(x => [x.found_on || '', x.created_by_name || '', x.sname, cnColorCanon(x.sname, x.color, x.size) || '', x.size || '', x.defect_qty == null ? '미기입' : Number(x.defect_qty), cnDefN(x.wait_qty), cnDefN(x.saved_qty), cnDefN(x.done_qty), cnDefUndec(x), x.ret_on || '', x.ret_no || '', hdTxt(x), x.shipment_id && shipOf.get(x.shipment_id) ? shipOf.get(x.shipment_id).title : '', x.note || '', kstDT(x.created_at)]);
-    const per = [cnDefState.date ? `기록일 ${cnDefState.date}` : (CN_DEF_PERIODS.find(p => p[0] === cnDefState.period) || [])[1] || '', cnDefState.who ? `담당자 ${cnDefState.who}` : '', cnDefState.undec ? '상태 미정만' : '', cnDefState.ret ? (cnDefState.ret === 'none' ? '반송 일자 안 적음' : `반송 일자 ${cnDefState.ret}`) : '', cnDefState.hd ? (cnDefState.hd === 'yes' ? '처리 완료만' : '처리 전만') : ''].filter(Boolean).join(' · ');
+    const per = [cnDefState.date ? `기록일 ${cnDefState.date}` : (CN_DEF_PERIODS.find(p => p[0] === cnDefState.period) || [])[1] || '', cnDefState.who ? `담당자 ${cnDefState.who}` : '', cnDefState.undec ? '상태 미정만' : '', cnDefState.ret ? (cnDefState.ret === 'none' ? '반송 일자 안 적음' : `반송 일자 ${cnDefState.ret}`) : '', cnDefState.hd ? (CN_DEF_RES[cnDefState.hd] ? CN_DEF_RES[cnDefState.hd] + '만' : '결과 전만') : ''].filter(Boolean).join(' · ');
     const tot = f => recs.reduce((t, x) => t + f(x), 0);
     if (cnDefState.view === 'st') {   // 상태별 = 상태마다 묶어서(나뉜 기록은 상태마다 한 줄 — 수량은 그 상태 것만이라 더하면 불량 합과 같음)
       const so = CN_DEF_STG.filter(([k]) => !cnDefState.st || cnDefState.st === k).flatMap(([k, l]) => recs.filter(x => cnDefInSt(x, k)).map(x => [l, cnDefNoDef(x) ? '미기입' : cnDefStN(x, k), x.found_on || '', x.sname, cnColorCanon(x.sname, x.color, x.size) || '', x.size || '', x.ret_on || '', x.ret_no || '', hdTxt(x), x.shipment_id && shipOf.get(x.shipment_id) ? shipOf.get(x.shipment_id).title : '', x.note || '', x.created_by_name || '']));
-      try { await cnXlsxSave(`중국사입_불량반송기록_상태별_${cnXlsxDay()}`, '중국 사입 불량 반송 기록 — 상태별', `기록일 ${CN_DEF_FROM}부터 · ${per} · ${hireToday()}`, ['상태', '수량', '기록일', '사입상품명', '색상', '사이즈', '반송 일자', '반송 송장 번호', '처리 완료', '입고', '불량 내용', '기록한 사람'], so, [10, 7, 12, 14, 14, 10, 12, 20, 26, 22, 36, 12], ['합계', so.reduce((t, r) => t + (Number(r[1]) || 0), 0), `${so.length}줄`, '', '', '', '', '', '', '', '', '']); }
+      try { await cnXlsxSave(`중국사입_불량반송기록_상태별_${cnXlsxDay()}`, '중국 사입 불량 반송 기록 — 상태별', `기록일 ${CN_DEF_FROM}부터 · ${per} · ${hireToday()}`, ['상태', '수량', '기록일', '사입상품명', '색상', '사이즈', '반송 일자', '반송 송장 번호', '반송 결과', '입고', '불량 내용', '기록한 사람'], so, [10, 7, 12, 14, 14, 10, 12, 20, 26, 22, 36, 12], ['합계', so.reduce((t, r) => t + (Number(r[1]) || 0), 0), `${so.length}줄`, '', '', '', '', '', '', '', '', '']); }
       catch (e) { showToast('엑셀 저장 실패: ' + e.message); }
       return;
     }
     try {
       await cnXlsxSave(`중국사입_불량반송기록_${byDate ? '날짜별' : '담당자별'}_${cnXlsxDay()}`, `중국 사입 불량 반송 기록 — ${byDate ? '날짜별' : '담당자별'}`, `기록일 ${CN_DEF_FROM}부터 · 불량 = 반송 대기 + 살림 + 반송 완료 + 상태 미정 · ${per} · ${hireToday()}`,
-        ['기록일', '기록한 사람', '사입상품명', '색상', '사이즈', '불량', '반송 대기', '살림', '반송 완료', '상태 미정', '반송 일자', '반송 송장 번호', '처리 완료', '입고', '불량 내용', '기록 시각'], out, [12, 12, 14, 14, 10, 7, 8, 7, 8, 8, 12, 20, 26, 22, 36, 17],
+        ['기록일', '기록한 사람', '사입상품명', '색상', '사이즈', '불량', '반송 대기', '살림', '반송 완료', '상태 미정', '반송 일자', '반송 송장 번호', '반송 결과', '입고', '불량 내용', '기록 시각'], out, [12, 12, 14, 14, 10, 7, 8, 7, 8, 8, 12, 20, 26, 22, 36, 17],
         ['합계', `${recs.length}줄`, '', '', '', tot(x => cnDefN(x.defect_qty)), tot(x => cnDefN(x.wait_qty)), tot(x => cnDefN(x.saved_qty)), tot(x => cnDefN(x.done_qty)), tot(cnDefUndec), '', '', '', '', '', '']);
     } catch (e) { showToast('엑셀 저장 실패: ' + e.message); }
     return;
@@ -12473,7 +12513,7 @@ async function cnDefXlsx() {
   const dec = e => e.wait + e.saved + e.rdone;
   const out = rows.sort((a, b) => String(a.sname).localeCompare(String(b.sname), 'ko', { numeric: true }) || (a.color + a.size).localeCompare(b.color + b.size)).map(e => [
     e.sname, e.color || '', e.size || '', e.done || '', e.defect || 0, pct(e.defect, e.done), e.wait || 0, e.saved || 0, e.rdone || 0, e.undec || 0, pct(e.saved, dec(e)),
-    e.list.map(x => `${x.found_on} 불량 ${x.defect_qty == null ? '미기입' : x.defect_qty} (대기 ${cnDefN(x.wait_qty)} 살림 ${cnDefN(x.saved_qty)} 완료 ${cnDefN(x.done_qty)}${cnDefUndec(x) ? ` 미정 ${cnDefUndec(x)}` : ''})${x.ret_on ? ` 반송 ${x.ret_on}` : ''}${x.ret_no ? ` 송장 ${x.ret_no}` : ''}${x.handled_at ? ' 처리 완료' : ''}${x.shipment_id && shipOf.get(x.shipment_id) ? ' ' + shipOf.get(x.shipment_id).title : ''}${x.note ? ' ' + x.note : ''}`).join(' / ')]);
+    e.list.map(x => `${x.found_on} 불량 ${x.defect_qty == null ? '미기입' : x.defect_qty} (대기 ${cnDefN(x.wait_qty)} 살림 ${cnDefN(x.saved_qty)} 완료 ${cnDefN(x.done_qty)}${cnDefUndec(x) ? ` 미정 ${cnDefUndec(x)}` : ''})${x.ret_on ? ` 반송 ${x.ret_on}` : ''}${x.ret_no ? ` 송장 ${x.ret_no}` : ''}${cnDefRes(x) ? ' ' + CN_DEF_RES[cnDefRes(x)] : ''}${x.shipment_id && shipOf.get(x.shipment_id) ? ' ' + shipOf.get(x.shipment_id).title : ''}${x.note ? ' ' + x.note : ''}`).join(' / ')]);
   const s = cnDefSum(rows);
   try {
     await cnXlsxSave(`중국사입_불량반송기록_${cnXlsxDay()}`, '중국 사입 불량 반송 기록', `기록일 ${CN_DEF_FROM}부터 · 불량률 = 불량 ÷ 검수 완료 수량, 살린 비율 = 살림 ÷ (반송 대기 + 살림 + 반송 완료) · 검수 완료 수량 = ${CN_DEF_FROM} 이후 검수 완료한 입고의 실입고 · 상태 미정 = 불량 중 아직 상태를 안 적은 수량 · ${cnDefState.filter === 'all' ? '전체' : '불량 있는 옵션'} · ${hireToday()}`,
