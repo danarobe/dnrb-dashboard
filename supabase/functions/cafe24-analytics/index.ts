@@ -2763,7 +2763,7 @@ Deno.serve(async (req) => {
           sbRest("cn_order_lines?select=*&order=order_id.desc,seq.asc&limit=30000"),
           sbRest("cn_products?select=sname,vendor,vendor_loc,vendor_wechat,updated_by_name,updated_at,line,line_by_name,line_at,fabric,fabric_by_name,fabric_at,label,label_by_name,label_at,outer_label,outer_label_by_name,outer_label_at,size_label,size_label_by_name,size_label_at,remark,remark_by_name,remark_at,label_text,label_text_by_name,label_text_at,c24_nos,c24_by_name,c24_at,inactive,inactive_by_name,inactive_at,cell_map&limit=5000"),
           sbRest("cn_discards?select=id,sname,color,size,qty,note,mg,order_date,created_by_name,created_at&order=created_at.asc&limit=20000"),   // 폐기(2026-10-23) — 잔여 = 주문 − 중국출고 − 폐기
-          sbRest("cn_defects?select=id,sname,color,size,shipment_id,qty,defect_qty,wait_qty,saved_qty,done_qty,found_on,note,ret_on,ret_no,handled_at,handled_by_name,created_by_name,created_at&order=found_on.desc,id.desc&limit=20000"),   // 불량 기록(2026-10-26)
+          sbRest("cn_defects?select=id,sname,color,size,shipment_id,qty,defect_qty,wait_qty,saved_qty,done_qty,found_on,note,ret_on,ret_no,handled_at,handled_by_name,handled_kind,created_by_name,created_at&order=found_on.desc,id.desc&limit=20000"),   // 불량 기록(2026-10-26)
         ]) as [Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[], Record<string, any>[]];
         const prods: Record<string, unknown> = {};
         for (const r of prodRows) prods[String(r.sname)] = { vendor: r.vendor ?? null, loc: r.vendor_loc ?? null, wechat: r.vendor_wechat ?? null, by: r.updated_by_name ?? null, at: r.updated_at ?? null, line: r.line ?? null, line_by: r.line_by_name ?? null, line_at: r.line_at ?? null, fabric: r.fabric ?? null, fabric_by: r.fabric_by_name ?? null, fabric_at: r.fabric_at ?? null, label: r.label === true, label_by: r.label_by_name ?? null, label_at: r.label_at ?? null, outer: r.outer_label === true, outer_by: r.outer_label_by_name ?? null, outer_at: r.outer_label_at ?? null, size: r.size_label === true, size_by: r.size_label_by_name ?? null, size_at: r.size_label_at ?? null, c24_nos: Array.isArray(r.c24_nos) ? r.c24_nos : null, c24_by: r.c24_by_name ?? null, c24_at: r.c24_at ?? null, inactive: r.inactive === true, inactive_by: r.inactive_by_name ?? null, inactive_at: r.inactive_at ?? null, remark: r.remark ?? null, remark_by: r.remark_by_name ?? null, remark_at: r.remark_at ?? null, label_text: r.label_text ?? null, label_text_by: r.label_text_by_name ?? null, label_text_at: r.label_text_at ?? null, cell_map: r.cell_map && typeof r.cell_map === "object" ? r.cell_map : null };
@@ -3226,13 +3226,13 @@ Deno.serve(async (req) => {
           if (o.wait_qty + o.saved_qty + o.done_qty > o.defect_qty) return `반송 대기·살림·반송 완료 합(${o.wait_qty + o.saved_qty + o.done_qty})이 불량 수량(${o.defect_qty})보다 많아요`;
           return o as { defect_qty: number; wait_qty: number; saved_qty: number; done_qty: number };
         };
-        const outDef = (row: Record<string, any>) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, shipment_id: row.shipment_id, qty: row.qty, defect_qty: row.defect_qty, wait_qty: row.wait_qty, saved_qty: row.saved_qty, done_qty: row.done_qty, found_on: row.found_on, note: row.note, ret_on: row.ret_on ?? null, ret_no: row.ret_no ?? null, handled_at: row.handled_at ?? null, handled_by_name: row.handled_by_name ?? null, created_by_name: row.created_by_name, created_at: row.created_at });
+        const outDef = (row: Record<string, any>) => ({ id: row.id, sname: row.sname, color: row.color, size: row.size, shipment_id: row.shipment_id, qty: row.qty, defect_qty: row.defect_qty, wait_qty: row.wait_qty, saved_qty: row.saved_qty, done_qty: row.done_qty, found_on: row.found_on, note: row.note, ret_on: row.ret_on ?? null, ret_no: row.ret_no ?? null, handled_at: row.handled_at ?? null, handled_by_name: row.handled_by_name ?? null, handled_kind: row.handled_at ? (row.handled_kind === "void" ? "void" : "exch") : null, created_by_name: row.created_by_name, created_at: row.created_at });
         // 반송 일자(ret_on)·반송 송장 번호(ret_no) — 빈 값 = 지움. 날짜는 진짜 있는 날 + 2026년부터 30일 뒤까지(연도 잘못 적기 막기)
         const retOnOf = (v: unknown): string | null | false => { if (v == null || v === "") return null; const t = dateOrNull(v); if (!t || Number.isNaN(Date.parse(t)) || new Date(t + "T00:00:00Z").toISOString().slice(0, 10) !== t) return false; return t >= "2026-01-01" && t <= new Date(Date.now() + 9 * 3600e3 + 30 * 864e5).toISOString().slice(0, 10) ? t : false; };
         const retNoOf = (v: unknown): string | null | false => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); return t.length > 60 ? false : t || null; };
         const RET_ERR = "반송 일자를 다시 확인해 주세요(2026년부터 30일 뒤까지)", NO_ERR = "송장 번호는 60자까지 적을 수 있어요";
         if (action === "cn_defect_ret") {
-          //   cn_defect_ret {ids, ret_on?, ret_no?, to_done?, expect?, handled?} (2026-12-29 대표 요청) — 한 줄도 여러 줄도 이것으로. 보낸 칸만, 한 번에(하나라도 안 되면 아무것도 안 바뀜 — DB 함수 cn_defect_bulk).
+          //   cn_defect_ret {ids, ret_on?, ret_no?, to_done?, expect?, result?} (2026-12-29 대표 요청) — 한 줄도 여러 줄도 이것으로. 보낸 칸만, 한 번에(하나라도 안 되면 아무것도 안 바뀜 — DB 함수 cn_defect_bulk).
           //     to_done: true = 반송 대기 + 상태 미정 → 반송 완료, expect = 화면이 보여 준 옮길 수량(그 사이 달라졌으면 409).
           const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number))] as number[];
           if (!ids.length || ids.length > 500 || ids.some((n) => !Number.isInteger(n) || n < 1)) return json({ error: "고른 기록이 올바르지 않아요" }, 400);
@@ -3240,10 +3240,16 @@ Deno.serve(async (req) => {
           if (b.ret_on !== undefined) { if (on === false) return json({ error: RET_ERR }, 400); set.push("ret_on"); }
           if (b.ret_no !== undefined) { if (no === false) return json({ error: NO_ERR }, 400); set.push("ret_no"); }
           if (b.to_done !== undefined) { if (b.to_done !== true || !Number.isInteger(b.expect) || Number(b.expect) < 0) return json({ error: "옮길 수량이 올바르지 않아요" }, 400); set.push("to_done"); }
-          if (b.handled !== undefined) { if (typeof b.handled !== "boolean") return json({ error: "처리 완료 값이 올바르지 않아요" }, 400); set.push("handled"); }
+          // 반송 결과(2026-12-30 대표 요청 — '처리 완료' 한 칸을 둘로): result = "exch"(교환 완료) | "void"(환불/폐기) | null(풀기). 기록만 — 입고 예정 수량은 추후 체크 상태로만 바뀐다.
+          //   handled(true/false)는 새로고침 전 예전 화면이 보내는 값 — true = 교환 완료, false = 풀기.
+          let kind: string | null = null;
+          if (b.result !== undefined && b.handled !== undefined) return json({ error: "결과 값이 올바르지 않아요" }, 400);
+          if (b.result !== undefined) { if (b.result !== null && b.result !== "exch" && b.result !== "void") return json({ error: "결과 값이 올바르지 않아요" }, 400); kind = b.result; set.push("handled"); }
+          if (b.handled !== undefined) { if (typeof b.handled !== "boolean") return json({ error: "처리 완료 값이 올바르지 않아요" }, 400); kind = b.handled ? "exch" : null; set.push("handled"); }
           if (!set.length) return json({ error: "바꿀 내용이 없어요" }, 400);
-          const r = (await sbRest("rpc/cn_defect_bulk", { method: "POST", body: JSON.stringify({ p_ids: ids, p_set: set, p_ret_on: on || null, p_ret_no: no || null, p_expect: set.includes("to_done") ? Number(b.expect) : null, p_handled: b.handled === true, p_by_name: authed.name }) })) as Record<string, any>;
+          const r = (await sbRest("rpc/cn_defect_bulk", { method: "POST", body: JSON.stringify({ p_ids: ids, p_set: set, p_ret_on: on || null, p_ret_no: no || null, p_expect: set.includes("to_done") ? Number(b.expect) : null, p_handled: kind !== null, p_by_name: authed.name, p_kind: kind }) })) as Record<string, any>;
           if (r?.err === "stale") return json({ error: "그 사이 수량이 바뀌었어요 — 새로고침한 뒤 다시 해 주세요" }, 409);
+          if (r?.err === "kind") return json({ error: "결과 값이 올바르지 않아요" }, 400);
           if (r?.err || !Array.isArray(r?.rows)) return json({ error: "지워진 기록이 섞여 있어요 — 새로고침해 주세요" }, 404);
           return json({ ok: true, defects: r.rows.map(outDef) });
         }
