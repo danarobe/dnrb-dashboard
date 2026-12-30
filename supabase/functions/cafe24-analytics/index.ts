@@ -5648,8 +5648,18 @@ Deno.serve(async (req) => {
             x.cn_price_warn = c.warn(x.supply_price, x.supply_c24 as number);
           }
         } catch (e) { cnCostError = "중국 사입 단가를 읽지 못해 카페24 공급가로 계산했어요 — " + String(e).slice(0, 120); }
+        // 판매 개시 기록(product_live — live_scan 이 1시간마다 '진열함 + 판매함' 상품을 읽어 적는 표): 화면이 '가장 최근에 켠 날'부터의 날수로 하루 평균을 나눈다(2026-12-30 대표 요청)
+        //   lv = { s: 처음 켜진 것을 본 때(기록 시작 때 이미 켜져 있었으면 null), sd: 기록 시작 때 이미 켜져 있었음, on: 지금 켜져 있음, off: 마지막으로 꺼진 때, re: 마지막으로 다시 켜진 때 }
+        const liveRows: Record<string, any>[] = [];
+        for (let off = 0; off < 100000; off += 1000) {
+          const page = ((await sbRest(`product_live?select=product_no,live_since,seeded,live,off_at,reon_at,first_seen&order=product_no&limit=1000&offset=${off}`)) ?? []) as Record<string, any>[];
+          liveRows.push(...page); if (page.length < 1000) break;
+        }
+        const lvOf = new Map(liveRows.map((r) => [Number(r.product_no), r]));
+        for (const x of products) { const r = lvOf.get(x.product_no); if (r) x.lv = { s: r.live_since ?? null, sd: !!r.seeded, on: !!r.live, off: r.off_at ?? null, re: r.reon_at ?? null }; }
+        const seedAt = liveRows.filter((r) => r.seeded).map((r) => String(r.first_seen ?? "")).filter(Boolean).sort()[0] ?? null;
         const known = new Set(saved.list.map((x) => x.product_no));
-        return json({ products, products_at: saved.at, opts: optRows, rates: rateRows, gone: [...picked].filter((n) => !known.has(n)), cn_cost_error: cnCostError });
+        return json({ products, products_at: saved.at, opts: optRows, rates: rateRows, gone: [...picked].filter((n) => !known.has(n)), cn_cost_error: cnCostError, live_from: seedAt });
       }
       // soff_sales
       const sd = url.searchParams.get("start_date") ?? "", ed = url.searchParams.get("end_date") ?? "";
