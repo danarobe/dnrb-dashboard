@@ -25935,8 +25935,8 @@ async function soffLoad(force) {
 async function soffSalesLoad(force) {
   const end = soffYd(), start = soffAddDays(end, -29);
   soffState.salesLoading = true; soffState.salesErr = ''; soffStatus();
-  try { soffState.sales = soffSalesIndex(await anGet(Object.assign({ action: 'soff_sales', start_date: start, end_date: end }, force ? { nocache: 1 } : {}))); }
-  catch (e) { soffState.salesErr = e.message || String(e); }
+  try { soffState.sales = await soffSalesRange(start, end, force); }
+  catch (e) { soffState.salesErr = soffErrTxt(e); }
   finally { soffState.salesLoading = false; soffState.base = null; soffRender(); }
 }
 /* 고른 기간(최대 100일, 어제까지) — 주문: 최근 30일 안이면 받아 둔 자료로 바로, 밖이면 서버에서 / 순반품률: 늘 서버에서(netreturns — 종합 판매 데이터와 같은 계산).
@@ -25944,13 +25944,34 @@ async function soffSalesLoad(force) {
    주문은 주문일, 순반품률은 품목 배송완료일 기준이라 한 주문·한 품목이 조각 두 곳에 들어가지 않는다. */
 const SOFF_MAX_DAYS = 100, SOFF_CHUNK = 31, SOFF_RET_CHUNK = 16, SOFF_MIN_CHUNK = 4, SOFF_RT_MIN = 10;   // 주문은 31일씩, 순반품률은 16일씩(조각마다 앞 7일·뒤 30일의 주문까지 읽어 더 무겁다 — 실측: 성수기 31일 조각은 546)   // SOFF_RT_MIN = 순반품률을 믿을 만한 최소 배송완료 수량(순반품률 파악 메뉴의 '10개 미만 판정 보류'와 같은 기준)
 function soffChunks(f, t, size) { const out = []; for (let a = f; a <= t;) { const z = soffAddDays(a, size - 1) < t ? soffAddDays(a, size - 1) : t; out.push([a, z]); a = soffAddDays(z, 1); } return out; }
-// 한 조각 받기 — 서버가 힘에 부쳐 답을 못 하면(우리 서버가 적어 보낸 오류·인터넷 끊김이 아닐 때) 반으로 나눠 다시, SOFF_MIN_CHUNK 일까지. 받은 조각들 [{a, d}]
+/* 카페24 주문 훑기(무거운 요청)는 이 메뉴에서 **한 번에 둘까지**(soffScanRun) — 주문 1갈래 + 순반품률 2갈래가 겹치자 카페24가 '요청이 너무 많다'(429)며 막았다(2026-12-30 대표 화면에서 실제로).
+   그래도 막히면(다른 메뉴·다른 사람의 조회와 겹칠 때) SOFF_COOL_MS 쉬고 같은 조각을 다시, SOFF_RATE_TRIES 번까지. 쉬는 동안은 이 메뉴의 다른 조각도 새로 시작하지 않는다(soffScan.cool). */
+const SOFF_SCAN_MAX = 2, SOFF_RATE_TRIES = 4; let SOFF_COOL_MS = 20000;
+const soffScan = { on: 0, q: [], cool: 0 };
+const soffWait = ms => new Promise(r => setTimeout(r, ms));
+function soffScanRun(fn) {
+  return new Promise((res, rej) => {
+    const go = async () => { soffScan.on++; try { const w = soffScan.cool - Date.now(); if (w > 0) await soffWait(w); res(await fn()); } catch (e) { rej(e); } finally { soffScan.on--; const n = soffScan.q.shift(); if (n) n(); } };
+    if (soffScan.on < SOFF_SCAN_MAX) go(); else soffScan.q.push(go);
+  });
+}
+const soffRateErr = t => /\b429\b|Request limit|rate.?limit/i.test(String(t || ''));
+// 화면에 보일 오류 글 — 카페24·서버가 준 영어 글 대신 쉬운 말로
+const soffErrTxt = e => { const t = String((e && e.message) || e || ''); return soffRateErr(t) ? '카페24에 요청이 몰려 잠깐 막혔어요 — 1분쯤 뒤 [다시 받기]를 눌러 주세요(이미 받은 부분은 다시 세지 않아요)' : /Failed to fetch|NetworkError|Load failed/i.test(t) ? '인터넷 연결이 끊겼어요 — 연결을 확인한 뒤 [다시 받기]를 눌러 주세요' : t; };
+// 한 조각 받기 — ① 카페24가 막으면(429) 쉬었다가 같은 조각을 다시 ② 서버가 힘에 부쳐 답을 못 하면(우리 서버가 적어 보낸 오류·인터넷 끊김이 아닐 때) 반으로 나눠 다시, SOFF_MIN_CHUNK 일까지. 받은 조각들 [{a, d}]
 async function soffFetchSplit(action, a, z, force) {
-  try {
+  const one = async () => {
     const res = await fetch(fnUrl('cafe24-analytics', Object.assign({ action, start_date: a, end_date: z }, force ? { nocache: 1 } : {})), { headers: sbHeaders() }), d = await res.json().catch(() => null);
-    if (d && d.error) throw new Error(d.error);
+    if (d && d.error) throw Object.assign(new Error(d.error), { rate: soffRateErr(d.error) });
+    if (res.status === 429) throw Object.assign(new Error('429'), { rate: true });
     if (!res.ok || !d || !Array.isArray(d.rows)) throw Object.assign(new Error('서버가 이 기간을 다 세지 못했어요'), { split: true });   // 빈 답을 0으로 보여 주지 않는다
     return [{ a, d }];
+  };
+  try {
+    for (let t = 1; ; t++) {
+      try { return await soffScanRun(one); }
+      catch (e) { if (!e.rate || t >= SOFF_RATE_TRIES) throw e; soffScan.cool = Date.now() + SOFF_COOL_MS; soffStatus(); setTimeout(soffStatus, SOFF_COOL_MS + 300); }
+    }
   } catch (e) {
     const n = soffDiff(a, z) + 1; if (!e.split || n <= SOFF_MIN_CHUNK) throw e;
     const mid = soffAddDays(a, Math.floor(n / 2) - 1);
@@ -26003,10 +26024,10 @@ function soffRangeFetch(force) {   // 주문(필요할 때만)과 순반품률�
   soffState.customLoading = !inBase; soffState.retLoading = true; soffState.step = soffState.retStep = '';
   soffRender(true);
   if (!inBase) soffSalesRange(f, t, force, (k, n) => { if (mine()) { soffState.step = n > 1 ? ` (${k}/${n})` : ''; soffStatus(); } })
-    .then(d => { if (mine()) soffState.custom = d; }).catch(e => { if (mine()) soffState.customErr = e.message || String(e); })
+    .then(d => { if (mine()) soffState.custom = d; }).catch(e => { if (mine()) soffState.customErr = soffErrTxt(e); })
     .finally(() => { if (mine()) { soffState.customLoading = false; soffState.base = null; soffRender(); } });
   soffRetRange(f, t, force, (k, n) => { if (mine()) { soffState.retStep = n > 1 ? ` (${k}/${n})` : ''; soffStatus(); } })
-    .then(d => { if (mine()) soffState.ret = d; }).catch(e => { if (mine()) soffState.retErr = e.message || String(e); })
+    .then(d => { if (mine()) soffState.ret = d; }).catch(e => { if (mine()) soffState.retErr = soffErrTxt(e); })
     .finally(() => { if (mine()) { soffState.retLoading = false; soffState.base = null; soffRender(); } });
 }
 function soffRangeDs() {   // 고른 기간을 셀 자료와 그 안의 자리 — 아직 못 받았으면 null
@@ -26161,11 +26182,12 @@ function soffStatus() {
   const el = $('soff-status'); if (!el) return;
   const f = madeState.files.cell, b = soffState.sales, L = [];
   L.push(f ? `<span><b style="color:#15803d;">재고</b> 셀메이트 ${escHtml(f.file_name || '')} · ${kstDT(f.uploaded_at)} 올림</span>` : `<span style="color:#b91c1c;font-weight:700;">${madeState.filesLoaded && Object.keys(madeState.files).length ? '셀메이트 재고 파일이 없어요 — 주문 점검에서 올려 주세요' : '재고 파일 불러오는 중…'}</span>`);
-  L.push(soffState.salesLoading ? '<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> 최근 30일 주문을 세는 중이에요(처음엔 30초쯤 걸려요)</span>' : soffState.salesErr ? `<span style="color:#b91c1c;font-weight:700;">주문 수치를 못 받았어요: ${escHtml(soffState.salesErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffSalesLoad(true)">다시 받기</button></span>` : b ? `<span><b style="color:#4338ca;">주문</b> ${soffMd(b.start)}~${soffMd(b.end)}(어제까지) · 주문 − 취소</span>` : '');
+  L.push(soffState.salesLoading ? '<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> 최근 30일 주문을 세는 중이에요(처음엔 30초쯤 걸려요)</span>' : soffState.salesErr ? `<span style="color:#b91c1c;font-weight:700;">주문 수치를 못 받았어요: ${escHtml(soffState.salesErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffSalesLoad(false)">다시 받기</button></span>` : b ? `<span><b style="color:#4338ca;">주문</b> ${soffMd(b.start)}~${soffMd(b.end)}(어제까지) · 주문 − 취소</span>` : '');
   if (soffState.customLoading) L.push(`<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> ${soffMd(soffState.from)}~${soffMd(soffState.to)} 주문을 세는 중${soffState.step}… (한 달에 20초쯤)</span>`);
   if (soffState.retLoading) L.push(`<span style="color:#be123c;"><i class="fa-solid fa-spinner fa-spin"></i> ${soffMd(soffState.from)}~${soffMd(soffState.to)} 순반품률을 세는 중${soffState.retStep}… (한 달에 30초쯤)</span>`);
-  if (soffState.retErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 순반품률을 못 받았어요: ${escHtml(soffState.retErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(true)">다시 받기</button></span>`);
-  if (soffState.customErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 주문을 못 받았어요: ${escHtml(soffState.customErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(true)">다시 받기</button></span>`);
+  if (soffScan.cool > Date.now() && (soffState.salesLoading || soffState.customLoading || soffState.retLoading)) L.push('<span style="color:#b45309;font-weight:700;"><i class="fa-solid fa-hourglass-half"></i> 카페24에 요청이 몰려 20초쯤 쉬었다가 이어서 받아요</span>');
+  if (soffState.retErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 순반품률을 못 받았어요: ${escHtml(soffState.retErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(false)">다시 받기</button></span>`);
+  if (soffState.customErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 주문을 못 받았어요: ${escHtml(soffState.customErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(false)">다시 받기</button></span>`);
   L.push(madeState.cn ? '' : madeState.cnErr ? `<span style="color:#b91c1c;font-weight:700;">중국 주문·입고 자료를 못 받아 중국 상품 분류·입고 예정이 빠져 있어요: ${escHtml(madeState.cnErr)}</span>` : '<span style="color:#6b7280;">중국 주문·입고 자료 불러오는 중…</span>');
   if (soffState.cnErr) L.push(`<span style="color:#b45309;">${escHtml(soffState.cnErr)}</span>`);
   if (soffState.gone.length) L.push(`<span style="color:#b45309;">고른 기록 중 카페24에서 지워진 상품 ${fmt(soffState.gone.length)}개는 목록에 안 보여요</span>`);
