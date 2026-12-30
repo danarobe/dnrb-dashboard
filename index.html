@@ -25886,28 +25886,44 @@ async function soffSalesLoad(force) {
   finally { soffState.salesLoading = false; soffState.base = null; soffRender(); }
 }
 /* 고른 기간(최대 100일, 어제까지) — 주문: 최근 30일 안이면 받아 둔 자료로 바로, 밖이면 서버에서 / 순반품률: 늘 서버에서(netreturns — 종합 판매 데이터와 같은 계산).
-   서버가 한 번에 100일을 세면 멈춰서(2026-12-30 실측: 30일 20초 정상 · 100일은 59초에 546) **31일씩 나눠 차례로 받아 화면에서 합친다**.
+   서버가 한 번에 100일을 세면 멈춰서(2026-12-30 실측: 30일 20초 정상 · 100일은 59초에 546) **나눠 받아 화면에서 합친다** — 조각이 또 실패하면 반으로 나눠 다시(soffFetchSplit).
    주문은 주문일, 순반품률은 품목 배송완료일 기준이라 한 주문·한 품목이 조각 두 곳에 들어가지 않는다. */
-const SOFF_MAX_DAYS = 100, SOFF_CHUNK = 31, SOFF_RT_MIN = 10;   // SOFF_RT_MIN = 순반품률을 믿을 만한 최소 배송완료 수량(순반품률 파악 메뉴의 '10개 미만 판정 보류'와 같은 기준)
-function soffChunks(f, t) { const out = []; for (let a = f; a <= t;) { const z = soffAddDays(a, SOFF_CHUNK - 1) < t ? soffAddDays(a, SOFF_CHUNK - 1) : t; out.push([a, z]); a = soffAddDays(z, 1); } return out; }
-async function soffSalesRange(f, t, force, onStep) {   // 조각을 차례로 받아 한 자료로({start, end, days, byNo})
-  const byNo = new Map(), cs = soffChunks(f, t);
-  for (let k = 0; k < cs.length; k++) {
-    if (onStep) onStep(k + 1, cs.length);
-    const d = await anGet(Object.assign({ action: 'soff_sales', start_date: cs[k][0], end_date: cs[k][1] }, force ? { nocache: 1 } : {})), off = soffDiff(f, cs[k][0]);
-    for (const r of d.rows || []) {
+const SOFF_MAX_DAYS = 100, SOFF_CHUNK = 31, SOFF_RET_CHUNK = 16, SOFF_MIN_CHUNK = 4, SOFF_RT_MIN = 10;   // 주문은 31일씩, 순반품률은 16일씩(조각마다 앞 7일·뒤 30일의 주문까지 읽어 더 무겁다 — 실측: 성수기 31일 조각은 546)   // SOFF_RT_MIN = 순반품률을 믿을 만한 최소 배송완료 수량(순반품률 파악 메뉴의 '10개 미만 판정 보류'와 같은 기준)
+function soffChunks(f, t, size) { const out = []; for (let a = f; a <= t;) { const z = soffAddDays(a, size - 1) < t ? soffAddDays(a, size - 1) : t; out.push([a, z]); a = soffAddDays(z, 1); } return out; }
+// 한 조각 받기 — 서버가 힘에 부쳐 답을 못 하면(우리 서버가 적어 보낸 오류·인터넷 끊김이 아닐 때) 반으로 나눠 다시, SOFF_MIN_CHUNK 일까지. 받은 조각들 [{a, d}]
+async function soffFetchSplit(action, a, z, force) {
+  try {
+    const res = await fetch(fnUrl('cafe24-analytics', Object.assign({ action, start_date: a, end_date: z }, force ? { nocache: 1 } : {})), { headers: sbHeaders() }), d = await res.json().catch(() => null);
+    if (d && d.error) throw new Error(d.error);
+    if (!res.ok || !d || !Array.isArray(d.rows)) throw Object.assign(new Error('서버가 이 기간을 다 세지 못했어요'), { split: true });   // 빈 답을 0으로 보여 주지 않는다
+    return [{ a, d }];
+  } catch (e) {
+    const n = soffDiff(a, z) + 1; if (!e.split || n <= SOFF_MIN_CHUNK) throw e;
+    const mid = soffAddDays(a, Math.floor(n / 2) - 1);
+    return [...await soffFetchSplit(action, a, mid, force), ...await soffFetchSplit(action, soffAddDays(mid, 1), z, force)];
+  }
+}
+async function soffFetchAll(action, f, t, size, par, force, onStep) {   // size 일씩 나눠 par 개씩 같이 받기
+  const cs = soffChunks(f, t, size), out = []; let next = 0, done = 0; if (onStep) onStep(0, cs.length);
+  const worker = async () => { while (next < cs.length) { const [a, z] = cs[next++]; out.push(...await soffFetchSplit(action, a, z, force)); if (onStep) onStep(++done, cs.length); } };
+  await Promise.all(Array.from({ length: Math.min(par, cs.length) }, worker));
+  return out;
+}
+async function soffSalesRange(f, t, force, onStep) {   // 주문 — 조각을 한 자료로({start, end, days, byNo})
+  const byNo = new Map();
+  for (const { a, d } of await soffFetchAll('soff_sales', f, t, SOFF_CHUNK, 1, force, onStep)) {
+    const off = soffDiff(f, a);
+    for (const r of d.rows) {
       let m = byNo.get(r.product_no); if (!m) { m = { product_no: r.product_no, product_name: r.product_name, options: [], by: new Map() }; byNo.set(r.product_no, m); }
       for (const o of r.options || []) { let x = m.by.get(o.option); if (!x) { x = { option: o.option, d: [] }; m.by.set(o.option, x); m.options.push(x); } for (const v of o.d) x.d.push([v[0] + off, v[1], v[2]]); }
     }
   }
   return { start: f, end: t, days: soffDiff(f, t) + 1, byNo };
 }
-async function soffRetRange(f, t, force, onStep) {   // 순반품률 — 상품·옵션별 배송완료 수량(t)과 반품 수량(r)
-  const byNo = new Map(), cs = soffChunks(f, t);
-  for (let k = 0; k < cs.length; k++) {
-    if (onStep) onStep(k + 1, cs.length);
-    const d = await anGet(Object.assign({ action: 'netreturns', start_date: cs[k][0], end_date: cs[k][1] }, force ? { nocache: 1 } : {}));
-    for (const r of d.rows || []) {
+async function soffRetRange(f, t, force, onStep) {   // 순반품률 — 상품·옵션별 배송완료 수량(t)과 반품 수량(r). 두 조각씩 같이 받음
+  const byNo = new Map();
+  for (const { d } of await soffFetchAll('netreturns', f, t, SOFF_RET_CHUNK, 2, force, onStep)) {
+    for (const r of d.rows) {
       let m = byNo.get(r.product_no); if (!m) { m = { product_no: r.product_no, options: [], by: new Map() }; byNo.set(r.product_no, m); }
       for (const o of r.options || []) { let x = m.by.get(o.option); if (!x) { x = { option: o.option, t: 0, r: 0 }; m.by.set(o.option, x); m.options.push(x); } x.t += Number(o.total_qty) || 0; x.r += Number(o.return_qty) || 0; }
     }
@@ -26093,7 +26109,7 @@ function soffStatus() {
   L.push(f ? `<span><b style="color:#15803d;">재고</b> 셀메이트 ${escHtml(f.file_name || '')} · ${kstDT(f.uploaded_at)} 올림</span>` : `<span style="color:#b91c1c;font-weight:700;">${madeState.filesLoaded && Object.keys(madeState.files).length ? '셀메이트 재고 파일이 없어요 — 주문 점검에서 올려 주세요' : '재고 파일 불러오는 중…'}</span>`);
   L.push(soffState.salesLoading ? '<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> 최근 30일 주문을 세는 중이에요(처음엔 30초쯤 걸려요)</span>' : soffState.salesErr ? `<span style="color:#b91c1c;font-weight:700;">주문 수치를 못 받았어요: ${escHtml(soffState.salesErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffSalesLoad(true)">다시 받기</button></span>` : b ? `<span><b style="color:#4338ca;">주문</b> ${soffMd(b.start)}~${soffMd(b.end)}(어제까지) · 주문 − 취소</span>` : '');
   if (soffState.customLoading) L.push(`<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> ${soffMd(soffState.from)}~${soffMd(soffState.to)} 주문을 세는 중${soffState.step}… (한 달에 20초쯤)</span>`);
-  if (soffState.retLoading) L.push(`<span style="color:#be123c;"><i class="fa-solid fa-spinner fa-spin"></i> ${soffMd(soffState.from)}~${soffMd(soffState.to)} 순반품률을 세는 중${soffState.retStep}… (한 달에 20초쯤)</span>`);
+  if (soffState.retLoading) L.push(`<span style="color:#be123c;"><i class="fa-solid fa-spinner fa-spin"></i> ${soffMd(soffState.from)}~${soffMd(soffState.to)} 순반품률을 세는 중${soffState.retStep}… (한 달에 30초쯤)</span>`);
   if (soffState.retErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 순반품률을 못 받았어요: ${escHtml(soffState.retErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(true)">다시 받기</button></span>`);
   if (soffState.customErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 주문을 못 받았어요: ${escHtml(soffState.customErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(true)">다시 받기</button></span>`);
   L.push(madeState.cn ? '' : madeState.cnErr ? `<span style="color:#b91c1c;font-weight:700;">중국 주문·입고 자료를 못 받아 중국 상품 분류·입고 예정이 빠져 있어요: ${escHtml(madeState.cnErr)}</span>` : '<span style="color:#6b7280;">중국 주문·입고 자료 불러오는 중…</span>');
