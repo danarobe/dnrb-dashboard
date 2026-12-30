@@ -748,6 +748,29 @@
     .cn-def-fu { font-size: .64rem; font-weight: 700; color: #b91c1c; background: #fee2e2; border: 1px solid #fca5a5; border-radius: 99px; padding: 0 7px; white-space: nowrap; cursor: pointer; font-family: inherit; line-height: 1.5; }
     .cn-def-tbl tr.cn-def-ok td, .cn-def-tbl tr.cn-def-rec.cn-def-ok td { background: #f0fdf4; }
     .cn-def-tbl tr.cn-def-void td, .cn-def-tbl tr.cn-def-rec.cn-def-void td { background: #f3f4f6; }
+    /* 시즌 오프 체크(#soff, 2026-12-30) — 표는 세로로도 스크롤되는 칸 안에 두어 머리줄이 늘 보이게 */
+    .soff-wrap { max-height: calc(100vh - 130px); overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; }
+    .soff-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .78rem; }
+    .soff-tbl th { position: sticky; top: 0; z-index: 2; background: #f8f9ff; padding: 6px 7px; font-size: .7rem; font-weight: 700; color: #374151; border-bottom: 1.5px solid #e0e7ff; white-space: nowrap; text-align: right; line-height: 1.35; }
+    .soff-tbl thead tr:nth-child(2) th { top: 39px; }
+    .soff-tbl td { padding: 5px 7px; border-bottom: 1px solid #f1f5f9; text-align: right; white-space: nowrap; vertical-align: middle; }
+    .soff-tbl th.l, .soff-tbl td.l { text-align: left; }
+    .soff-tbl th.gl, .soff-tbl td.gl { border-left: 1.5px solid #e0e7ff; }
+    .soff-tbl td.nm { white-space: normal; min-width: 240px; max-width: 400px; line-height: 1.45; }
+    .soff-tbl tr.p td { background: #fff; }
+    .soff-tbl tr.p.on td { background: #fff7ed; }
+    .soff-tbl tr.o td { background: #fafafa; font-size: .74rem; color: #374151; }
+    .soff-tbl tr.o.on td { background: #fffbeb; }
+    .soff-ck { width: 16px; height: 16px; accent-color: #ea580c; cursor: pointer; vertical-align: middle; margin: 0; }
+    .soff-chip { display: inline-block; font-size: .62rem; font-weight: 800; border-radius: 5px; padding: 1px 6px; margin: 0 5px 0 0; white-space: nowrap; vertical-align: middle; }
+    .soff-nm { font-weight: 700; color: #1e1b4b; cursor: pointer; margin-right: 6px; }
+    .soff-nm:hover { text-decoration: underline; }
+    .soff-tog { display: inline-block; width: 20px; padding: 0; margin-right: 4px; border: 0; background: none; color: #6366f1; cursor: pointer; font-size: .72rem; text-align: center; }
+    .soff-sub { font-size: .66rem; color: #6b7280; font-weight: 400; white-space: nowrap; }
+    .soff-rate { width: 50px; text-align: right; font-size: .76rem; padding: 3px 5px; border: 1.5px solid #fdba74; border-radius: 7px; font-family: inherit; }
+    .soff-rate.has { background: #fff7ed; font-weight: 800; color: #9a3412; }
+    .soff-rate:focus { outline: none; border-color: #ea580c; box-shadow: 0 0 0 2px #fed7aa; }
+    #soff-status { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: .74rem; color: #4b5563; margin-bottom: 10px; }
     .cn-def-tbl tr.cn-def-rec td { background: #fff; border-top: 1px dashed #eef0f4; padding-top: 4px; padding-bottom: 4px; }
     .cn-def-tbl tr.cn-def-opt td { border-top: 1px solid #e5e7eb; }
     .cn-tbl .cn-shiptag { display: inline-block; max-width: 100%; font-size: .64rem; line-height: 1.5; color: #4f46e5; background: #eef2ff; border-radius: 9px; padding: 0 7px; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
@@ -1019,6 +1042,7 @@
       <button class="menu-item" data-menu="stable" id="menu-stable" onclick="showMenu('stable')"><i class="fa-solid fa-warehouse" style="width:18px;text-align:center;color:#818cf8;"></i>안정재고 편성</button>
       <button class="menu-item" data-menu="cnbuy" id="menu-cnbuy" onclick="showMenu('cnbuy')"><i class="fa-solid fa-ship" style="width:18px;text-align:center;color:#818cf8;"></i>중국 사입/제작 관리</button>
       <button class="menu-item" data-menu="madechk" id="menu-madechk" style="display:none;" onclick="showMenu('madechk')"><i class="fa-solid fa-industry" style="width:18px;text-align:center;color:#818cf8;"></i>중국 사입 / 제작 주문 점검</button>
+      <button class="menu-item" data-menu="soff" id="menu-soff" style="display:none;" onclick="showMenu('soff')"><i class="fa-solid fa-tags" style="width:18px;text-align:center;color:#818cf8;"></i>시즌 오프 체크</button>
     </div>
   </div>
   <div class="menu-sec" data-sec="logi">
@@ -3286,6 +3310,37 @@
 
   <!-- 대표 회의보드 (관리자) — 자체 기능 (board_topics 테이블, 2026-08-19 iframe → 네이티브 전환).
        회의 때 이야기할 안건을 평소에 기록해두고, 회의 날 한 화면으로 보며 진행. 작성자 = 로그인 계정. -->
+  <!-- 시즌 오프 체크 (#soff, 2026-12-30 대표 요청) — 관리자·MD. 판매중인 전체 상품의 주문·재고·마진을 보고 시즌 오프 행사 상품(옵션)과 할인율을 정한다 -->
+  <div class="section-card page-sec" id="sec-soff">
+    <div class="section-header" style="cursor:default;">
+      <h2><span><i class="fa-solid fa-tags" style="color:#ea580c;font-size:.9em;"></i></span> 시즌 오프 체크</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+        <button class="toggle-btn" onclick="soffXlsx()"><i class="fa-solid fa-file-excel"></i> 엑셀 저장</button>
+        <button class="toggle-btn" onclick="soffReload()" title="상품·주문·재고 자료를 모두 다시 읽어요"><i class="fa-solid fa-rotate"></i> 새로고침</button>
+      </div>
+    </div>
+    <div class="section-body">
+      <div class="cn-help"><span class="cn-help-k">가용 재고 = 현재 재고 − 미발송</span><span class="cn-help-k">입고 후 = 가용 재고 + 입고 예정</span><span class="cn-help-k">하루 평균 = (주문 − 취소) ÷ 날수</span><span class="cn-help-k">마진율 = (판매가 − 공급가 × 1.1) ÷ 판매가</span><details><summary>사용법</summary><ul><li><b>보이는 상품</b>: 카페24에서 지금 <b>판매중</b>인 상품 전부예요. <b>중국 상품 · 제작 상품</b>은 '중국 사입 / 제작 주문 점검'과 같은 기준으로 나누고, 둘 다 아니면 <b>사입 상품</b>이에요</li><li><b>시즌 오프로 고르기</b>: 상품 줄 앞을 체크하면 <b>옵션 전체</b>가 골라져요. 상품명을 눌러 옵션을 펼치면 <b>옵션마다 따로</b> 체크할 수 있어요 · 체크는 바로 저장되고 팀이 같이 봐요</li><li><b>할인율</b>: 시즌 오프로 고른 상품의 맨 오른쪽 칸에 적어요(상품마다 하나, 칸을 벗어나거나 Enter면 저장) · 아래에 <b>할인가</b>와 <b>할인 뒤 마진율</b>이 보여요 · 고른 옵션을 모두 풀면 할인율도 같이 지워져요</li><li><b>하루 평균 주문</b>: 어제까지의 최근 3 · 7 · 14 · 30일 · <b>고른 기간</b>은 날짜 두 개를 고르고 [기간 보기] — 그 기간의 총 주문과 하루 평균이 보여요(62일까지, 어제까지)</li><li>등록한 지 30일이 안 된 <b>신상</b>은 첫 주문일부터의 날수로 나눠요. 그래서 오래된 상품의 7일 평균은 주문 점검과 조금 다를 수 있어요</li><li><b>재고 · 미발송</b>은 주문 점검에 올린 셀메이트 재고 파일 기준이에요 · <b>입고 예정</b>은 중국 상품(미송 + 운송 중 + 추후 체크 등)과 제작 상품(이지픽 잔여 수량)만 있어요</li><li><b>며칠분</b>(입고 후 아래 작은 글씨) = 입고 후 ÷ 하루 평균 — '며칠분 기준'에서 어느 기간의 평균으로 셀지 골라요</li><li>여기서 고르는 것은 <b>기록만</b> 남아요 — 카페24의 판매가나 할인은 바뀌지 않아요</li></ul></details></div>
+      <div id="soff-status"></div>
+      <div id="soff-summary" style="margin-bottom:10px;"></div>
+      <div style="display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+        <span id="soff-kinds" class="qp"></span>
+        <span id="soff-picks" class="qp"></span>
+      </div>
+      <div style="display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:.78rem;color:#374151;">
+        <input id="soff-q" type="search" aria-label="상품·옵션 찾기" placeholder="상품명·옵션 찾기" oninput="soffState.q=this.value;renderSoon('soffRender')" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:.8rem;min-width:170px;" />
+        <label>정렬 <select id="soff-sort" aria-label="정렬" onchange="soffSet('sort', this.value)" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:8px;font-size:.78rem;"></select></label>
+        <label title="'며칠분'과 하루 평균 정렬에 쓸 기간">며칠분 기준 <select id="soff-basis" aria-label="며칠분 기준" onchange="soffSet('basis', this.value)" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:8px;font-size:.78rem;"></select></label>
+        <span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;border:1.5px solid #e0e7ff;background:#f8f9ff;border-radius:10px;padding:4px 10px;"><b>기간 고르기</b>
+          <input id="soff-from" type="date" aria-label="기간 시작 날짜" style="padding:3px 6px;border:1px solid #c7d2fe;border-radius:7px;font-size:.76rem;" /> ~
+          <input id="soff-to" type="date" aria-label="기간 끝 날짜" style="padding:3px 6px;border:1px solid #c7d2fe;border-radius:7px;font-size:.76rem;" />
+          <button class="toggle-btn" style="font-size:.74rem;padding:3px 10px;background:#4f46e5;color:#fff;border-color:#4f46e5;font-weight:700;" onclick="soffRangeApply()">기간 보기</button>
+          <button class="toggle-btn" style="font-size:.74rem;padding:3px 9px;" onclick="soffRangeClear()">지우기</button></span>
+      </div>
+      <div id="soff-list"></div>
+    </div>
+  </div>
+
   <div class="section-card page-sec" id="sec-madechk">
     <div class="section-header" style="cursor:default;">
       <h2><span><i class="fa-solid fa-industry" style="color:#4f46e5;font-size:.9em;"></i></span> 중국 사입 / 제작 주문 점검</h2>
@@ -4528,6 +4583,7 @@ function applyRole() {
   $('menu-addash').style.display = isAdmin() ? '' : 'none';   // 광고관리자(친구 광고 대시보드 SSO) = 관리자 + 허용 목록(ad_dashboard_users) — 목록은 adDashAccessLoad()가 확인해 켬 (2026-09-11 사용자 지정)
   $('menu-rwatch').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none'; // 반품 관리 = 관리자 + MD
   $('menu-madechk').style.display = ((isAdmin() || isStaff()) && !isCS()) || madeViewOnly() ? '' : 'none'; // 주문 점검 = 관리자 + MD (2026-09-03) + 물류팀은 보기만(2026-12-15)
+  $('menu-soff').style.display = (isAdmin() || isStaff()) && !isCS() ? '' : 'none';   // 시즌 오프 체크 = 관리자 + MD(2026-12-30) — 서버 soff_* 도 같은 기준
   $('menu-npm').style.display = npmAllowed() ? '' : 'none';   // 관리자·MD/컨텐츠·물류팀 + 허용 목록(npm_users — npmAccessLoad가 확인해 켬, 2026-11-30)
   $('menu-upcal').style.display = upcalAllowed() ? '' : 'none';   // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23 — 서버 npm-calendar도 같은 기준)    // 상품 관리(SSO 링크) = 관리자 + MD + 물류팀(2026-09-07, 자체제작 관리만)
   $('menu-gif').style.display = gifAllowed() ? '' : 'none';   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26 — 서버 gif 함수도 같은 기준) + 허용 목록(gif_users — gifAccessLoad가 확인해 켬, 2026-12-04)
@@ -18357,7 +18413,7 @@ function madeCnSig(d) {   // 입고 예정 계산에 쓰이는 내용만 — 바
     (d.orders || []).map(o => [o.id, o.order_date, o.title]), Object.entries(d.prods || {}).map(([k, p]) => [k, p && p.inactive, p && p.cell_map]), d.c24 || {}]);
 }
 function madeCnAdopt(d) {   // 중국 사입/제작 관리가 방금 읽은 자료를 그대로 씀(그 메뉴가 열려 있을 때라 표는 다음에 들어올 때 그려짐)
-  try { if (!d) return; madeState.cn = d; madeState.cnAt = Date.now(); madeState.cnErr = ''; madeState.cnDirty = true; if (madeState.rowsAll) madeOrderRowsSet(madeState.rowsAll); } catch (e) { /* 아직 준비 전이면 다음에 읽음 */ }
+  try { if (!d) return; madeState.cn = d; madeState.cnAt = Date.now(); madeState.cnErr = ''; madeState.cnDirty = true; if (madeState.rowsAll) madeOrderRowsSet(madeState.rowsAll); soffState.base = null; } catch (e) { /* 아직 준비 전이면 다음에 읽음 */ }
 }
 function madeCnAsofHtml() {
   if (!madeState.cn || !madeState.cnAt) return '';
@@ -18385,7 +18441,7 @@ async function madeCnLoad(force, quiet) {   // quiet = 조용히 다시 읽기(�
   }
   catch (e) { if (quiet) changed = false; else madeState.cnErr = e.message || String(e); }
   finally {
-    madeState.cnLoading = false; madeState.cnTryAt = Date.now();
+    madeState.cnLoading = false; madeState.cnTryAt = Date.now(); soffOnData();   // 시즌 오프 체크의 중국 분류·입고 예정(2026-12-30)
     const paint = () => { const y = window.scrollY; madeStkRender(); if (quiet) window.scrollTo(0, y); if (madeState.rowsAll) { madeOrderRowsSet(madeState.rowsAll); if (madeState.tab === 'order') madeRender(); } };
     if (!quiet) paint();
     else if (!changed) { const el = $('made-cn-asof'); if (el) el.innerHTML = madeCnAsofHtml(); }
@@ -18604,6 +18660,7 @@ function madeApplyFiles() {
   }).join('');
   madeStkRender();
   if (madeState.rows) madeRender();
+  soffOnData();   // 시즌 오프 체크가 같은 재고 파일을 씀(2026-12-30)
 }
 
 /* ── 재고·입고 점검 탭 (2026-09-21 사용자 요청) — 셀메이트 J열 코드 = 이지픽 S열 코드로 옵션 매칭 ── */
@@ -25749,7 +25806,328 @@ async function myChangePw() {
   } catch (e) { showToast('변경 실패 — ' + e.message); }
 }
 
-const MENU_KEYS = ['home', 'today', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'shipeta', 'soldout', 'autodisp', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
+/* ══ 시즌 오프 체크 (#soff, 2026-12-30 대표 요청) — 관리자·MD ══
+   판매중인 카페24 상품 전부(+이미 고른 상품)를 한 표에서: 분류(중국·제작·사입) · 하루 평균 주문(3·7·14·30일 + 고른 기간) · 재고·미발송·가용 · 입고 예정·입고 후 · 마진율 · 시즌 오프 체크·할인율.
+   · 자료: 상품·판매가·공급가·고른 옵션·할인율 = 서버 soff_list / 주문 = soff_sales(최근 30일을 날짜별로 한 번 받아 3·7·14·30일을 화면이 셈, 30일 밖의 기간만 다시 받음)
+           재고·미발송 = 주문 점검과 같은 셀메이트 재고 파일(madeState.files.cell) / 제작 입고 예정 = 이지픽 파일 / 중국 입고 예정 = madeCnCompute(주문 점검 › 중국 상품과 같은 계산)
+   · 분류는 주문 점검과 같다: 중국 사입/제작 관리에 등록된 상품 = 중국, 그 밖에 상품명에 made·자체제작 = 제작, 나머지 = 사입.
+   · 상품 ↔ 재고 파일 = 상품명(stkNorm) — 주문 점검에서 직접 맞춘 이름(made_products.stk_name)이 있으면 그것 먼저. 옵션 ↔ 카페24 주문 옵션 = madeSalesOpt 와 같은 규칙(정확 → 느슨 → 하나뿐).
+   · 하루 평균 = (주문 − 취소) ÷ 날수. 등록한 지 30일이 안 된 상품만 첫 주문일부터의 날수로 나눔(오래된 상품이 며칠 전에 한 장 팔렸다고 평균이 부풀지 않게 — 주문 점검의 7일 평균과 이 점이 다를 수 있음).
+   · 고른 것(soffState.opts: 상품번호 → 옵션 이름 → 줄) · 할인율(soffState.rates: 상품번호 → 줄, 상품마다 하나). 고른 옵션이 하나도 안 남으면 서버가 할인율도 지운다.
+   · 표는 상품마다 <tbody id="soff-p-번호"> — 체크·할인율을 저장하면 그 상품만 다시 그린다(다른 칸에 적던 글자 보호). soffState.paint = 다시 그리는 중(덜 적은 칸이 blur 로 저장되지 않게). */
+const SOFF_KINDS = { cn: ['중국', '#1d4ed8', '#dbeafe'], made: ['제작', '#6d28d9', '#ede9fe'], buy: ['사입', '#374151', '#e5e7eb'] };
+const SOFF_WINS = [3, 7, 14, 30];
+const SOFF_SORTS = [['days', '재고가 오래 남는 순'], ['avail', '가용 재고 많은 순'], ['slow', '하루 평균 적은 순'], ['fast', '하루 평균 많은 순'], ['mhi', '마진율 높은 순'], ['mlo', '마진율 낮은 순'], ['name', '상품명순']];
+const soffState = { list: null, listAt: '', loading: false, err: '', cnErr: '', gone: [], opts: new Map(), rates: new Map(), sales: null, salesLoading: false, salesErr: '', custom: null, customLoading: false, customErr: '',
+  from: '', to: '', kind: 'all', pick: 'all', q: '', sort: 'days', basis: '7', open: new Set(), busy: new Set(), base: null, paint: false, dirty: false };
+const soffYd = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() - 864e5));
+const soffAddDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const soffDiff = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+const soffMd = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+const soffSalesIndex = d => ({ start: d.start_date, end: d.end_date, days: d.days, byNo: new Map((d.rows || []).map(r => [r.product_no, r])) });
+function soffInit() {
+  if (!madeState.filesLoaded) madeFilesLoad();
+  if (!madeState.cn) madeCnLoad(false); else madeCnFresh();
+  if (!soffState.list && !soffState.loading) soffLoad(false); else soffRender(true);
+  if (!soffState.sales && !soffState.salesLoading) soffSalesLoad(false);
+}
+function soffReload() { if (soffState.loading || soffState.salesLoading) return; madeState.filesLoaded = false; madeFilesLoad(); madeCnLoad(true); soffLoad(true); soffSalesLoad(true); if (soffState.custom) soffRangeFetch(true); }
+function soffOnData() { soffState.base = null; const s = $('sec-soff'); if (s && s.offsetParent !== null) soffRender(); }   // 재고 파일·중국 자료가 바뀌었을 때(주문 점검 쪽 함수가 부름)
+async function soffLoad(force) {
+  soffState.loading = true; soffState.err = ''; soffRender(true);
+  try {
+    const [d, tags] = await Promise.all([anGet(Object.assign({ action: 'soff_list' }, force ? { nocache: 1 } : {})), madeState.tags.size ? null : dbProxy('made_products?select=*').catch(() => null)]);
+    if (tags) madeState.tags = new Map(tags.map(t => [t.product_no, t]));
+    soffState.list = d.products || []; soffState.listAt = d.products_at || ''; soffState.cnErr = d.cn_cost_error || ''; soffState.gone = d.gone || [];
+    soffState.opts = new Map(); for (const o of d.opts || []) { const m = soffState.opts.get(o.product_no) || new Map(); m.set(o.opt, o); soffState.opts.set(o.product_no, m); }
+    soffState.rates = new Map((d.rates || []).map(r => [r.product_no, r]));
+  } catch (e) { soffState.err = e.message || String(e); }
+  finally { soffState.loading = false; soffState.base = null; soffRender(true); }
+}
+async function soffSalesLoad(force) {
+  const end = soffYd(), start = soffAddDays(end, -29);
+  soffState.salesLoading = true; soffState.salesErr = ''; soffStatus();
+  try { soffState.sales = soffSalesIndex(await anGet(Object.assign({ action: 'soff_sales', start_date: start, end_date: end }, force ? { nocache: 1 } : {}))); }
+  catch (e) { soffState.salesErr = e.message || String(e); }
+  finally { soffState.salesLoading = false; soffState.base = null; soffRender(); }
+}
+// 고른 기간 — 최근 30일 안이면 받아 둔 자료로 바로, 밖이면 그 기간만 서버에서(최대 62일, 어제까지)
+function soffRangeApply() {
+  const f = $('soff-from').value, t = $('soff-to').value;
+  if (!f && !t) { soffRangeClear(); return; }
+  if (!f || !t) { showToast('기간의 시작 날짜와 끝 날짜를 모두 골라 주세요'); return; }
+  if (f > t) { showToast('시작 날짜가 끝 날짜보다 뒤예요'); return; }
+  if (t > soffYd()) { showToast(`끝 날짜는 어제(${soffMd(soffYd())})까지 고를 수 있어요 — 오늘 주문은 아직 하루가 다 차지 않았어요`); return; }
+  if (soffDiff(f, t) + 1 > 62) { showToast('기간은 62일까지 고를 수 있어요'); return; }
+  soffState.from = f; soffState.to = t; soffState.customErr = ''; soffState.base = null;
+  const b = soffState.sales;
+  if (b && f >= b.start && t <= b.end) { soffState.custom = null; soffRender(true); return; }
+  soffRangeFetch(false);
+}
+function soffRangeClear() { soffState.from = soffState.to = ''; soffState.custom = null; soffState.customErr = ''; soffState.base = null; if (soffState.basis === 'range') soffState.basis = '7'; $('soff-from').value = ''; $('soff-to').value = ''; soffRender(true); }
+async function soffRangeFetch(force) {
+  const f = soffState.from, t = soffState.to; if (!f || !t) return;
+  soffState.customLoading = true; soffState.custom = null; soffRender(true);
+  try { const d = soffSalesIndex(await anGet(Object.assign({ action: 'soff_sales', start_date: f, end_date: t }, force ? { nocache: 1 } : {}))); if (soffState.from === f && soffState.to === t) soffState.custom = d; }
+  catch (e) { if (soffState.from === f && soffState.to === t) soffState.customErr = e.message || String(e); }
+  finally { if (soffState.from === f && soffState.to === t) { soffState.customLoading = false; soffState.base = null; soffRender(true); } }
+}
+function soffRangeDs() {   // 고른 기간을 셀 자료와 그 안의 자리 — 아직 못 받았으면 null
+  const { from, to, sales: b, custom: c } = soffState; if (!from) return null;
+  if (c && c.start === from && c.end === to) return { ds: c, a: 0, z: c.days - 1 };
+  if (b && from >= b.start && to <= b.end) return { ds: b, a: soffDiff(b.start, from), z: soffDiff(b.start, to) };
+  return null;
+}
+// 옵션들의 a~z 자리(날짜) 합 — q 주문 · c 취소 · net 주문 − 취소 · first 첫 주문이 있던 자리
+function soffSum(list, a, z) { let q = 0, c = 0, first = null; for (const o of list) for (const [i, x, y] of o.d) { if (i < a || i > z) continue; q += x; c += y; if (x > 0 && (first == null || i < first)) first = i; } return { q, c, net: Math.max(0, q - c), first }; }
+// 셀메이트 옵션 한 줄에 맞는 카페24 주문 옵션들(madeSalesOpt 와 같은 규칙)
+function soffOptHits(opts, cellOpt, cellCount) {
+  const tk = stableOptTokens(cellOpt);
+  let hits = opts.filter(o => stkSameOpt(tk, stkOptTokens(o.option)));
+  if (!hits.length && tk.length) hits = opts.filter(o => stkLooseOpt(tk, stkOptTokens(o.option)));
+  if (!hits.length && cellCount === 1 && opts.length === 1) hits = opts;
+  return hits;
+}
+/* 계산(자료가 바뀔 때만 다시) — 상품번호 → { p, key, kind, inFile, dup, isNew, margin, rows[{opt, stock, unshipped, avail, incoming, after, win, rg}], stock, unshipped, avail, incoming, after, win, rg, extra }
+   win = { 3: {q, c, net, div, avg}, 7: …, 14: …, 30: … } (주문 자료를 아직 못 받았으면 null) · rg = 고른 기간 { q, c, net, div, avg } (없으면 null) */
+function soffBase() {
+  if (soffState.base) return soffState.base;
+  const cell = (madeState.files.cell || {}).rows || [], cellBy = new Map();
+  for (const r of cell) { const k = stkNorm(r.name); if (!cellBy.has(k)) cellBy.set(k, []); cellBy.get(k).push(r); }
+  const cellCount = new Map([...cellBy].map(([k, v]) => [k, v.length]));
+  const ezBy = new Map(); for (const r of ((madeState.files.ez || {}).rows || [])) { if (!r.code || String(r.status || '').includes('취소')) continue; ezBy.set(r.code, (ezBy.get(r.code) || 0) + (Number(r.remaining) || 0)); }
+  let cn = null; try { cn = madeCnCompute(cell, madeSalesIndex(), cellCount); } catch (e) { cn = null; }
+  const cnG = new Map(cn ? cn.groups.map(g => [g.key, g]) : []), cnNos = madeCnNos();
+  const b = soffState.sales, rg = soffRangeDs(), out = new Map(), keyN = new Map();
+  /* 상품 ↔ 재고 파일 묶음: ① 직접 맞춘 이름·같은 이름 ② 중국 사입/제작 관리의 카페24 연결(주문 점검 › 중국 상품과 같은 묶음)
+     ③ 이름 앞 '(…)' 꾸밈말과 맨 뒤 '(…)'만 다른 경우 — 그런 재고 상품이 딱 하나이고 카페24 쪽도 하나일 때만(loose = 맞춘 재고 파일 상품명, 화면에 표시) */
+  const exact = p => { const t = madeState.tags.get(p.product_no); for (const nm of [t && t.stk_name, p.product_name]) { const k = nm ? stkNorm(nm) : ''; if (k && cellBy.has(k)) return k; } return ''; };
+  const core = nm => stkNorm(String(nm || '').replace(/^\s*\([^)]*\)\s*/, '').replace(/\([^)]*\)\s*$/, ''));
+  const noKey = new Map(); if (cn) for (const x of cn.groups) if (x.linked) for (const sn of x.snames) for (const h of ((madeState.cn || {}).c24 || {})[sn] || []) if (!noKey.has(h.product_no)) noKey.set(h.product_no, x.key);
+  const taken = new Set(); for (const p of soffState.list || []) { const k = exact(p) || noKey.get(p.product_no); if (k) taken.add(k); }
+  const cellCore = new Map(); for (const k of cellBy.keys()) { if (taken.has(k)) continue; const c = core(cellBy.get(k)[0].name); if (!c) continue; cellCore.set(c, [...(cellCore.get(c) || []), k]); }
+  const c24Core = new Map(); for (const p of soffState.list || []) { if (exact(p) || noKey.has(p.product_no)) continue; const c = core(p.product_name); c24Core.set(c, (c24Core.get(c) || 0) + 1); }
+  const keyOf = p => { const k = exact(p) || noKey.get(p.product_no); if (k) return [k, '']; const c = core(p.product_name), m = c ? cellCore.get(c) || [] : []; return m.length === 1 && c24Core.get(c) === 1 ? [m[0], cellBy.get(m[0])[0].name] : [stkNorm(p.product_name), '']; };
+  for (const p of soffState.list || []) { const k = keyOf(p)[0]; keyN.set(k, (keyN.get(k) || 0) + 1); }
+  for (const p of soffState.list || []) {
+    const [key, loose] = keyOf(p), cr = cellBy.get(key) || [], g = cnG.get(key);
+    const kind = g || (cn && cn.keys.has(key)) || cnNos.has(p.product_no) ? 'cn' : madeIsMade(p.product_name) ? 'made' : 'buy';
+    const sAll = b ? ((b.byNo.get(p.product_no) || {}).options || []) : null, rAll = rg ? ((rg.ds.byNo.get(p.product_no) || {}).options || []) : null;
+    const isNew = !!(b && p.created_date && p.created_date > soffAddDays(b.end, -30));
+    const firstB = sAll && isNew ? soffSum(sAll, 0, b.days - 1).first : null;
+    const divW = W => firstB != null ? Math.max(1, Math.min(W, b.days - firstB)) : W;
+    let rDiv = rg ? rg.z - rg.a + 1 : 0;
+    if (rg && p.created_date && p.created_date >= soffState.from) { const f = soffSum(rAll, rg.a, rg.z).first; if (f != null) rDiv = Math.max(1, rg.z - f + 1); }
+    const winOf = list => list ? Object.fromEntries(SOFF_WINS.map(W => { const s = soffSum(list, b.days - W, b.days - 1); return [W, { q: s.q, c: s.c, net: s.net, div: divW(W), avg: s.net / divW(W) }]; })) : null;
+    const rgOf = list => list ? (s => ({ q: s.q, c: s.c, net: s.net, div: rDiv, avg: s.net / rDiv }))(soffSum(list, rg.a, rg.z)) : null;
+    const rows = cr.map((r, i) => {
+      const stock = Number(r.stock) || 0, unshipped = Number(r.unshipped) || 0, avail = stock - unshipped;
+      const incoming = kind === 'cn' ? (g && g.rows[i] ? g.rows[i].incoming : 0) : kind === 'made' ? (r.code ? ezBy.get(r.code) || 0 : 0) : null;
+      return { opt: r.opt || '', stock, unshipped, avail, incoming, after: avail + (incoming || 0), win: winOf(sAll && soffOptHits(sAll, r.opt, cr.length)), rg: rgOf(rAll && soffOptHits(rAll, r.opt, cr.length)) };
+    });
+    const sum = k => rows.reduce((t, r) => t + (r[k] || 0), 0), extra = kind === 'cn' && g ? (g.unmappedInc || 0) : 0;
+    const incoming = kind === 'buy' ? null : sum('incoming') + extra, avail = sum('avail');
+    const price = Number(p.price) || 0, supply = Number(p.supply_price) || 0;
+    out.set(p.product_no, { p, key, kind, loose, inFile: cr.length > 0, dup: (keyN.get(key) || 0) > 1 && cr.length > 0, isNew, price, supply, margin: price > 0 && supply > 0 ? (price - mgCost(supply)) / price * 100 : null,
+      rows, stock: sum('stock'), unshipped: sum('unshipped'), avail, incoming, extra, after: avail + (incoming || 0), win: winOf(sAll), rg: rgOf(rAll) });
+  }
+  return soffState.base = out;
+}
+// 계산 + 지금 고른 것 — 재고 파일에 없는 옵션으로 고른 기록은 '재고 파일에 없는 옵션' 줄로 붙여 보여 준다(풀 수 있게)
+function soffG(no) {
+  const x = soffBase().get(no); if (!x) return null;
+  const sel = soffState.opts.get(no) || new Map(), have = new Set(x.rows.map(r => r.opt));
+  const ghosts = [...sel.keys()].filter(o => !have.has(o) && (x.rows.length || o !== '')).map(o => ({ opt: o, ghost: true }));
+  const rows = x.rows.concat(ghosts), whole = !x.rows.length;   // whole = 옵션 줄이 없는 상품(재고 파일에 없음) → 상품 전체로 고름('')
+  const selN = whole ? sel.size : rows.filter(r => sel.has(r.opt)).length;
+  return { ...x, rows, sel, whole, selN, allN: whole ? 1 : rows.length, rate: soffState.rates.get(no) || null };
+}
+const soffAvgOf = (x, basis) => basis === 'range' ? (x.rg ? x.rg.avg : null) : (x.win ? x.win[basis].avg : null);
+const soffDaysOf = x => { const a = soffAvgOf(x, soffState.basis); return a == null ? null : x.after <= 0 ? -1 : a > 0 ? x.after / a : Infinity; };   // 입고 후 수량이 며칠분인지
+function soffFiltered() {
+  const q = soffState.q.trim().toLowerCase(), all = [...soffBase().keys()].map(soffG);
+  const list = all.filter(g => (soffState.kind === 'all' || g.kind === soffState.kind) && (soffState.pick === 'all' || (soffState.pick === 'on') === g.selN > 0)
+    && (!q || String(g.p.product_name).toLowerCase().includes(q) || g.rows.some(r => String(r.opt).toLowerCase().includes(q)) || String(g.p.product_no) === q));
+  const s = soffState.sort, nm = (a, b) => String(a.p.product_name).localeCompare(String(b.p.product_name), 'ko');
+  const dv = g => { const d = soffDaysOf(g); return d == null ? null : d; }, av = g => soffAvgOf(g, soffState.basis);
+  const num = (f, dir) => (a, b) => { const x = f(a), y = f(b); return (x == null) - (y == null) || (x == null ? 0 : dir * (x - y)) || b.avail - a.avail || nm(a, b); };
+  list.sort(s === 'name' ? nm : s === 'avail' ? num(g => g.avail, -1) : s === 'slow' ? num(av, 1) : s === 'fast' ? num(av, -1) : s === 'mhi' ? num(g => g.margin, -1) : s === 'mlo' ? num(g => g.margin, 1)
+    : num(g => { const d = dv(g); return d == null ? null : d === Infinity ? 1e12 : d; }, -1));
+  return { all, list };
+}
+const soffAvgTxt = v => v >= 10 ? fmt(v) : v >= 1 ? v.toFixed(1) : v.toFixed(2);
+function soffAvgCell(w, label) {
+  if (!w) return `<td>${soffState.salesErr ? '<span style="color:#9ca3af;">—</span>' : '<span style="color:#9ca3af;">…</span>'}</td>`;
+  return `<td title="${escHtml(`${label} 주문 ${fmt(w.q)} − 취소 ${fmt(w.c)} = ${fmt(w.net)} ÷ ${w.div}일`)}">${w.avg > 0 ? `<b style="color:#4338ca;">${soffAvgTxt(w.avg)}</b>` : '<span style="color:#9ca3af;">0</span>'}</td>`;
+}
+function soffRgCells(x) {
+  if (!soffState.from) return '<td class="gl"><span style="color:#d1d5db;">—</span></td><td><span style="color:#d1d5db;">—</span></td>';
+  if (!x.rg) return `<td class="gl" colspan="2" style="text-align:center;color:#9ca3af;">${soffState.customErr ? '못 받음' : '…'}</td>`;
+  const tip = escHtml(`${soffMd(soffState.from)}~${soffMd(soffState.to)} 주문 ${fmt(x.rg.q)} − 취소 ${fmt(x.rg.c)} = ${fmt(x.rg.net)} ÷ ${x.rg.div}일`);
+  return `<td class="gl" title="${tip}">${x.rg.net > 0 ? `<b>${fmt(x.rg.net)}</b>` : '<span style="color:#9ca3af;">0</span>'}</td><td title="${tip}">${x.rg.avg > 0 ? `<b style="color:#4338ca;">${soffAvgTxt(x.rg.avg)}</b>` : '<span style="color:#9ca3af;">0</span>'}</td>`;
+}
+function soffDaysHtml(x) {
+  const d = soffDaysOf(x); if (d == null) return '';
+  const st = c => `<div class="soff-sub" style="color:${c};"`;
+  if (d < 0) return `${st('#b91c1c')}>남는 수량 없음</div>`;
+  if (d === Infinity) return `${st('#c2410c')} title="이 기준 기간에 주문이 없어 며칠분인지 셀 수 없어요">주문 없음</div>`;
+  return `${st(d >= 60 ? '#c2410c' : '#6b7280')} title="입고 후 수량 ÷ 하루 평균 주문">${d < 1 ? '1일분 미만' : d >= 365 ? '1년분 이상' : `약 ${fmt(Math.floor(d))}일분`}</div>`;
+}
+const soffNumTd = (v, color, cls) => `<td${cls ? ` class="${cls}"` : ''}>${v == null ? '<span style="color:#d1d5db;">—</span>' : `<span style="${v < 0 ? 'color:#b91c1c;font-weight:700;' : color ? `color:${color};` : ''}">${v < 0 ? '−' + fmt(-v) : fmt(v)}</span>`}</td>`;
+function soffRateHtml(g) {
+  if (!g.selN) return '<span style="color:#d1d5db;" title="시즌 오프로 체크한 상품에 할인율을 적을 수 있어요">—</span>';
+  const r = g.rate, v = r ? String(r.pct) : '', dp = r && g.price > 0 ? Math.round(g.price * (1 - r.pct / 100)) : null, m2 = dp && g.supply > 0 ? (dp - mgCost(g.supply)) / dp * 100 : null;
+  const sub = r ? `<div class="soff-sub"${m2 != null && m2 < 0 ? ' style="color:#b91c1c;font-weight:700;"' : ''} title="${escHtml(`${r.by_name || ''} ${kstDT(r.updated_at)}`.trim())}">${dp != null ? `${fmt(dp)}원` : ''}${m2 != null ? ` · 마진 ${m2.toFixed(1)}%` : ''}</div>` : '<div class="soff-sub" style="color:#c2410c;">할인율 안 적음</div>';
+  if (!soffCanEdit()) return `${r ? `<b>${v}%</b>` : ''}${sub}`;
+  return `<input class="soff-rate${r ? ' has' : ''}" type="text" inputmode="decimal" maxlength="5" data-no="${g.p.product_no}" data-v="${escHtml(v)}" value="${escHtml(v)}" placeholder="할인율" aria-label="${escHtml(g.p.product_name)} 할인율(%)" onblur="soffRateCommit(this)" onkeydown="if(event.key==='Enter')this.blur();else if(event.key==='Escape'){this.value=this.dataset.v;this.blur()}" /> %${sub}`;
+}
+const soffCanEdit = () => isAdmin() || isStaff();
+function soffBodyHtml(g) {
+  const no = g.p.product_no, p = g.p, open = soffState.open.has(no), K = SOFF_KINDS[g.kind], ed = soffCanEdit(), busy = soffState.busy.has(no);
+  const all = g.selN > 0 && g.selN === g.allN, some = g.selN > 0 && !all;
+  const chips = [g.isNew ? `<span class="soff-chip" style="color:#0369a1;background:#e0f2fe;" title="등록한 지 30일이 안 된 상품 — 하루 평균을 첫 주문일부터의 날수로 나눠요">신상 ${soffMd(p.created_date)}</span>` : '',
+    p.selling !== 'T' ? '<span class="soff-chip" style="color:#b91c1c;background:#fee2e2;" title="지금은 카페24에서 판매 안 함 — 시즌 오프로 고른 기록이 있어 보여요">판매 안 함</span>' : p.display !== 'T' ? '<span class="soff-chip" style="color:#92400e;background:#fef3c7;">진열 안 함</span>' : '',
+    !g.inFile ? '<span class="soff-chip" style="color:#b45309;background:#ffedd5;" title="셀메이트 재고 파일에서 같은 이름의 상품을 못 찾았어요 — 재고·옵션을 보여 줄 수 없어 상품 전체로만 고를 수 있어요.\n이름이 다르면 주문 점검의 노란 안내에서 맞춰 주세요.">재고 파일에 없음</span>' : '',
+    g.dup ? '<span class="soff-chip" style="color:#92400e;background:#fef3c7;" title="카페24에 같은 이름의 상품이 여러 개라 재고가 같은 값으로 보여요">같은 이름 상품 있음</span>' : '',
+    g.loose ? `<span class="soff-chip" style="color:#6b7280;background:#f3f4f6;" title="${escHtml(`재고 파일에는 이름이 조금 다르게 적혀 있어요(앞·뒤 괄호 안의 꾸밈말만 다름):\n${g.loose}`)}">재고 파일 이름 다름</span>` : '',
+    g.extra ? `<span class="soff-chip" style="color:#b91c1c;background:#fee2e2;" title="셀메이트 옵션과 짝을 못 지은 중국 옵션의 입고 예정 — 상품 합계에만 들어 있어요(주문 점검 › 중국 상품의 [옵션 짝])">옵션 미연결 입고 ${fmt(g.extra)}</span>` : ''].join('');
+  const mTip = g.price > 0 && g.supply > 0 ? `마진율 = {1 − (${fmt(g.supply)} × 1.1) ÷ ${fmt(g.price)}} × 100${p.cost_src === 'cn' ? `\n중국 사입 공급가 = 단가 ${cnYuanTxt(p.cn_yuan)}위안 × 250원` : ''}${p.cn_price_warn ? '\n' + p.cn_price_warn : ''}` : '판매가나 공급가가 없어 계산할 수 없어요';
+  let h = `<tr class="p${g.selN ? ' on' : ''}"><td class="l">${ed ? `<input type="checkbox" class="soff-ck"${all ? ' checked' : ''}${some ? ' data-ind="1"' : ''}${busy ? ' disabled' : ''} aria-label="${escHtml(p.product_name)} 시즌 오프${g.whole ? '' : ' — 옵션 전체'}" title="${g.whole ? '시즌 오프 상품으로 고르기' : '체크하면 옵션 전체를 시즌 오프로 골라요'}" onchange="soffPickAll(this,${no})" />` : (g.selN ? '<span style="color:#ea580c;font-weight:800;">✓</span>' : '')}</td>
+    <td class="l nm">${g.rows.length ? `<button type="button" class="soff-tog" aria-expanded="${open}" aria-label="옵션 ${open ? '접기' : '펼치기'}" onclick="soffOpen(${no})"><i class="fa-solid fa-chevron-${open ? 'down' : 'right'}"></i></button>` : '<span class="soff-tog" style="visibility:hidden;"></span>'}<span class="soff-chip" style="color:${K[1]};background:${K[2]};">${K[0]}</span>${g.rows.length ? `<span class="soff-nm" role="button" tabindex="0" onclick="soffOpen(${no})" onkeydown="if(event.key==='Enter')soffOpen(${no})">${escHtml(p.product_name)}</span>` : escHtml(p.product_name)}${chips}
+      <div class="soff-sub" style="padding-left:24px;">${g.rows.length ? `옵션 ${fmt(g.rows.length)}개` : '옵션 정보 없음'}${g.selN ? ` · <b style="color:#ea580c;">시즌 오프 ${g.whole ? '' : fmt(g.selN) + '개'}</b>` : ''}</div></td>
+    <td>${g.price > 0 ? fmt(g.price) : '<span style="color:#d1d5db;">—</span>'}</td><td title="${escHtml(mTip)}">${g.margin == null ? '<span style="color:#d1d5db;">—</span>' : `<span style="${g.margin < 0 ? 'color:#b91c1c;font-weight:700;' : ''}">${g.margin.toFixed(1)}%</span>`}${p.cn_price_warn ? ' <span style="color:#c2410c;" title="' + escHtml(p.cn_price_warn) + '">!</span>' : ''}</td>
+    ${SOFF_WINS.map((W, i) => soffAvgCell(g.win && g.win[W], `최근 ${W}일`).replace('<td', i ? '<td' : '<td class="gl"')).join('')}${soffRgCells(g)}
+    ${soffNumTd(g.inFile ? g.stock : null, '', 'gl')}${soffNumTd(g.inFile ? g.unshipped : null)}${soffNumTd(g.inFile ? g.avail : null)}${soffNumTd(g.inFile ? g.incoming : null, '#0369a1')}<td>${g.inFile ? `<b style="${g.after < 0 ? 'color:#b91c1c;' : ''}">${g.after < 0 ? '−' + fmt(-g.after) : fmt(g.after)}</b>${soffDaysHtml(g)}` : '<span style="color:#d1d5db;">—</span>'}</td>
+    <td class="gl">${soffRateHtml(g)}</td></tr>`;
+  if (open) for (let i = 0; i < g.rows.length; i++) {
+    const r = g.rows[i], on = g.sel.has(r.opt);
+    const ck = ed ? `<input type="checkbox" class="soff-ck"${on ? ' checked' : ''}${busy ? ' disabled' : ''} aria-label="${escHtml(p.product_name + ' ' + (r.opt || '단일'))} 시즌 오프" onchange="soffPick(this,${no},${i})" />` : (on ? '<span style="color:#ea580c;font-weight:800;">✓</span>' : '');
+    if (r.ghost) { h += `<tr class="o on"><td class="l">${ck}</td><td class="l nm" style="padding-left:34px;">${escHtml(r.opt || '(상품 전체로 고른 기록)')} <span class="soff-chip" style="color:#b45309;background:#ffedd5;" title="전에 고른 옵션인데 지금 재고 파일에는 없어요(옵션 이름이 바뀌었거나 없어짐) — 필요 없으면 체크를 풀어 주세요">재고 파일에 없는 옵션</span></td><td colspan="14"></td></tr>`; continue; }
+    h += `<tr class="o${on ? ' on' : ''}"><td class="l">${ck}</td><td class="l nm" style="padding-left:34px;">${escHtml(r.opt || '단일')}</td><td></td><td></td>
+      ${SOFF_WINS.map((W, k) => soffAvgCell(r.win && r.win[W], `최근 ${W}일`).replace('<td', k ? '<td' : '<td class="gl"')).join('')}${soffRgCells(r)}
+      ${soffNumTd(r.stock, '', 'gl')}${soffNumTd(r.unshipped)}${soffNumTd(r.avail)}${soffNumTd(r.incoming, '#0369a1')}<td><b style="${r.after < 0 ? 'color:#b91c1c;' : ''}">${r.after < 0 ? '−' + fmt(-r.after) : fmt(r.after)}</b>${soffDaysHtml(r)}</td><td class="gl"></td></tr>`;
+  }
+  return h;
+}
+function soffStatus() {
+  const el = $('soff-status'); if (!el) return;
+  const f = madeState.files.cell, b = soffState.sales, L = [];
+  L.push(f ? `<span><b style="color:#15803d;">재고</b> 셀메이트 ${escHtml(f.file_name || '')} · ${kstDT(f.uploaded_at)} 올림</span>` : `<span style="color:#b91c1c;font-weight:700;">${madeState.filesLoaded && Object.keys(madeState.files).length ? '셀메이트 재고 파일이 없어요 — 주문 점검에서 올려 주세요' : '재고 파일 불러오는 중…'}</span>`);
+  L.push(soffState.salesLoading ? '<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> 최근 30일 주문을 세는 중이에요(처음엔 30초쯤 걸려요)</span>' : soffState.salesErr ? `<span style="color:#b91c1c;font-weight:700;">주문 수치를 못 받았어요: ${escHtml(soffState.salesErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffSalesLoad(true)">다시 받기</button></span>` : b ? `<span><b style="color:#4338ca;">주문</b> ${soffMd(b.start)}~${soffMd(b.end)}(어제까지) · 주문 − 취소</span>` : '');
+  if (soffState.customLoading) L.push(`<span style="color:#4338ca;"><i class="fa-solid fa-spinner fa-spin"></i> ${soffMd(soffState.from)}~${soffMd(soffState.to)} 주문을 세는 중…</span>`);
+  if (soffState.customErr) L.push(`<span style="color:#b91c1c;font-weight:700;">고른 기간의 주문을 못 받았어요: ${escHtml(soffState.customErr)} <button class="toggle-btn" style="font-size:.7rem;padding:2px 8px;" onclick="soffRangeFetch(true)">다시 받기</button></span>`);
+  L.push(madeState.cn ? '' : madeState.cnErr ? `<span style="color:#b91c1c;font-weight:700;">중국 주문·입고 자료를 못 받아 중국 상품 분류·입고 예정이 빠져 있어요: ${escHtml(madeState.cnErr)}</span>` : '<span style="color:#6b7280;">중국 주문·입고 자료 불러오는 중…</span>');
+  if (soffState.cnErr) L.push(`<span style="color:#b45309;">${escHtml(soffState.cnErr)}</span>`);
+  if (soffState.gone.length) L.push(`<span style="color:#b45309;">고른 기록 중 카페24에서 지워진 상품 ${fmt(soffState.gone.length)}개는 목록에 안 보여요</span>`);
+  el.innerHTML = L.filter(Boolean).join('');
+}
+function soffRender(force) {
+  const box = $('soff-list'); if (!box) return;
+  const ae = document.activeElement;
+  if (!force && ae && ae.classList && ae.classList.contains('soff-rate')) { soffState.dirty = true; return; }   // 할인율을 적는 중이면 칸을 나온 뒤에 그림
+  soffState.dirty = false; soffStatus();
+  if (soffState.err) { box.innerHTML = `<div class="empty-state"><p style="color:#b91c1c;">상품 목록을 불러오지 못했어요: ${escHtml(soffState.err)}</p><button class="toggle-btn" onclick="soffLoad(true)">다시 불러오기</button></div>`; $('soff-summary').innerHTML = ''; return; }
+  if (!soffState.list) { box.innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> 판매중인 상품을 불러오는 중이에요…</p></div>'; $('soff-summary').innerHTML = ''; return; }
+  const { all, list } = soffFiltered();
+  soffTiles(all);
+  const cnt = k => all.filter(g => k === 'all' || g.kind === k).length, onN = all.filter(g => g.selN > 0).length;
+  const chip = (st, k, label) => `<button class="${soffState[st] === k ? 'active' : ''}" aria-pressed="${soffState[st] === k}" onclick="soffSet('${st}','${k}')">${label}</button>`;
+  $('soff-kinds').innerHTML = chip('kind', 'all', `전체 ${fmt(cnt('all'))}`) + chip('kind', 'cn', `중국 상품 ${fmt(cnt('cn'))}`) + chip('kind', 'made', `제작 상품 ${fmt(cnt('made'))}`) + chip('kind', 'buy', `사입 상품 ${fmt(cnt('buy'))}`);
+  $('soff-picks').innerHTML = chip('pick', 'all', '모두') + chip('pick', 'on', `시즌 오프 상품 ${fmt(onN)}`) + chip('pick', 'off', `시즌 오프 아닌 상품 ${fmt(all.length - onN)}`);
+  $('soff-sort').innerHTML = SOFF_SORTS.map(([k, l]) => `<option value="${k}"${soffState.sort === k ? ' selected' : ''}>${l}</option>`).join('');
+  $('soff-basis').innerHTML = [...SOFF_WINS.map(W => [String(W), `최근 ${W}일`]), ...(soffState.from ? [['range', `고른 기간`]] : [])].map(([k, l]) => `<option value="${k}"${soffState.basis === k ? ' selected' : ''}>${l}</option>`).join('');
+  const rgHead = soffState.from ? `${soffMd(soffState.from)}~${soffMd(soffState.to)} (${soffDiff(soffState.from, soffState.to) + 1}일)` : '기간을 고르면 보여요';
+  const allOpen = list.length > 0 && list.every(g => !g.rows.length || soffState.open.has(g.p.product_no));
+  soffState.paint = true;
+  try {
+    box.innerHTML = !list.length ? `<div class="empty-state"><p>${all.length ? '조건에 맞는 상품이 없어요 — 분류나 찾는 말을 바꿔 보세요.' : '판매중인 상품이 없어요.'}</p></div>`
+      : `<div style="font-size:.74rem;color:#4b5563;margin-bottom:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><span>상품 <b>${fmt(list.length)}개</b> · 가용 재고 ${fmt(list.reduce((t, g) => t + (g.inFile ? g.avail : 0), 0))}장</span><button class="toggle-btn" style="font-size:.72rem;padding:2px 9px;" onclick="soffOpenAll(${allOpen ? 'false' : 'true'})">${allOpen ? '옵션 모두 접기' : '옵션 모두 펼치기'}</button><span style="color:#6b7280;">상품명을 누르면 옵션이 펼쳐져요 · 숫자에 마우스를 올리면 계산식이 보여요</span></div>
+      <div class="soff-wrap"><table class="soff-tbl"><thead><tr><th class="l" rowspan="2" style="width:26px;" title="시즌 오프 상품으로 고르기">시즌<br>오프</th><th class="l" rowspan="2">상품 / 옵션</th><th rowspan="2">판매가</th><th rowspan="2" title="(판매가 − 공급가 × 1.1) ÷ 판매가 — 종합 판매 데이터와 같은 계산. 중국 사입 상품의 공급가 = 단가(위안) × 250원">마진율</th>
+        <th class="gl" colspan="4" style="text-align:center;" title="(주문 − 취소) ÷ 날수 · 어제까지">하루 평균 주문</th><th class="gl" colspan="2" style="text-align:center;">고른 기간<div class="soff-sub">${rgHead}</div></th>
+        <th class="gl" rowspan="2">현재<br>재고</th><th rowspan="2">미발송</th><th rowspan="2" title="현재 재고 − 미발송">가용<br>재고</th><th rowspan="2" title="중국 상품 = 미송 + 운송 중 + 추후 체크 등(주문 점검과 같은 계산) · 제작 상품 = 이지픽 잔여 수량 · 사입 상품은 없음">입고<br>예정</th><th rowspan="2" title="가용 재고 + 입고 예정 · 아래 = 며칠분(입고 후 ÷ 하루 평균)">입고 후</th>
+        <th class="gl" rowspan="2" style="min-width:96px;" title="시즌 오프로 체크한 상품에 적어요 — 상품마다 하나. 아래 = 할인가와 할인 뒤 마진율">할인율</th></tr>
+        <tr>${SOFF_WINS.map((W, i) => `<th${i ? '' : ' class="gl"'}>${W}일</th>`).join('')}<th class="gl">총 주문</th><th>하루 평균</th></tr></thead>
+        ${list.map(g => `<tbody id="soff-p-${g.p.product_no}">${soffBodyHtml(g)}</tbody>`).join('')}</table></div>`;
+    box.querySelectorAll('.soff-ck[data-ind]').forEach(c => { c.indeterminate = true; });
+  } finally { soffState.paint = false; }
+}
+function soffTiles(all) {
+  const on = all.filter(g => g.selN > 0), k = c => all.filter(g => g.kind === c).length, sub = t => `<span style="font-size:.7rem;color:#6b7280;">${t}</span>`;
+  const selAvail = on.reduce((t, g) => t + (g.whole ? 0 : g.rows.reduce((a, r) => a + (!r.ghost && g.sel.has(r.opt) ? r.avail : 0), 0)), 0), noRate = on.filter(g => !g.rate).length;
+  $('soff-summary').innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">${
+    admgrTile('판매중 상품', `${fmt(all.filter(g => g.p.selling === 'T').length)}개 ${sub(`중국 ${fmt(k('cn'))} · 제작 ${fmt(k('made'))} · 사입 ${fmt(k('buy'))}`)}`, false)
+    + admgrTile(admgrDot('#ea580c') + '시즌 오프로 고른 상품', `${fmt(on.length)}개 ${sub(`옵션 ${fmt(on.reduce((t, g) => t + (g.whole ? 0 : g.selN), 0))}개${noRate ? ` · <b style="color:#c2410c;">할인율 안 적음 ${fmt(noRate)}</b>` : ''}`)}`, false)
+    + admgrTile('고른 옵션의 가용 재고', `${fmt(selAvail)}장 ${sub('현재 재고 − 미발송')}`, false)
+    + admgrTile('전체 가용 재고', `${fmt(all.reduce((t, g) => t + (g.inFile ? g.avail : 0), 0))}장 ${sub(`재고 파일에 없는 상품 ${fmt(all.filter(g => !g.inFile).length)}개`)}`, false)}</div>`;
+}
+function soffRowPaint(no) {   // 그 상품만 다시 그림(+ 요약·칩 숫자)
+  const tb = $('soff-p-' + no), g = soffG(no);
+  if (tb && g) { soffState.paint = true; try { tb.innerHTML = soffBodyHtml(g); tb.querySelectorAll('.soff-ck[data-ind]').forEach(c => { c.indeterminate = true; }); } finally { soffState.paint = false; } }
+  const all = [...soffBase().keys()].map(soffG), onN = all.filter(x => x.selN > 0).length; soffTiles(all);
+  const b = $('soff-picks').querySelectorAll('button'); if (b[1]) b[1].textContent = `시즌 오프 상품 ${fmt(onN)}`; if (b[2]) b[2].textContent = `시즌 오프 아닌 상품 ${fmt(all.length - onN)}`;
+}
+function soffSet(k, v) { soffState[k] = v; soffRender(true); }
+function soffOpen(no) { if (soffState.open.has(no)) soffState.open.delete(no); else soffState.open.add(no); soffRowPaint(no); }
+function soffOpenAll(on) { if (on) for (const g of soffFiltered().list) { if (g.rows.length) soffState.open.add(g.p.product_no); } else soffState.open.clear(); soffRender(true); }
+// 고르기·풀기 — 서버가 한 상품의 옵션들을 한 번에(전부 되거나 전부 안 되거나). 실패하면 화면을 저장된 값으로 되돌림
+async function soffSave(no, opts, on) {
+  if (soffState.busy.has(no) || !opts.length) { soffRowPaint(no); return; }
+  soffState.busy.add(no); const tb = $('soff-p-' + no); if (tb) tb.querySelectorAll('.soff-ck').forEach(c => { c.disabled = true; });
+  try {
+    const r = await cnPost('soff_set', { product_no: no, opts, on }), m = new Map((r.opts || []).map(o => [o.opt, o]));
+    if (m.size) soffState.opts.set(no, m); else soffState.opts.delete(no);
+    if (r.rate) soffState.rates.set(no, r.rate); else soffState.rates.delete(no);
+    if (r.rate_gone) showToast('고른 옵션이 하나도 안 남아 할인율도 같이 지웠어요');
+  } catch (e) { showToast('저장 실패: ' + e.message); }
+  finally { soffState.busy.delete(no); soffRowPaint(no); }
+}
+function soffPick(el, no, i) {
+  const g = soffG(no), r = g && g.rows[i]; if (!r) return;
+  if (!el.checked && g.rate && g.selN === 1 && g.sel.has(r.opt) && !confirm(`${g.p.product_name}\n마지막으로 남은 옵션이에요. 풀면 적어 둔 할인율 ${g.rate.pct}%도 같이 지워져요. 풀까요?`)) { soffRowPaint(no); return; }
+  return soffSave(no, [r.opt], el.checked);
+}
+function soffPickAll(el, no) {
+  const g = soffG(no); if (!g) return;
+  const on = el.checked, opts = g.whole ? (on ? [''] : [...g.sel.keys()]) : on ? g.rows.filter(r => !r.ghost).map(r => r.opt) : g.rows.map(r => r.opt).filter(o => g.sel.has(o));
+  if (!on && g.rate && !confirm(`${g.p.product_name}\n시즌 오프에서 뺄까요? 적어 둔 할인율 ${g.rate.pct}%도 같이 지워져요.`)) { soffRowPaint(no); return; }
+  return soffSave(no, opts, on);
+}
+function soffRateCommit(el) {
+  const after = () => { if (soffState.dirty) soffRender(); };
+  if (el._done || !el.isConnected || soffState.paint) return;
+  const no = Number(el.dataset.no), raw = String(el.value || '').trim().replace(/\s*%$/, '');
+  if (raw === el.dataset.v) { el.value = raw; after(); return; }
+  if (raw !== '' && (!/^\d{1,2}(\.\d)?$/.test(raw) || !(Number(raw) > 0))) { el.value = el.dataset.v; showToast('할인율은 0보다 크고 100보다 작은 숫자로 적어 주세요(소수 한 자리까지) — 저장하지 않았어요'); after(); return; }
+  el._done = true; el.style.opacity = '.55';
+  return cnPost('soff_rate', { product_no: no, pct: raw === '' ? null : Number(raw) })
+    .then(r => { if (r.rate) soffState.rates.set(no, r.rate); else soffState.rates.delete(no); })
+    .catch(e => showToast('할인율 저장 실패: ' + e.message))
+    .finally(() => { if (soffState.dirty) soffRender(); else soffRowPaint(no); });
+}
+async function soffXlsx() {
+  if (!soffState.list) return;
+  const { list } = soffFiltered(), rgOn = !!soffState.from, out = [];
+  const w = (x, W) => x.win ? Math.round(x.win[W].avg * 100) / 100 : '', rate = g => g.rate ? g.rate.pct : '', dp = g => g.rate && g.price > 0 ? Math.round(g.price * (1 - g.rate.pct / 100)) : '';
+  const m2 = g => { const d = dp(g); return d && g.supply > 0 ? Math.round((d - mgCost(g.supply)) / d * 1000) / 10 : ''; };
+  for (const g of list) {
+    const head = [SOFF_KINDS[g.kind][0] + ' 상품', g.p.product_no, g.p.product_name];
+    const tail = x => [...SOFF_WINS.map(W => w(x, W)), rgOn && x.rg ? x.rg.net : '', rgOn && x.rg ? Math.round(x.rg.avg * 100) / 100 : ''];
+    const money = [g.price || '', g.margin == null ? '' : Math.round(g.margin * 10) / 10, rate(g), dp(g), m2(g)];
+    if (!g.rows.length) { out.push([...head, '', g.selN ? '시즌 오프' : '', ...money, ...tail(g), '', '', '', '', '']); continue; }
+    for (const r of g.rows) out.push(r.ghost ? [...head, r.opt + ' (재고 파일에 없는 옵션)', '시즌 오프', ...money, '', '', '', '', '', '', '', '', '', '', '']
+      : [...head, r.opt || '단일', g.sel.has(r.opt) ? '시즌 오프' : '', ...money, ...tail(r), r.stock, r.unshipped, r.avail, r.incoming == null ? '' : r.incoming, r.after]);
+  }
+  const b = soffState.sales, f = madeState.files.cell;
+  const sub = [`분류 ${soffState.kind === 'all' ? '전체' : SOFF_KINDS[soffState.kind][0] + ' 상품'}`, soffState.pick === 'all' ? '' : soffState.pick === 'on' ? '시즌 오프 상품만' : '시즌 오프 아닌 상품만', soffState.q.trim() ? `찾기 "${soffState.q.trim()}"` : '',
+    b ? `하루 평균 = (주문 − 취소) ÷ 날수, ${b.start}~${b.end}` : '주문 수치 없음', rgOn ? `고른 기간 ${soffState.from}~${soffState.to}` : '', f ? `재고 ${f.file_name}` : '', '마진율 = (판매가 − 공급가 × 1.1) ÷ 판매가', hireToday()].filter(Boolean).join(' · ');
+  try {
+    await cnXlsxSave(`시즌오프체크_${cnXlsxDay()}`, '시즌 오프 체크', sub,
+      ['분류', '상품번호', '상품명', '옵션', '시즌 오프', '판매가', '마진율(%)', '할인율(%)', '할인가', '할인 후 마진율(%)', '3일 하루 평균', '7일 하루 평균', '14일 하루 평균', '30일 하루 평균', '고른 기간 총 주문', '고른 기간 하루 평균', '현재 재고', '미발송', '가용 재고', '입고 예정', '입고 후'],
+      out, [10, 9, 44, 22, 9, 9, 9, 9, 9, 12, 9, 9, 9, 9, 10, 10, 8, 8, 8, 8, 8]);
+  } catch (e) { showToast('엑셀 저장 실패: ' + e.message); }
+}
+
+const MENU_KEYS = ['home', 'today', 'cr', 'an', 'perf', 'rwatch', 'rscan', 'unship', 'shipeta', 'soldout', 'autodisp', 'disp', 'stable', 'adv', 'admgr', 'profit', 'wm', 'meet', 'board', 'proj', 'users', 'my', 'purch', 'madechk', 'soff', 'cnbuy', 'cxl', 'hire', 'bigret', 'upcal', 'gif', 'gmall'];
 
 /* 모바일 메뉴 서랍 (2026-08-27) — 열기/닫기. 데스크톱에선 ☰ 버튼이 숨겨져 호출되지 않는다. */
 /* ── 홈 접기 (2026-08-27 UI 정리) ──
@@ -25829,6 +26207,7 @@ function showMenu(key) {
   const denied = (key === 'cr' && isStaff())
     || (key === 'rwatch' && isCS())                      // 반품 관리 = 관리자 + MD
     || (key === 'madechk' && isCS() && !madeViewOnly())   // 주문 점검 = 관리자 + MD (2026-09-03) + 물류팀 보기 전용(2026-12-15)
+    || (key === 'soff' && !(isAdmin() || isStaff()))       // 시즌 오프 체크 = 관리자 + MD (2026-12-30)
     || (key === 'cxl' && !cxlAllowed())                   // 취소·반품 접수 = 관리자 + 허용 목록 (2026-10-08)
     || (key === 'upcal' && !upcalAllowed())               // 업로드 캘린더 = 관리자 + MD + 물류팀 + CS팀 (2026-10-23)
     || (key === 'gif' && !gifAllowed())                   // GIF 메이커 = 관리자 + MD/컨텐츠 (2026-11-26) + 허용 목록 (2026-12-04)
@@ -25861,6 +26240,7 @@ function showMenu(key) {
   }
   if (key === 'wm') wmInit();
   if (key === 'madechk') madeInit();
+  if (key === 'soff') soffInit();
   if (key === 'gmall') gmallInit();
   if (key === 'today') todayInit();
   if (key === 'disp') csortInit();
