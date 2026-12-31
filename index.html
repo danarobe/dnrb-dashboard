@@ -806,6 +806,14 @@
     .soff-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
     .soff-fb[aria-pressed="true"] .soff-dot { box-shadow: 0 0 0 1.5px #fff; }
     .soff-fnow { margin-top: 5px; padding-top: 7px; border-top: 1px dashed #dbe1ff; font-size: .76rem; color: #374151; display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; line-height: 1.7; }
+    .soff-ftop { display: flex; gap: 8px 18px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+    .soff-frows { flex: 1 1 430px; min-width: 0; }
+    .soff-legend { flex: 0 0 auto; border: 1px solid #e5e7eb; background: #fff; border-radius: 10px; padding: 7px 11px; font-size: .7rem; color: #4b5563; line-height: 1.5; }
+    .soff-legend b.t { display: block; font-size: .7rem; color: #374151; margin-bottom: 3px; }
+    .soff-legend .r { display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 1px 0; }
+    .soff-legend .c { display: flex; gap: 4px 10px; flex-wrap: wrap; margin-top: 4px; padding-top: 4px; border-top: 1px dashed #e5e7eb; white-space: nowrap; }
+    .soff-lg { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid #9ca3af; background: #fff; color: #fff; font-size: .6rem; font-weight: 900; line-height: 1; flex: none; }
+    .soff-lg.on { background: #4b5563; border-color: #4b5563; }
     .soff-fon { display: inline-block; background: #eef2ff; color: #3730a3; font-weight: 800; border-radius: 6px; padding: 0 7px; }
     .cn-def-tbl tr.cn-def-rec td { background: #fff; border-top: 1px dashed #eef0f4; padding-top: 4px; padding-bottom: 4px; }
     .cn-def-tbl tr.cn-def-opt td { border-top: 1px solid #e5e7eb; }
@@ -26404,7 +26412,13 @@ function soffFilterPaint(all) {
   const act = SOFF_FACETS.filter(([k]) => soffState[k] !== 'all').map(([k, , opts]) => opts.find(o => o[0] === soffState[k])[1]);
   if (q) act.push(`찾기 "${escHtml(soffState.q.trim())}"`);
   const n = all.filter(g => soffPass(g, '', q)).length;
-  el.innerHTML = `${rows}<div class="soff-fnow">${act.length ? `<span><b>지금 보는 조건</b> ${act.map(a => `<span class="soff-fon">${a}</span>`).join(' <span style="color:#9ca3af;">+</span> ')} <span style="color:#6b7280;">→</span> <b style="color:#4338ca;">${fmt(n)}개</b></span><button type="button" class="toggle-btn" style="font-size:.72rem;padding:2px 10px;" onclick="soffFilterReset()">조건 모두 지우기</button>`
+  // 오른쪽 작은 상자: 표 맨 앞 체크 칸의 세 모양(빈 칸 · − · ✓)과 색(2026-12-31 대표 요청 — '−'가 무슨 뜻인지 물어봐서)
+  const legend = `<div class="soff-legend" aria-label="체크 칸 보는 법"><b class="t">체크 칸 보는 법</b>
+    <div class="r"><span class="soff-lg"></span>체크한 옵션 없음</div>
+    <div class="r"><span class="soff-lg on">−</span>옵션 <b>일부만</b> 체크 · 누르면 전부 체크</div>
+    <div class="r"><span class="soff-lg on">✓</span>옵션 <b>전체</b> 체크</div>
+    <div class="c"><span><span class="soff-dot" style="background:#ea580c;"></span> 시즌 오프</span><span><span class="soff-dot" style="background:#b91c1c;"></span> 소진 후 품절</span><span><span class="soff-dot" style="background:#7c3aed;"></span> 재진행 안 함</span></div></div>`;
+  el.innerHTML = `<div class="soff-ftop"><div class="soff-frows">${rows}</div>${legend}</div><div class="soff-fnow">${act.length ? `<span><b>지금 보는 조건</b> ${act.map(a => `<span class="soff-fon">${a}</span>`).join(' <span style="color:#9ca3af;">+</span> ')} <span style="color:#6b7280;">→</span> <b style="color:#4338ca;">${fmt(n)}개</b></span><button type="button" class="toggle-btn" style="font-size:.72rem;padding:2px 10px;" onclick="soffFilterReset()">조건 모두 지우기</button>`
     : `<span style="color:#6b7280;">조건 없이 <b style="color:#374151;">전체 ${fmt(n)}개</b>를 보고 있어요 — 줄마다 하나씩 누르면 겹쳐서 골라져요(예: 중국 상품 + 판매 중 + 안 고른 상품)</span>`}</div>`;
 }
 function soffFacet(k, v) { soffState[k] = soffState[k] === v ? 'all' : v; soffRender(true); }   // 고른 칩을 다시 누르면 전체로
