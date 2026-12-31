@@ -2072,7 +2072,7 @@
     </div>
     <div class="section-body">
       <div style="font-size:.8rem;color:#6b7280;margin-bottom:12px;line-height:1.7;">
-        · <b>주문 CSV</b>와 <b>출고예정일 HTML</b>을 올리면 상품명·옵션으로 맞춰 <b>주문번호마다 가장 늦은 발송예정일</b>을 찾고, 지연 안내 문자를 보낼 주문을 나눠요 — <b>신규 안내</b>(처음 안내하는 주문 · 주문일 다음 날부터 4영업일 이상) · <b>추가 지연</b>(전에 안내한 날짜보다 늦어짐) · 변동 없음 · 영업일 미달. 발송예정일이 오늘인 주문은 빼요.<br>
+        · <b>주문 CSV</b>와 <b>출고예정일 HTML</b>을 올리면 상품명·옵션으로 맞춰 <b>주문번호마다 가장 늦은 발송예정일</b>을 찾고, 지연 안내 문자를 보낼 주문을 나눠요 — <b>신규 안내</b>(처음 안내하는 주문 · 주문일 다음 날부터 4영업일 이상) · <b>추가 지연</b>(전에 안내한 날짜보다 늦어짐) · 변동 없음 · 영업일 미달. 발송예정일이 오늘인 주문은 빼요. 상품명·옵션이 <b>띄어쓰기·기호만 다른 줄은 저절로 맞추고</b>, 맞춘 줄과 안 맞은 줄을 결과 위에 보여 줘요.<br>
         · <b>이력 파일</b>은 전날 [아이센드 발송용 받기]를 누를 때 같이 저장된 <b>이력_업데이트_날짜.csv</b>예요. 올리지 않으면 맞는 주문을 모두 처음 안내하는 것으로 봐요.<br>
         · 올린 파일은 <b>이 컴퓨터의 브라우저 안에서만</b> 읽어요 — 서버에 저장하거나 보내지 않아요. 새로고침하면 올린 파일과 결과가 비워져요.
       </div>
@@ -5168,6 +5168,7 @@ const anState = {
 
 /* ══ 발송예정일 업데이트 (#shipeta, 2026-12-29 대표 요청 — 물류·CS, 관리자·MD·CS팀·물류팀) ══
    CS팀이 따로 쓰던 HTML 도구(발송예정일 업데이트툴 V10)를 그대로 옮긴 것 — 계산·문자 문구·내려받는 파일은 원본과 같아야 한다(고칠 때는 원본과 결과를 대조할 것).
+   원본과 계산이 다른 곳은 하나: 글자가 똑같은 줄이 없을 때 띄어쓰기·기호만 다른 줄로 맞추는 것(seSoftKey, 2026-12-31 대표 결정) — 출고예정일 표의 글자를 주문과 똑같이 고쳐 올린 것과 같은 결과가 나와야 한다.
    ⚠ 주문 CSV·이력 CSV에는 손님 이름·전화번호가 있다 → 이 브라우저 안에서만 읽고 서버(Supabase)·localStorage 어디에도 두지 않는다.
    CSV 읽기 = 원본과 같은 PapaParse 5.4.1(이 메뉴에서만 불러옴 — 워크스페이스의 parseCSVRow는 따옴표·빈칸 처리가 달라 결과가 달라질 수 있음), 엑셀 = 워크스페이스의 SheetJS(loadSheetJS).
    분류(주문번호 기준 — 그 주문에서 가장 늦은 발송예정일로): A 신규 안내 = 이력 없음 + 4영업일 이상 / B 추가 지연 = 이력 있음 + 날짜 늘어남 / C 변동 없음 = 이력 있음 + 같거나 당겨짐 / D 영업일 미달. 발송예정일이 오늘이면 뺀다.
@@ -5361,7 +5362,7 @@ function seParseHistoryCsv(csvText) {
    날짜가 없는 줄(미정·다음주 등)은 어차피 대상이 아니라 넣지 않는다. 손님 정보는 쓰지 않는다(상품명·옵션·줄 수만). */
 function seLoose(s) { return String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, ''); }   // 띄어쓰기·기호·대소문자 무시
 function seCore(s) { return seLoose(String(s || '').replace(/\[[^\]]*\]|\([^)]*\)/g, '')); }     // (3 colors)·[후기BEST] 같은 꼬리표까지 뺀 이름 알맹이
-function seUnmatched(rows, cm, htmlItems) {
+function seUnmatched(rows, cm, htmlItems, softHit) {
   // 주문 CSV: 상품명 → 옵션(나눈 것) → 품목 줄 수
   const byName = new Map();
   rows.forEach(row => {
@@ -5373,7 +5374,15 @@ function seUnmatched(rows, cm, htmlItems) {
   });
   const total = m => [...m.values()].reduce((a, e) => a + e.n, 0);
   const optText = parts => parts.length ? parts.join(', ') : '(옵션 없음)';
-  const need = [], rest = [], seen = new Set();
+  const need = [], rest = [], dup = [], seen = new Set();
+  // 글자를 무시하면 같은 출고예정일 줄들(같은 상품·옵션을 글자만 다르게 두 번 적은 경우를 알아보려고)
+  const bySoft = new Map(), uniq = new Set();
+  htmlItems.forEach(({ name, opt }) => {
+    const parts = seNormHTML(opt), key = name + '\x01' + seOptKey(parts); if (uniq.has(key)) return; uniq.add(key);
+    const k = seSoftKey(name, parts); if (!k) return;
+    if (!bySoft.has(k)) bySoft.set(k, []); bySoft.get(k).push({ key, name, parts });
+  });
+  const dateOf = new Map(); htmlItems.forEach(({ name, opt, date }) => { const d = seParseHTMLDate(date); dateOf.set(name + '\x01' + seOptKey(seNormHTML(opt)), { t: d ? d.getTime() : null, text: date }); });
   // 같은 상품명·옵션이 두 번 적혀 있으면 아래 줄의 날짜가 쓰인다(seBuildLookup과 같게) → 뒤에서부터 한 번씩만
   [...htmlItems].reverse().forEach(({ name, opt, date }) => {
     const hp = seNormHTML(opt), key = name + '\x01' + seOptKey(hp);
@@ -5381,6 +5390,17 @@ function seUnmatched(rows, cm, htmlItems) {
     if (!seParseHTMLDate(date)) return;
     const own = byName.get(name);
     if (own && own.has(seOptKey(hp))) return;   // 맞은 줄
+    if (softHit && softHit.has(key)) return;    // 글자만 달라 저절로 맞춘 줄
+    // 글자만 다른데도 저절로 맞추지 않은 까닭(막아 둔 두 경우)
+    const sk = seSoftKey(name, hp), lk = seLoose(name) + '\x01' + seLoose(hp.join(','));
+    // 같은 상품·옵션이 글자만 다르게 또 적혀 있고 그쪽이 주문과 글자가 똑같으면, 주문은 그 줄로 맞았다 → 날짜가 같으면 그냥 넘어가고, 다르면 따로 알림(dup)
+    const twin = sk ? (bySoft.get(sk) || []).find(o => o.key !== key && byName.has(o.name) && byName.get(o.name).has(seOptKey(o.parts))) : null;
+    if (twin) {
+      if (dateOf.get(twin.key).t !== dateOf.get(key).t) dup.push({ name, opt: optText(hp), date, usedName: twin.name, usedOpt: optText(twin.parts), usedDate: dateOf.get(twin.key).text, n: byName.get(twin.name).get(seOptKey(twin.parts)).n });
+      return;
+    }
+    const whyNot = (cn, cp) => sk && seSoftKey(cn, cp) === sk ? ' — 표에 글자만 다른 줄이 여러 개이고 날짜가 서로 달라 저절로 맞추지 않았어요'
+      : (seLoose(cn) + '\x01' + seLoose(cp.join(',')) === lk ? ' — 숫자·영문이 붙고 떨어진 자리가 달라 저절로 맞추지 않았어요' : '');
     const item = { name, opt: optText(hp), date, cands: [] };
     if (own) {
       // 상품명은 맞음 — 옵션만 안 맞음
@@ -5389,7 +5409,7 @@ function seUnmatched(rows, cm, htmlItems) {
       own.forEach(e => {
         const cl = e.parts.map(seLoose).filter(Boolean);
         let why = '';
-        if (hflat && cl.join('') === hflat) why = '띄어쓰기·기호·쉼표만 달라요';
+        if (hflat && cl.join('') === hflat) why = '띄어쓰기·기호·쉼표만 달라요' + whyNot(name, e.parts);
         else if (hl.length && [...cl].sort().join('\x00') === hsort) why = '옵션 순서만 달라요';
         else if (cl.length > hl.length && hl.every(x => cl.includes(x))) why = hl.length ? '옵션을 일부만 적었어요' : '옵션을 적지 않았어요';
         else if (hl.length > cl.length && cl.length && cl.every(x => hl.includes(x))) why = '주문 쪽 옵션이 더 짧아요';
@@ -5403,7 +5423,7 @@ function seUnmatched(rows, cm, htmlItems) {
       byName.forEach((m, cn) => {
         const clo = seLoose(cn), cco = seCore(cn);
         let why = '';
-        if (hlo && clo === hlo) why = '띄어쓰기·기호만 달라요';
+        if (hlo && clo === hlo) why = '띄어쓰기·기호만 달라요' + ([...m.values()].map(e => whyNot(cn, e.parts)).find(Boolean) || '');
         else if (hco.length >= 2 && cco === hco) why = '괄호 안 글(꼬리표)만 달라요';
         else if (hco.length >= 4 && cco.length >= 4 && (cco.includes(hco) || hco.includes(cco))) why = '이름 일부가 같아요';
         if (why) item.cands.push({ text: cn, n: total(m), why, optOk: m.has(seOptKey(hp)) });
@@ -5412,10 +5432,35 @@ function seUnmatched(rows, cm, htmlItems) {
     item.cands.sort((a, b) => b.n - a.n);
     (item.cands.length ? need : rest).push(item);
   });
-  return { need: need.reverse(), rest: rest.reverse() };
+  return { need: need.reverse(), rest: rest.reverse(), dup: dup.reverse() };
 }
 
-/* ── 분류 (원본 run()의 계산 부분 그대로) — 글자만 받아 결과를 돌려준다. histTxt = null 이면 이력 없이 ── */
+/* ── 글자만 조금 다른 줄 저절로 맞추기 (2026-12-31 대표 결정 "저절로 맞춰 줘") — 원본 도구와 결과가 달라지는 단 하나의 계산 변경 ──
+   주문 CSV 품목과 글자가 똑같은 출고예정일 줄이 없을 때만, 띄어쓰기·기호·대소문자만 다른 줄을 같은 것으로 본다(예: 'M  (77반~)' = 'M (77반~)', '울 니트(3 colors)' = '울 니트 (3 colors)').
+   잘못 묶이지 않게 막아 둔 것(자동으로 채우는 기능이라 먼저 따져 봄):
+   · 숫자·영문 덩어리가 끊긴 자리는 같아야 한다 — '1+1'과 '11', 'S-M'과 'SM', 옵션 '1, 2'와 '12'는 맞추지 않는다(한글 띄어쓰기·기호는 무시).
+   · 그렇게 본 출고예정일 줄이 여러 개인데 날짜가 서로 다르면 어느 줄인지 정할 수 없어 맞추지 않는다(amb → 확인이 필요한 줄로 알림).
+   · 괄호 안 글(꼬리표)만 다른 이름·옵션 순서·옵션을 일부만 적은 줄은 맞추지 않는다(다른 상품일 수 있다 — 알림만).
+   · 맞춘 줄은 매번 화면에 전부 보여 준다(stat.soft). 저장하는 값은 없다 — 분석할 때마다 새로 계산. */
+function seSoftKey(name, parts) {
+  const n = String(name || ''), o = (parts || []).join(','), ln = seLoose(n);
+  const runs = s => (s.toLowerCase().match(/\d+|[a-z]+/g) || []).join(' ');
+  return ln ? ln + '\x01' + seLoose(o) + '\x02' + runs(n) + '\x01' + runs(o) : '';
+}
+function seSoftIndex(htmlItems, lookup) {   // 글자를 무시한 열쇠 → 출고예정일 줄 { key(글자 그대로의 열쇠), amb(날짜가 다른 줄이 여럿) }
+  const idx = new Map(), seen = new Set();
+  htmlItems.forEach(({ name, opt }) => {
+    const parts = seNormHTML(opt), key = name + '\x01' + seOptKey(parts);
+    if (seen.has(key)) return; seen.add(key);
+    const sk = seSoftKey(name, parts); if (!sk) return;
+    const d = lookup.get(key), t = d ? d.getTime() : null, e = idx.get(sk);
+    if (!e) idx.set(sk, { key, t, name, opt: parts, amb: false });
+    else if (e.t !== t) e.amb = true;
+  });
+  return idx;
+}
+
+/* ── 분류 (원본 run()의 계산 부분 그대로 — 다른 점 하나: 글자가 똑같은 줄이 없으면 띄어쓰기·기호만 다른 줄로 맞춤, 바로 위) — 글자만 받아 결과를 돌려준다. histTxt = null 이면 이력 없이 ── */
 function seCompute(csvTxt, htmlTxt, histTxt) {
   const historyData = histTxt != null ? seParseHistoryCsv(histTxt) : {};
 
@@ -5434,6 +5479,7 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
   // ── 1단계: 품목별로 맞춰 주문번호 기준으로 묶기 ──
   const orderMap = {}; // ordNo → { ordNo, phone, cust, orderDate, items:[] }
   let matched = 0;
+  const soft = seSoftIndex(htmlItems, lookup), softUsed = new Map();   // 글자만 조금 다른 줄 맞추기(위 설명)
 
   rows.forEach(row => {
     const name   = (row[cm.name]   || '').trim();
@@ -5444,11 +5490,22 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
     const cust   = (cm.cust ? (row[cm.cust] || '') : '').trim();
 
     if (!ordNo) return;
-    const key     = name + '\x01' + seOptKey(seNormCSV(opt));
-    if (!lookup.has(key)) return;
+    const parts   = seNormCSV(opt);
+    const key     = name + '\x01' + seOptKey(parts);
+    let hkey = key, sm = null;
+    if (!lookup.has(key)) {
+      // 글자가 똑같은 줄이 없을 때만: 띄어쓰기·기호·대소문자만 다른 출고예정일 줄이 하나로 정해지면 그 줄로 본다
+      sm = soft.get(seSoftKey(name, parts));
+      if (!sm || sm.amb) return;
+      hkey = sm.key;
+    }
 
-    const newDate = lookup.get(key);
+    const newDate = lookup.get(hkey);
     if (!newDate) return;
+    if (sm) {   // 저절로 맞춘 것은 화면에 보여 주려고 적어 둔다(출고예정일 줄 ↔ 주문 쪽 글자, 품목 줄 수)
+      const uk = hkey + '\x02' + key, u = softUsed.get(uk) || { hkey, hName: sm.name, hOpt: sm.opt, cName: name, cOpt: parts, n: 0 };
+      u.n++; softUsed.set(uk, u);
+    }
 
     if (!orderMap[ordNo]) {
       orderMap[ordNo] = { ordNo, phone: '', cust: '', orderDate: seOrderDateFromNo(ordNo), items: [] };
@@ -5506,7 +5563,8 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
     histCount: histKeys.length,
     histLatest: histKeys.map(k => historyData[k].notifiedAt).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v)).sort().pop() || '',
     lateYear: [...caseA, ...caseD].some(o => o.maxDate.getFullYear() > SE_HOLIDAY_LAST_YEAR),
-    unmatched: seUnmatched(rows, cm, htmlItems),   // 주문과 안 맞은 출고예정일 줄(알림만)
+    soft: [...softUsed.values()],   // 글자만 달라 저절로 맞춘 줄(화면에 보여 줌)
+    unmatched: seUnmatched(rows, cm, htmlItems, new Set([...softUsed.values()].map(u => u.hkey))),   // 주문과 안 맞은 출고예정일 줄(알림만)
   };
   return { A: caseA, B: caseB, C: caseC, D: caseD, historyData, hadHist: histTxt != null, today, stat };
 }
@@ -5689,14 +5747,27 @@ function seNote(kind, html) {
   const c = kind === 'warn' ? ['#fef2f2', '#fca5a5', '#991b1b'] : kind === 'amber' ? ['#fffbeb', '#fcd34d', '#92400e'] : ['#f8f9ff', '#e0e7ff', '#4b5563'];
   return `<div style="background:${c[0]};border:1.5px solid ${c[1]};color:${c[2]};border-radius:10px;padding:9px 13px;font-size:.8rem;margin-bottom:8px;line-height:1.65;">${html}</div>`;
 }
+// 빈칸이 두 개 이상 이어진 자리는 화면에서 한 칸으로 보여 차이를 알 수 없다 → 노란 바탕으로 표시(가장 흔한 원인)
+function seShowSp(v) { return escHtml(v).replace(/ {2,}/g, m => `<span style="background:#fde68a;white-space:pre;border-radius:3px;" title="빈칸 ${m.length}개">${m}</span>`); }
+// 글자만 달라 저절로 맞춘 줄 — 매번 전부 보여 준다(다른 상품·옵션이 잘못 묶였는지 한눈에 볼 수 있게)
+function seSoftHtml(list) {
+  if (!list || !list.length) return '';
+  const cell = 'padding:6px 8px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;';
+  const txt = (n, o) => `<b>${seShowSp(n)}</b><div style="color:#6b7280;">옵션 ${seShowSp(o.length ? o.join(', ') : '(옵션 없음)')}</div>`;
+  const lines = list.reduce((a, u) => a + u.n, 0);
+  return seNote('info', `<b><i class="fa-solid fa-wand-magic-sparkles" style="color:#4f46e5;"></i> 글자가 조금 달라도 같은 것으로 보고 맞춘 줄 ${fmt(list.length)}개</b> <span style="color:#6b7280;">(주문 품목 ${fmt(lines)}줄)</span><br>
+    띄어쓰기·기호·대소문자만 다른 경우라 저절로 맞춰서 <b>문자 대상과 일괄변경 파일에 넣었어요</b>. 혹시 서로 다른 상품·옵션이 묶였다면 출고예정일 표에서 그 줄을 고치거나 뺀 뒤 다시 올려 주세요.
+    <div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;font-size:.76rem;border-collapse:collapse;background:rgba(255,255,255,.7);border-radius:8px;"><thead><tr><th style="${cell}border-top:0;">출고예정일 표에 적힌 것</th><th style="${cell}border-top:0;">주문 CSV에 적힌 것</th><th style="${cell}border-top:0;white-space:nowrap;">주문 품목</th></tr></thead><tbody>${list.map(u => `<tr><td style="${cell}">${txt(u.hName, u.hOpt)}</td><td style="${cell}">${txt(u.cName, u.cOpt)}</td><td style="${cell}white-space:nowrap;">${fmt(u.n)}줄</td></tr>`).join('')}</tbody></table></div>`);
+}
 // '주문과 안 맞은 출고예정일 줄' 알림 — 확인이 필요한 줄(비슷한 주문이 있음)은 상자로 펼쳐 보이고, 주문이 없는 것으로 보이는 줄은 접어 둔다(날마다 몇 줄씩 있는 것이 보통)
 function seUnmatchedHtml(u) {
-  if (!u || (!u.need.length && !u.rest.length)) return '';
+  if (!u || (!u.need.length && !u.rest.length && !(u.dup || []).length)) return '';
   const cell = 'padding:6px 8px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;';
-  // 빈칸이 두 개 이상 이어진 자리는 화면에서 한 칸으로 보여 차이를 알 수 없다 → 노란 바탕으로 표시(가장 흔한 원인)
-  const show = v => escHtml(v).replace(/ {2,}/g, m => `<span style="background:#fde68a;white-space:pre;border-radius:3px;" title="빈칸 ${m.length}개">${m}</span>`);
+  const show = seShowSp;
   const row = x => `<b>${show(x.name)}</b><div style="color:#6b7280;">옵션 ${show(x.opt)} · 출고예정일 ${escHtml(x.date)}</div>`;
   let out = '';
+  if ((u.dup || []).length) out += seNote('amber', `<b>출고예정일 표에 같은 상품·옵션이 글자만 다르게 두 번 적혀 있고 날짜가 서로 달라요 — ${fmt(u.dup.length)}개</b><br>주문과 글자가 똑같은 줄의 날짜를 썼어요. 아래 왼쪽 줄은 쓰이지 않았으니, 어느 날짜가 맞는지 확인해 주세요.
+    ${u.dup.map(x => `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(0,0,0,.08);">안 쓰인 줄: ${row(x)}<div>쓰인 줄: <b>${show(x.usedName)}</b> · 옵션 ${show(x.usedOpt)} · 출고예정일 <b>${escHtml(x.usedDate)}</b> <span style="color:#6b7280;">· 주문 품목 ${fmt(x.n)}줄</span></div></div>`).join('')}`);
   if (u.need.length) {
     const lines = u.need.reduce((a, x) => a + x.cands.reduce((b, c) => b + c.n, 0), 0);
     out += seNote('warn', `<b><i class="fa-solid fa-triangle-exclamation"></i> 주문과 안 맞은 출고예정일 줄 — 확인이 필요한 줄 ${fmt(u.need.length)}개</b><br>
@@ -5725,7 +5796,7 @@ function seResultsPaint() {
   if (old) notes.push(seNote('amber', `<b>이력 파일이 ${escHtml(old)}에 저장한 파일이에요.</b> 그 뒤에 [아이센드 발송용 받기]로 저장한 더 새 이력 파일이 있다면 그 파일을 올려 주세요 — 옛 이력을 쓰면 그 뒤에 안내한 주문에 문자가 한 번 더 갈 수 있어요. (그 뒤로 받은 적이 없다면 그대로 진행하면 돼요.)`));
   if (!r.hadHist) notes.push(seNote('amber', `<b>이력 파일 없이 분석했어요</b> — 맞는 주문을 모두 처음 안내하는 것으로 봤어요. [아이센드 발송용 받기]를 누르면 엑셀 2개와 함께 이력 파일이 저장되니, 내일은 그 이력 파일을 같이 올려 주세요.`));
   if (s.lateYear) notes.push(seNote('amber', `<b>${SE_HOLIDAY_LAST_YEAR + 1}년 공휴일은 목록에 아직 없어요.</b> ${SE_HOLIDAY_LAST_YEAR + 1}년 날짜는 주말만 빼고 영업일을 셌어요 — 관리자에게 공휴일 추가를 요청해 주세요.`));
-  if (s.htmlRows) notes.push(seUnmatchedHtml(s.unmatched));
+  if (s.htmlRows) notes.push(seSoftHtml(s.soft) + seUnmatchedHtml(s.unmatched));
   const col = k => s.cols[k] == null ? '<span style="color:#dc2626;">못 찾음</span>' : `‘${escHtml(s.cols[k])}’`;
   notes.push(`<details style="font-size:.76rem;color:#6b7280;margin-bottom:10px;"><summary style="cursor:pointer;">읽은 내용 자세히 — 주문 CSV ${fmt(s.csvRows)}줄 · 출고예정일 ${fmt(s.htmlRows)}줄(날짜 있는 줄 ${fmt(s.htmlDated)}) · 맞은 품목 ${fmt(s.matched)}개(주문 ${fmt(s.orders)}건)${r.hadHist ? ` · 이력 ${fmt(s.histCount)}건${s.histLatest ? `(가장 최근 안내일 ${escHtml(s.histLatest)})` : ''}` : ''}${s.todayOut ? ` · 발송예정일이 오늘이라 뺀 주문 ${fmt(s.todayOut)}건` : ''}</summary>
     <div style="margin-top:6px;line-height:1.7;">주문 CSV에서 읽은 칸 — 주문번호 ${col('ordNo')} · 품목별 주문번호 ${col('itemNo')} · 상품명 ${col('name')} · 옵션 ${col('opt')} · 휴대전화 ${col('phone')} · 고객명 ${col('cust')}<br>출고예정일에 날짜가 없거나 '다음주·미정·추후·협의'로 적힌 상품은 대상에서 빠져요.</div></details>`);
