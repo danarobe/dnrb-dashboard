@@ -5594,7 +5594,8 @@ Deno.serve(async (req) => {
     //                (세는 법은 madeavg 와 같다 — 주문일 기준, 취소 = C40·R40)
     //   soff_set   POST {product_no, opts[], on} — 한 상품의 옵션 여러 개를 한 번에 고르기/풀기(DB 함수 season_off_set, 고른 옵션이 안 남으면 할인율도 지움)
     //   soff_rate  POST {product_no, pct|null} — 할인율(0 초과 100 미만, 소수 한 자리)
-    //   soff_norerun POST {product_no, on} — '재진행 안 함'(이번 시즌만 하고 다시 진행하지 않는 상품, 2026-12-31) 표시/풀기. 상품마다 한 줄(season_off_norerun)
+    //   soff_norerun POST {product_no, on} — '재진행'(다음에도 다시 진행할 상품, 2026-12-31) 표시/풀기. 상품마다 한 줄(season_off_norerun).
+//     처음엔 '재진행 안 함'으로 만들었다가 같은 날 대표 요청으로 뜻을 뒤집었다 — 액션·표 이름만 옛 이름이고, 줄이 있으면 '재진행'
     //   2026-12-31: soff_list 가 **카페24 상품 전부**(판매 안 함 포함)를 주고, 상품마다 sold_out(카페24가 손님 화면에 품절로 보여 주는 상품 — 판매 안 함이거나 모든 옵션이
     //     재고관리 사용 + 품절표시 + 재고 0 이하)과 vs(옵션마다 [옵션 글자, 품절이면 1])를 붙인다. '소진 후 품절'은 여기서 다루지 않는다 — 화면이 주문 점검과 같은 표(made_item_flags)를 db 프록시로 읽고 쓴다.
     if (action === "soff_list" || action === "soff_sales" || action === "soff_set" || action === "soff_rate" || action === "soff_norerun") {
