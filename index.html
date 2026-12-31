@@ -2099,7 +2099,7 @@
     </div>
     <div class="section-body">
       <div style="font-size:.8rem;color:#6b7280;margin-bottom:12px;line-height:1.7;">
-        · <b>주문 CSV</b>와 <b>출고예정일 HTML</b>을 올리면 상품명·옵션으로 맞춰 <b>주문번호마다 가장 늦은 발송예정일</b>을 찾고, 지연 안내 문자를 보낼 주문을 나눠요 — <b>신규 안내</b>(처음 안내하는 주문 · 주문일 다음 날부터 4영업일 이상) · <b>추가 지연</b>(전에 안내한 날짜보다 늦어짐) · 변동 없음 · 영업일 미달. 발송예정일이 오늘인 주문은 빼요. 상품명·옵션이 <b>띄어쓰기·기호만 다른 줄은 저절로 맞추고</b>, 맞춘 줄과 안 맞은 줄을 결과 위에 보여 줘요.<br>
+        · <b>주문 CSV</b>와 <b>출고예정일 HTML</b>을 올리면 상품명·옵션으로 맞춰 <b>주문번호마다 가장 늦은 발송예정일</b>을 찾고, 지연 안내 문자를 보낼 주문을 나눠요 — <b>신규 안내</b>(처음 안내하는 주문 · 주문일 다음 날부터 4영업일 이상) · <b>추가 지연</b>(전에 안내한 날짜보다 늦어짐) · 변동 없음 · 영업일 미달. 발송예정일이 오늘인 주문은 빼요. 상품명·옵션이 <b>띄어쓰기·기호만 다른 줄은 저절로 맞추고</b>, 그 밖에 이름이 다른 줄(셀메이트 상품명 등)은 결과 위에 알려 드리니 <b>[매칭하기]</b>로 직접 짝지어 주세요 — 한 번 짝지으면 팀 전체에 계속 적용돼요.<br>
         · <b>이력 파일</b>은 전날 [아이센드 발송용 받기]를 누를 때 같이 저장된 <b>이력_업데이트_날짜.csv</b>예요. 올리지 않으면 맞는 주문을 모두 처음 안내하는 것으로 봐요.<br>
         · 올린 파일은 <b>이 컴퓨터의 브라우저 안에서만</b> 읽어요 — 서버에 저장하거나 보내지 않아요. 새로고침하면 올린 파일과 결과가 비워져요.
       </div>
@@ -5192,7 +5192,8 @@ const anState = {
 
 /* ══ 발송예정일 업데이트 (#shipeta, 2026-12-29 대표 요청 — 물류·CS, 관리자·MD·CS팀·물류팀) ══
    CS팀이 따로 쓰던 HTML 도구(발송예정일 업데이트툴 V10)를 그대로 옮긴 것 — 계산·문자 문구·내려받는 파일은 원본과 같아야 한다(고칠 때는 원본과 결과를 대조할 것).
-   원본과 계산이 다른 곳은 하나: 글자가 똑같은 줄이 없을 때 띄어쓰기·기호만 다른 줄로 맞추는 것(seSoftKey, 2026-12-31 대표 결정) — 출고예정일 표의 글자를 주문과 똑같이 고쳐 올린 것과 같은 결과가 나와야 한다.
+   원본과 계산이 다른 곳은 둘(둘 다 글자가 똑같은 줄이 없을 때만): 사람이 [매칭하기]로 짝지어 둔 줄(seManualPick — 서버 표 shipeta_matches, 팀 공용) → 띄어쓰기·기호만 다른 줄(seSoftKey). 2026-12-31 대표 결정 —
+   출고예정일 표의 글자를 주문과 똑같이 고쳐 올린 것과 같은 결과가 나와야 한다. 그 밖의 다른 이름은 저절로 맞추지 않는다(다른 상품이 묶일 수 있음 — 알림 + 직접 매칭만).
    ⚠ 주문 CSV·이력 CSV에는 손님 이름·전화번호가 있다 → 이 브라우저 안에서만 읽고 서버(Supabase)·localStorage 어디에도 두지 않는다.
    CSV 읽기 = 원본과 같은 PapaParse 5.4.1(이 메뉴에서만 불러옴 — 워크스페이스의 parseCSVRow는 따옴표·빈칸 처리가 달라 결과가 달라질 수 있음), 엑셀 = 워크스페이스의 SheetJS(loadSheetJS).
    분류(주문번호 기준 — 그 주문에서 가장 늦은 발송예정일로): A 신규 안내 = 이력 없음 + 4영업일 이상 / B 추가 지연 = 이력 있음 + 날짜 늘어남 / C 변동 없음 = 이력 있음 + 같거나 당겨짐 / D 영업일 미달. 발송예정일이 오늘이면 뺀다.
@@ -5228,7 +5229,7 @@ const SE_HOLIDAY_LAST_YEAR = 2027;   // 공휴일 목록이 있는 마지막 해
 const SE_TABS = [['a', '신규 안내'], ['b', '추가 지연'], ['c', '변동 없음'], ['d', '영업일 미달']];
 const SE_FILE_LABEL = { csv: '주문 CSV', html: '출고예정일 HTML', hist: '이력 파일' };
 // files = 고른 파일(내용은 [분석 시작] 때 읽음) · res = 분석 결과(파일이 바뀌면 지움) · gen = 파일이 바뀔 때마다 +1(분석 도중 바뀐 것을 알아챔)
-const seState = { files: { csv: null, html: null, hist: null }, gen: 0, running: false, res: null, tab: 'a', inited: false };
+const seState = { files: { csv: null, html: null, hist: null }, gen: 0, running: false, res: null, tab: 'a', inited: false, matches: [], txt: null, pick: null };
 
 /* ── 영업일 계산 (원본 그대로) ── */
 function seToDateKey(d) {
@@ -5386,7 +5387,7 @@ function seParseHistoryCsv(csvText) {
    날짜가 없는 줄(미정·다음주 등)은 어차피 대상이 아니라 넣지 않는다. 손님 정보는 쓰지 않는다(상품명·옵션·줄 수만). */
 function seLoose(s) { return String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, ''); }   // 띄어쓰기·기호·대소문자 무시
 function seCore(s) { return seLoose(String(s || '').replace(/\[[^\]]*\]|\([^)]*\)/g, '')); }     // (3 colors)·[후기BEST] 같은 꼬리표까지 뺀 이름 알맹이
-function seUnmatched(rows, cm, htmlItems, softHit) {
+function seUnmatched(rows, cm, htmlItems, softHit, man) {
   // 주문 CSV: 상품명 → 옵션(나눈 것) → 품목 줄 수
   const byName = new Map();
   rows.forEach(row => {
@@ -5412,8 +5413,9 @@ function seUnmatched(rows, cm, htmlItems, softHit) {
     const hp = seNormHTML(opt), key = name + '\x01' + seOptKey(hp);
     if (seen.has(key)) return; seen.add(key);
     if (!seParseHTMLDate(date)) return;
-    const own = byName.get(name);
-    if (own && own.has(seOptKey(hp))) return;   // 맞은 줄
+    let own = byName.get(name), cName = name;
+    if (!own && man) { const cn = (man.byH.get(name) || []).find(v => byName.has(v)); if (cn) { cName = cn; own = byName.get(cn); } }   // 상품명을 직접 매칭해 둔 상품 → 그 주문 상품의 옵션과 견준다
+    if (own && own.has(seOptKey(hp)) && cName === name) return;   // 맞은 줄
     if (softHit && softHit.has(key)) return;    // 글자만 달라 저절로 맞춘 줄
     // 글자만 다른데도 저절로 맞추지 않은 까닭(막아 둔 두 경우)
     const sk = seSoftKey(name, hp), lk = seLoose(name) + '\x01' + seLoose(hp.join(','));
@@ -5425,7 +5427,7 @@ function seUnmatched(rows, cm, htmlItems, softHit) {
     }
     const whyNot = (cn, cp) => sk && seSoftKey(cn, cp) === sk ? ' — 표에 글자만 다른 줄이 여러 개이고 날짜가 서로 달라 저절로 맞추지 않았어요'
       : (seLoose(cn) + '\x01' + seLoose(cp.join(',')) === lk ? ' — 숫자·영문이 붙고 떨어진 자리가 달라 저절로 맞추지 않았어요' : '');
-    const item = { name, opt: optText(hp), date, cands: [] };
+    const item = { name, opt: optText(hp), date, cands: [], hParts: hp, cName };
     if (own) {
       // 상품명은 맞음 — 옵션만 안 맞음
       item.kind = 'opt';
@@ -5456,7 +5458,51 @@ function seUnmatched(rows, cm, htmlItems, softHit) {
     item.cands.sort((a, b) => b.n - a.n);
     (item.cands.length ? need : rest).push(item);
   });
-  return { need: need.reverse(), rest: rest.reverse(), dup: dup.reverse() };
+  // [매칭하기]에서 고를 주문 상품·옵션 목록(상품명·옵션·줄 수만)
+  const index = [...byName.entries()].map(([n, m]) => ({ name: n, n: total(m), opts: [...m.values()].map(e => ({ parts: e.parts, n: e.n })) })).sort((a, b) => b.n - a.n);
+  return { need: need.reverse(), rest: rest.reverse(), dup: dup.reverse(), index };
+}
+
+/* ── 직접 매칭 [매칭하기] (2026-12-31 대표 지시 "알림만 두고, 사용자가 직접 매칭하기로 매칭 — 자동으로 하면 다른 상품이 연결될 수 있다") ──
+   괄호 안 글이 다르거나 이름이 아예 다른 줄(셀메이트 상품명 등)은 저절로 맞추지 않는다. 사람이 [매칭하기]로 짝지은 것만 쓰고, 한 번 짝지으면 서버 표 shipeta_matches에 적어 팀 전체가 같이 쓴다(셀메이트 매칭처럼).
+   두 가지: 상품명 매칭(h_opt·c_opt = null — 표의 상품명 = 주문의 상품명. 옵션은 글자가 같은 것끼리, 또는 띄어쓰기·기호만 다른 것끼리 이어짐) / 옵션 매칭(표의 상품명+옵션 = 주문의 상품명+옵션).
+   적용 순서: 글자가 똑같은 줄 → 직접 매칭 → 띄어쓰기·기호만 다른 줄(저절로). 저장하는 것은 상품명·옵션 글자뿐(손님 정보 없음).
+   기억해 두는 값이라 막아 둔 것: 적용된 매칭은 매번 화면에 전부 보여 주고 [풀기]로 지움(누가 언제 짝지었는지 표시) · 양쪽 글자가 그대로 있을 때만 적용(상품명이 바뀌면 저절로 안 쓰이고 알림이 다시 뜸) ·
+   짝지은 줄이 여럿인데 날짜가 서로 다르면 적용하지 않고 알림 · 매칭 목록을 서버에서 못 읽으면 분석을 멈춤(매칭이 빠진 결과를 내지 않게). */
+function seJsonArr(v) { try { const a = JSON.parse(v); return Array.isArray(a) && a.every(x => typeof x === 'string') ? a : null; } catch (e) { return null; } }
+function seManualIndex(matches) {
+  const pair = new Map(), name = new Map(), byH = new Map();
+  (matches || []).forEach(m => {
+    if (!m || !m.h_name || !m.c_name) return;
+    if (m.h_opt == null && m.c_opt == null) {
+      if (!name.has(m.c_name)) name.set(m.c_name, []);
+      name.get(m.c_name).push({ hName: m.h_name, id: m.id, by: m.by_name, at: m.created_at });
+      if (!byH.has(m.h_name)) byH.set(m.h_name, []);
+      byH.get(m.h_name).push(m.c_name);
+    } else {
+      const ho = seJsonArr(m.h_opt), co = seJsonArr(m.c_opt); if (!ho || !co) return;
+      const ck = m.c_name + '\x01' + seOptKey(co);
+      if (!pair.has(ck)) pair.set(ck, []);
+      pair.get(ck).push({ hkey: m.h_name + '\x01' + seOptKey(ho), hName: m.h_name, hOpt: ho, id: m.id, by: m.by_name, at: m.created_at });
+    }
+  });
+  return { pair, name, byH };
+}
+// 주문 품목(name, parts)에 쓸 직접 매칭 찾기 — 오늘 출고예정일 표에 그 줄이 있을 때만. 없으면 null, 날짜가 다른 줄이 여럿이면 { amb }
+function seManualPick(man, name, parts, key, lookup, soft) {
+  const cands = [];
+  (man.pair.get(key) || []).forEach(m => { if (lookup.has(m.hkey)) cands.push({ hkey: m.hkey, hName: m.hName, hOpt: m.hOpt, m, via: 'pair' }); });
+  (man.name.get(name) || []).forEach(m => {
+    const hk = m.hName + '\x01' + seOptKey(parts);
+    if (lookup.has(hk)) { cands.push({ hkey: hk, hName: m.hName, hOpt: parts, m, via: 'name' }); return; }
+    const e = soft.get(seSoftKey(m.hName, parts));   // 상품명을 짝지은 뒤 옵션이 띄어쓰기·기호만 다른 경우
+    if (e && !e.amb && e.name === m.hName) cands.push({ hkey: e.key, hName: e.name, hOpt: e.opt, m, via: 'name' });
+  });
+  if (!cands.length) return null;
+  const t = c => { const d = lookup.get(c.hkey); return d ? d.getTime() : null; };
+  if (cands.some(c => t(c) !== t(cands[0]))) return { amb: true, rows: cands.map(c => ({ hName: c.hName, hOpt: c.hOpt })) };
+  const c = cands[0];
+  return { hkey: c.hkey, hName: c.hName, hOpt: c.hOpt, via: c.via, ids: [...new Set(cands.map(x => x.m.id))], by: c.m.by, at: c.m.at };
 }
 
 /* ── 글자만 조금 다른 줄 저절로 맞추기 (2026-12-31 대표 결정 "저절로 맞춰 줘") — 원본 도구와 결과가 달라지는 단 하나의 계산 변경 ──
@@ -5485,7 +5531,7 @@ function seSoftIndex(htmlItems, lookup) {   // 글자를 무시한 열쇠 → �
 }
 
 /* ── 분류 (원본 run()의 계산 부분 그대로 — 다른 점 하나: 글자가 똑같은 줄이 없으면 띄어쓰기·기호만 다른 줄로 맞춤, 바로 위) — 글자만 받아 결과를 돌려준다. histTxt = null 이면 이력 없이 ── */
-function seCompute(csvTxt, htmlTxt, histTxt) {
+function seCompute(csvTxt, htmlTxt, histTxt, matches) {
   const historyData = histTxt != null ? seParseHistoryCsv(histTxt) : {};
 
   const parsed = Papa.parse(csvTxt, { header: true, skipEmptyLines: true });
@@ -5504,6 +5550,7 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
   const orderMap = {}; // ordNo → { ordNo, phone, cust, orderDate, items:[] }
   let matched = 0;
   const soft = seSoftIndex(htmlItems, lookup), softUsed = new Map();   // 글자만 조금 다른 줄 맞추기(위 설명)
+  const man = seManualIndex(matches), manUsed = new Map(), manAmb = new Map();   // 사람이 [매칭하기]로 짝지어 둔 것
 
   rows.forEach(row => {
     const name   = (row[cm.name]   || '').trim();
@@ -5516,16 +5563,25 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
     if (!ordNo) return;
     const parts   = seNormCSV(opt);
     const key     = name + '\x01' + seOptKey(parts);
-    let hkey = key, sm = null;
+    let hkey = key, sm = null, mm = null;
     if (!lookup.has(key)) {
-      // 글자가 똑같은 줄이 없을 때만: 띄어쓰기·기호·대소문자만 다른 출고예정일 줄이 하나로 정해지면 그 줄로 본다
-      sm = soft.get(seSoftKey(name, parts));
-      if (!sm || sm.amb) return;
-      hkey = sm.key;
+      // 글자가 똑같은 줄이 없을 때만: ① 사람이 [매칭하기]로 짝지어 둔 줄 ② 없으면 띄어쓰기·기호·대소문자만 다른 줄(하나로 정해질 때)
+      mm = seManualPick(man, name, parts, key, lookup, soft);
+      if (mm && mm.amb) { const a = manAmb.get(key) || { cName: name, cOpt: parts, rows: mm.rows, n: 0 }; a.n++; manAmb.set(key, a); return; }
+      if (mm) hkey = mm.hkey;
+      else {
+        sm = soft.get(seSoftKey(name, parts));
+        if (!sm || sm.amb) return;
+        hkey = sm.key;
+      }
     }
 
     const newDate = lookup.get(hkey);
     if (!newDate) return;
+    if (mm) {   // 직접 매칭이 쓰인 것도 화면에 보여 주려고 적어 둔다
+      const uk = hkey + '\x02' + key, u = manUsed.get(uk) || { hkey, hName: mm.hName, hOpt: mm.hOpt, cName: name, cOpt: parts, n: 0, ids: mm.ids, by: mm.by, at: mm.at, via: mm.via };
+      u.n++; manUsed.set(uk, u);
+    }
     if (sm) {   // 저절로 맞춘 것은 화면에 보여 주려고 적어 둔다(출고예정일 줄 ↔ 주문 쪽 글자, 품목 줄 수)
       const uk = hkey + '\x02' + key, u = softUsed.get(uk) || { hkey, hName: sm.name, hOpt: sm.opt, cName: name, cOpt: parts, n: 0 };
       u.n++; softUsed.set(uk, u);
@@ -5588,7 +5644,8 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
     histLatest: histKeys.map(k => historyData[k].notifiedAt).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v)).sort().pop() || '',
     lateYear: [...caseA, ...caseD].some(o => o.maxDate.getFullYear() > SE_HOLIDAY_LAST_YEAR),
     soft: [...softUsed.values()],   // 글자만 달라 저절로 맞춘 줄(화면에 보여 줌)
-    unmatched: seUnmatched(rows, cm, htmlItems, new Set([...softUsed.values()].map(u => u.hkey))),   // 주문과 안 맞은 출고예정일 줄(알림만)
+    manual: [...manUsed.values()], manualAmb: [...manAmb.values()],   // 직접 매칭이 적용된 줄 · 날짜가 달라 적용 못 한 것
+    unmatched: seUnmatched(rows, cm, htmlItems, new Set([...softUsed.values(), ...manUsed.values()].map(u => u.hkey)), man),   // 주문과 안 맞은 출고예정일 줄(알림만)
   };
   return { A: caseA, B: caseB, C: caseC, D: caseD, historyData, hadHist: histTxt != null, today, stat };
 }
@@ -5704,7 +5761,7 @@ function seInit() {
   }
   // 결과를 띄워 둔 채 날짜가 바뀌었으면(창을 밤새 켜 둠) 지운다 — '오늘' 기준(오늘 발송 제외·연도 추정·이력의 안내일자)이 달라지므로
   if (seState.res && seToYMD(seState.res.today) !== seToYMD(new Date())) {
-    seState.res = null;
+    seState.res = null; seState.txt = null; seMatchClose();
     seStatus('<span style="color:#b45309;font-weight:700;">날짜가 바뀌어 앞의 분석 결과를 지웠어요 — [분석 시작]을 다시 눌러 주세요.</span>');
   }
   seCardsPaint(); seResultsPaint();
@@ -5719,13 +5776,13 @@ function seFileDrop(type) { seState.files[type] = null; seFilesChanged(); }
 // 파일이 바뀌면 앞의 분석 결과는 지운다 — 화면에 보이는 파일 이름과 다른 결과를 내려받는 일이 없게
 function seFilesChanged() {
   seState.gen++;
-  const had = !!seState.res; seState.res = null;
+  const had = !!seState.res; seState.res = null; seState.txt = null; seMatchClose();
   seCardsPaint(); seResultsPaint();
   seStatus(had ? '<span style="color:#b45309;font-weight:700;">파일이 바뀌어 앞의 분석 결과를 지웠어요 — [분석 시작]을 다시 눌러 주세요.</span>' : '');
 }
 function seReset() {
   if (seState.running) { showToast('분석 중이에요 — 끝난 뒤에 눌러 주세요'); return; }
-  seState.files = { csv: null, html: null, hist: null }; seState.gen++; seState.res = null; seState.tab = 'a';
+  seState.files = { csv: null, html: null, hist: null }; seState.gen++; seState.res = null; seState.txt = null; seState.tab = 'a'; seMatchClose();
   seCardsPaint(); seResultsPaint(); seStatus('');
 }
 function seCardsPaint() {
@@ -5745,7 +5802,11 @@ async function seRun() {
     await sePapaLoad();
     const [csvTxt, htmlTxt, histTxt] = await Promise.all([seReadFile(f.csv), seReadFile(f.html), f.hist ? seReadFile(f.hist) : Promise.resolve(null)]);
     if (gen !== seState.gen) return;   // 읽는 사이 파일을 바꿨으면 이 결과는 버린다
-    const r = seCompute(csvTxt, htmlTxt, histTxt);
+    seState.restOpen = false;
+    const matches = await seMatchLoad();   // 팀이 같이 쓰는 직접 매칭 — 못 읽으면 여기서 멈춘다(매칭이 빠진 결과를 내지 않게)
+    if (gen !== seState.gen) return;
+    seState.matches = matches; seState.txt = { csvTxt, htmlTxt, histTxt };   // 매칭을 바꾼 뒤 다시 계산하려고 읽은 글자를 이 화면 안에만 들고 있는다(저장 안 함)
+    const r = seCompute(csvTxt, htmlTxt, histTxt, matches);
     r.names = { csv: f.csv.name, html: f.html.name, hist: f.hist ? f.hist.name : '' };
     seState.res = r; seState.tab = 'a';
     seResultsPaint();
@@ -5771,6 +5832,122 @@ function seNote(kind, html) {
   const c = kind === 'warn' ? ['#fef2f2', '#fca5a5', '#991b1b'] : kind === 'amber' ? ['#fffbeb', '#fcd34d', '#92400e'] : ['#f8f9ff', '#e0e7ff', '#4b5563'];
   return `<div style="background:${c[0]};border:1.5px solid ${c[1]};color:${c[2]};border-radius:10px;padding:9px 13px;font-size:.8rem;margin-bottom:8px;line-height:1.65;">${html}</div>`;
 }
+/* ── [매칭하기] 화면 ── */
+async function seMatchLoad() {   // 저장된 매칭 전부(팀 공용). 못 읽으면 오류 — 매칭이 빠진 채 분석하지 않는다
+  try { return await dbProxy('shipeta_matches?select=id,h_name,h_opt,c_name,c_opt,by_name,created_at&order=id.asc&limit=5000') || []; }
+  catch (e) { throw new Error('저장된 매칭 목록을 불러오지 못했어요(' + (e && e.message || e) + ') — 인터넷 연결을 확인하고 [분석 시작]을 다시 눌러 주세요'); }
+}
+// 매칭을 바꾼 뒤(짝짓기·풀기) 올려 둔 파일 그대로 다시 계산 — 파일을 다시 고를 필요 없게
+function seRecompute() {
+  const t = seState.txt, old = seState.res; if (!t || !old) return;
+  const r = seCompute(t.csvTxt, t.htmlTxt, t.histTxt, seState.matches);
+  r.names = old.names; seState.res = r;
+  seResultsPaint();
+  seStatus(`<i class="fa-solid fa-circle-check" style="color:#16a34a;"></i> 매칭을 반영해 다시 분석했어요 (${escHtml(seToYMD(r.today))} 기준) · 신규 안내 ${fmt(r.A.length)}건 · 추가 지연 ${fmt(r.B.length)}건 · 변동 없음 ${fmt(r.C.length)}건 · 영업일 미달 ${fmt(r.D.length)}건`);
+}
+function seMatchEl() {
+  let el = $('se-match-modal');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'se-match-modal';
+    el.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:210;align-items:center;justify-content:center;padding:20px;';
+    el.onclick = ev => { if (ev.target === el) seMatchClose(); };
+    el.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:660px;width:100%;max-height:86vh;overflow:auto;padding:20px;"><div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;"><b style="flex:1;font-size:.98rem;color:#1e1b4b;"><i class="fa-solid fa-link" style="color:#4f46e5;"></i> 매칭하기</b><button onclick="seMatchClose()" aria-label="닫기" style="border:none;background:#f3f4f6;border-radius:8px;padding:4px 10px;font-size:.88rem;cursor:pointer;">✕</button></div><div id="se-match-body"></div></div>';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function seMatchClose() { const el = $('se-match-modal'); if (el) el.style.display = 'none'; seState.pick = null; }
+function seMatchOpen(list, i) {
+  const r = seState.res, u = r && r.stat.unmatched, item = u && (u[list] || [])[i]; if (!item) return;
+  seState.pick = { item, q: '', busy: false };
+  seMatchEl().style.display = 'flex'; seMatchPaint();
+}
+function seMatchQ(v) { if (!seState.pick) return; seState.pick.q = v; seMatchPaint(true); }
+function seMatchPaint(keepInput) {
+  const p = seState.pick, r = seState.res; if (!p || !r) return;
+  const x = p.item, idx = r.stat.unmatched.index || [], body = $('se-match-body');
+  const head = `<div style="background:#f8f9ff;border:1.5px solid #e0e7ff;border-radius:10px;padding:10px 12px;font-size:.82rem;margin-bottom:12px;line-height:1.6;"><div style="font-size:.72rem;color:#6b7280;font-weight:700;">출고예정일 표에 적힌 것</div><b>${seShowSp(x.name)}</b><div style="color:#4b5563;">옵션 ${seShowSp(x.opt)} · 출고예정일 ${escHtml(x.date)}</div></div>`;
+  const btn = (i, label) => `<button onclick="seMatchChoose(${i})" ${p.busy ? 'disabled' : ''} style="border:none;background:#4f46e5;color:#fff;border-radius:8px;padding:5px 11px;font-size:.74rem;font-weight:800;cursor:pointer;white-space:nowrap;">${label}</button>`;
+  const line = (i, main, sub, label) => `<div style="display:flex;gap:10px;align-items:center;padding:7px 2px;border-top:1px solid #f3f4f6;"><div style="flex:1;min-width:0;font-size:.8rem;overflow-wrap:anywhere;"><b>${main}</b>${sub ? `<div style="font-size:.72rem;color:#6b7280;">${sub}</div>` : ''}</div>${btn(i, label)}</div>`;
+  let html = head, choices = [];
+  if (x.kind === 'opt') {
+    // 상품은 정해져 있음 — 그 상품의 주문 옵션 가운데 고른다
+    const prod = idx.find(o => o.name === x.cName) || { opts: [] }, why = new Map(x.cands.map(c => [c.text, c.why]));
+    const opts = prod.opts.map(o => ({ parts: o.parts, text: o.parts.length ? o.parts.join(', ') : '(옵션 없음)', n: o.n })).sort((a, b) => (why.has(b.text) - why.has(a.text)) || b.n - a.n);
+    choices = opts.map(o => ({ kind: 'opt', parts: o.parts, text: o.text }));
+    html += `<div style="font-size:.84rem;font-weight:800;color:#1e1b4b;margin-bottom:2px;">주문 상품 「${seShowSp(x.cName)}」의 어떤 옵션인가요?</div><div style="font-size:.74rem;color:#6b7280;margin-bottom:6px;">지금 주문 CSV에 있는 옵션이에요. 같은 옵션이 맞을 때만 골라 주세요.</div>`
+      + (opts.length ? opts.map((o, i) => line(i, seShowSp(o.text), `주문 품목 ${fmt(o.n)}줄${why.has(o.text) ? ' · ' + escHtml(why.get(o.text)) : ''}`, '이 옵션으로')).join('') : '<div style="font-size:.8rem;color:#6b7280;padding:10px 0;">이 상품의 주문이 없어요.</div>');
+  } else {
+    // 주문 CSV에 그 상품명이 없음 — 주문 상품 가운데 고른다(비슷한 이름 먼저, 나머지는 찾기)
+    const why = new Map(x.cands.map(c => [c.text, c.why])), q = seLoose(p.q);
+    const prods = idx.filter(o => why.has(o.name) || (q && seLoose(o.name).includes(q))).sort((a, b) => (why.has(b.name) - why.has(a.name)) || b.n - a.n).slice(0, 40);
+    choices = prods.map(o => ({ kind: 'name', name: o.name }));
+    const listHtml = prods.length ? prods.map((o, i) => line(i, seShowSp(o.name), `주문 품목 ${fmt(o.n)}줄${why.has(o.name) ? ' · ' + escHtml(why.get(o.name)) : ''}`, '이 상품으로')).join('') : `<div style="font-size:.8rem;color:#6b7280;padding:10px 0;">${p.q ? '찾는 글자가 든 주문 상품이 없어요.' : '비슷한 이름의 주문 상품이 없어요 — 위 칸에 상품명 일부를 적어 찾아 주세요.'}</div>`;
+    if (keepInput && $('se-match-list')) { $('se-match-list').innerHTML = listHtml; p.choices = choices; return; }   // 찾는 글자를 적는 중에는 목록만 다시 그림(한글 조합이 끊기지 않게)
+    html += `<div style="font-size:.84rem;font-weight:800;color:#1e1b4b;margin-bottom:2px;">이 상품은 주문의 어떤 상품인가요?</div><div style="font-size:.74rem;color:#6b7280;margin-bottom:8px;line-height:1.6;">지금 주문 CSV에 있는 상품(카페24 상품명) ${fmt(idx.length)}개 가운데 골라요. 상품명을 짝지으면 옵션은 글자가 같은 것끼리 이어지고, 옵션 글자가 다르면 그 줄만 한 번 더 매칭하면 돼요.</div>
+      <input type="search" value="${escHtml(p.q)}" oninput="seMatchQ(this.value)" placeholder="주문 상품명 찾기 (일부만 적어도 돼요)" aria-label="주문 상품명 찾기" style="width:100%;box-sizing:border-box;border:1.5px solid #d1d5db;border-radius:8px;padding:8px 11px;font-size:.82rem;outline:none;margin-bottom:4px;" />
+      <div id="se-match-list">${listHtml}</div>`;
+  }
+  p.choices = choices; body.innerHTML = html;
+}
+async function seMatchChoose(i) {
+  const p = seState.pick, c = p && (p.choices || [])[i]; if (!c || p.busy) return;
+  const x = p.item, optTxt = c.kind === 'opt' ? c.text : '';
+  const msg = c.kind === 'opt'
+    ? `출고예정일 표의\n「${x.name} / ${x.opt}」\n를 주문의\n「${x.cName} / ${optTxt}」\n와 같은 옵션으로 기억할까요?\n\n팀 전체에 내일부터도 계속 적용돼요. (잘못 짝지었으면 [풀기]로 지울 수 있어요)`
+    : `출고예정일 표의\n「${x.name}」\n를 주문의\n「${c.name}」\n와 같은 상품으로 기억할까요?\n\n팀 전체에 내일부터도 계속 적용돼요. (잘못 짝지었으면 [풀기]로 지울 수 있어요)`;
+  if (!confirm(msg)) return;
+  const row = c.kind === 'opt' ? { h_name: x.name, h_opt: JSON.stringify(x.hParts), c_name: x.cName, c_opt: JSON.stringify(c.parts) } : { h_name: x.name, h_opt: null, c_name: c.name, c_opt: null };
+  p.busy = true; seMatchPaint();
+  try {
+    try { await dbProxy('shipeta_matches', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) }); }
+    catch (e) { if (!/duplicate|23505|already exists/i.test(String(e && e.message))) throw e; }   // 이미 같은 매칭이 있으면 그대로 쓴다
+    seState.matches = await seMatchLoad();
+    const before = seState.res.stat.matched;
+    seMatchClose(); seRecompute();
+    const more = seState.res.stat.matched - before;
+    // 상품명을 짝지은 뒤에도 옵션 글자가 달라 안 맞은 줄이 남으면 알려 주고, 접힌 목록을 펼쳐 둔다(조용히 남지 않게)
+    const u2 = seState.res.stat.unmatched, left = c.kind === 'name' ? [...u2.need, ...u2.rest].filter(y => y.name === x.name && y.kind === 'opt').length : 0;
+    if (left) { seState.restOpen = true; seResultsPaint(); }
+    showToast((more > 0 ? `매칭했어요 — 주문 품목 ${fmt(more)}줄이 대상에 들어갔어요` : '매칭을 저장했어요 — 아직 맞는 주문 품목은 없어요') + (left ? ` · 이 상품의 표 ${fmt(left)}줄은 옵션 글자가 달라 아직 안 맞았어요(그 옵션 주문이 있으면 옵션도 [매칭하기])` : ''));
+  } catch (e) {
+    if (seState.pick) { seState.pick.busy = false; seMatchPaint(); }
+    showToast('매칭 저장 실패 — ' + (e && e.message || e));
+  }
+}
+async function seMatchUndo(ids, label) {
+  if (!ids || !ids.length) return;
+  if (!confirm(`이 매칭을 풀까요?\n${label}\n\n풀면 팀 전체에서 더는 적용되지 않아요.`)) return;
+  try {
+    for (const id of ids) await dbProxy('shipeta_matches?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+    seState.matches = await seMatchLoad();
+    seRecompute(); showToast('매칭을 풀었어요');
+  } catch (e) { showToast('풀기 실패 — ' + (e && e.message || e)); }
+}
+function seMatchWhen(by, at) { const d = at ? new Date(at) : null; return `${escHtml(by || '?')}${d && !isNaN(d) ? ' · ' + (d.getMonth() + 1) + '/' + d.getDate() : ''}`; }
+// 직접 매칭이 적용된 줄 — 매번 전부 보여 준다(누가 언제 짝지었는지 + [풀기])
+function seManualHtml(s) {
+  const cell = 'padding:6px 8px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;';
+  const txt = (n, o) => `<b>${seShowSp(n)}</b><div style="color:#6b7280;">옵션 ${seShowSp(o.length ? o.join(', ') : '(옵션 없음)')}</div>`;
+  const undo = (ids, label) => `<button onclick="seMatchUndo(${escHtml(JSON.stringify(ids))}, ${jsArg(label)})" style="border:1px solid #d1d5db;background:#fff;color:#6b7280;border-radius:6px;font-size:.7rem;font-weight:700;padding:2px 8px;cursor:pointer;white-space:nowrap;">풀기</button>`;
+  let out = '';
+  if ((s.manualAmb || []).length) out += seNote('warn', `<b><i class="fa-solid fa-triangle-exclamation"></i> 직접 매칭한 줄이 여러 개인데 출고예정일이 서로 달라 적용하지 않았어요 — ${fmt(s.manualAmb.length)}개</b><br>아래 주문 상품은 지금 문자 대상에서 빠져 있어요. 출고예정일 표에서 한 줄만 남기거나, 맞지 않는 매칭을 아래 '저장된 매칭 전체'에서 풀어 주세요.
+    ${s.manualAmb.map(a => `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(0,0,0,.08);">주문: ${txt(a.cName, a.cOpt)}<div style="color:#6b7280;">짝지은 표의 줄: ${a.rows.map(h => escHtml(h.hName) + ' / ' + escHtml(h.hOpt.join(', ') || '(옵션 없음)')).join(' · ')} · 주문 품목 ${fmt(a.n)}줄</div></div>`).join('')}`);
+  if ((s.manual || []).length) {
+    const lines = s.manual.reduce((a, u) => a + u.n, 0);
+    out += seNote('info', `<b><i class="fa-solid fa-link" style="color:#4f46e5;"></i> 직접 매칭해 둔 것이 적용된 줄 ${fmt(s.manual.length)}개</b> <span style="color:#6b7280;">(주문 품목 ${fmt(lines)}줄)</span><br>
+      [매칭하기]로 짝지어 둔 대로 <b>문자 대상과 일괄변경 파일에 넣었어요</b>. 잘못 짝지어진 줄이 있으면 [풀기]를 눌러 주세요.
+      <div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;font-size:.76rem;border-collapse:collapse;background:rgba(255,255,255,.7);border-radius:8px;"><thead><tr><th style="${cell}border-top:0;">출고예정일 표에 적힌 것</th><th style="${cell}border-top:0;">주문 CSV에 적힌 것</th><th style="${cell}border-top:0;white-space:nowrap;">주문 품목</th><th style="${cell}border-top:0;">매칭한 사람</th><th style="${cell}border-top:0;"></th></tr></thead><tbody>${s.manual.map(u => `<tr><td style="${cell}">${txt(u.hName, u.hOpt)}</td><td style="${cell}">${txt(u.cName, u.cOpt)}</td><td style="${cell}white-space:nowrap;">${fmt(u.n)}줄</td><td style="${cell}white-space:nowrap;color:#6b7280;">${seMatchWhen(u.by, u.at)}<div>${u.via === 'name' ? '상품명 매칭' : '옵션 매칭'}</div></td><td style="${cell}">${undo(u.ids, u.hName + ' ↔ ' + u.cName)}</td></tr>`).join('')}</tbody></table></div>`);
+  }
+  return out;
+}
+// 저장된 매칭 전체(오늘 안 쓰인 것 포함) — 접어 둔 목록, 정리용
+function seMatchAllHtml() {
+  const all = seState.matches || []; if (!all.length) return '';
+  const opt = v => { const a = v == null ? null : seJsonArr(v); return a == null ? '' : ' / ' + escHtml(a.join(', ') || '(옵션 없음)'); };
+  return `<details style="font-size:.76rem;color:#6b7280;margin-bottom:8px;"><summary style="cursor:pointer;">저장된 매칭 전체 ${fmt(all.length)}개 보기 — 팀 전체가 같이 써요(오늘 표에 없는 것은 쓰이지 않아요)</summary>
+    <div style="margin-top:6px;line-height:1.6;color:#4b5563;">${all.map(m => `<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid #f3f4f6;"><div style="flex:1;min-width:0;overflow-wrap:anywhere;"><span style="color:#6b7280;">${m.h_opt == null ? '상품명' : '옵션'}</span> <b>${escHtml(m.h_name)}</b>${opt(m.h_opt)} <span style="color:#9ca3af;">↔</span> <b>${escHtml(m.c_name)}</b>${opt(m.c_opt)} <span style="color:#9ca3af;">· ${seMatchWhen(m.by_name, m.created_at)}</span></div><button onclick="seMatchUndo([${Number(m.id)}], ${jsArg(m.h_name + ' ↔ ' + m.c_name)})" style="border:1px solid #d1d5db;background:#fff;color:#6b7280;border-radius:6px;font-size:.7rem;font-weight:700;padding:2px 8px;cursor:pointer;white-space:nowrap;">풀기</button></div>`).join('')}</div></details>`;
+}
 // 빈칸이 두 개 이상 이어진 자리는 화면에서 한 칸으로 보여 차이를 알 수 없다 → 노란 바탕으로 표시(가장 흔한 원인)
 function seShowSp(v) { return escHtml(v).replace(/ {2,}/g, m => `<span style="background:#fde68a;white-space:pre;border-radius:3px;" title="빈칸 ${m.length}개">${m}</span>`); }
 // 글자만 달라 저절로 맞춘 줄 — 매번 전부 보여 준다(다른 상품·옵션이 잘못 묶였는지 한눈에 볼 수 있게)
@@ -5789,21 +5966,22 @@ function seUnmatchedHtml(u) {
   const cell = 'padding:6px 8px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;';
   const show = seShowSp;
   const row = x => `<b>${show(x.name)}</b><div style="color:#6b7280;">옵션 ${show(x.opt)} · 출고예정일 ${escHtml(x.date)}</div>`;
+  const mbtn = (list, i) => `<button onclick="seMatchOpen('${list}', ${i})" style="border:none;background:#4f46e5;color:#fff;border-radius:8px;padding:4px 10px;font-size:.72rem;font-weight:800;cursor:pointer;white-space:nowrap;"><i class="fa-solid fa-link"></i> 매칭하기</button>`;
   let out = '';
   if ((u.dup || []).length) out += seNote('amber', `<b>출고예정일 표에 같은 상품·옵션이 글자만 다르게 두 번 적혀 있고 날짜가 서로 달라요 — ${fmt(u.dup.length)}개</b><br>주문과 글자가 똑같은 줄의 날짜를 썼어요. 아래 왼쪽 줄은 쓰이지 않았으니, 어느 날짜가 맞는지 확인해 주세요.
     ${u.dup.map(x => `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(0,0,0,.08);">안 쓰인 줄: ${row(x)}<div>쓰인 줄: <b>${show(x.usedName)}</b> · 옵션 ${show(x.usedOpt)} · 출고예정일 <b>${escHtml(x.usedDate)}</b> <span style="color:#6b7280;">· 주문 품목 ${fmt(x.n)}줄</span></div></div>`).join('')}`);
   if (u.need.length) {
     const lines = u.need.reduce((a, x) => a + x.cands.reduce((b, c) => b + c.n, 0), 0);
     out += seNote('warn', `<b><i class="fa-solid fa-triangle-exclamation"></i> 주문과 안 맞은 출고예정일 줄 — 확인이 필요한 줄 ${fmt(u.need.length)}개</b><br>
-      출고예정일 표의 상품명·옵션은 주문 CSV와 <b>글자가 똑같아야</b> 맞아요. 아래 줄은 주문 쪽에 글자가 조금 다른 것이 있어서(주문 품목 약 ${fmt(lines)}줄) 지금은 <b>문자 대상과 일괄변경 파일에서 빠져 있어요</b>. 같은 상품·옵션이 맞다면 출고예정일 표의 글자를 주문 쪽과 똑같이 고친 뒤 다시 올려 주세요. <span style="background:#fde68a;border-radius:3px;padding:0 3px;">노란 바탕</span>은 빈칸이 두 개 이상 이어진 자리예요.
-      <div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;font-size:.76rem;border-collapse:collapse;background:rgba(255,255,255,.6);border-radius:8px;"><thead><tr><th style="${cell}border-top:0;">출고예정일 표에 적힌 것</th><th style="${cell}border-top:0;">주문 CSV에 있는 비슷한 것</th></tr></thead><tbody>${u.need.map(x => `<tr><td style="${cell}">${row(x)}</td><td style="${cell}">${x.cands.slice(0, 4).map(c => `<div>${x.kind === 'opt' ? '옵션 ' : ''}<b>${show(c.text)}</b> <span style="color:#6b7280;">· 주문 품목 ${fmt(c.n)}줄 · ${c.why}${x.kind === 'name' && !c.optOk ? ' · 옵션도 달라요' : ''}</span></div>`).join('')}${x.cands.length > 4 ? `<div style="color:#6b7280;">외 ${fmt(x.cands.length - 4)}개</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`);
+      출고예정일 표의 상품명·옵션은 주문 CSV와 <b>글자가 똑같아야</b> 맞아요. 아래 줄은 주문 쪽에 글자가 조금 다른 것이 있어서(주문 품목 약 ${fmt(lines)}줄) 지금은 <b>문자 대상과 일괄변경 파일에서 빠져 있어요</b>. 같은 상품·옵션이 맞다면 <b>[매칭하기]</b>로 짝지어 주세요 — 한 번 짝지으면 팀 전체에 계속 적용돼요(저절로 맞추지는 않아요. 다른 상품이 묶일 수 있어서예요). <span style="background:#fde68a;border-radius:3px;padding:0 3px;">노란 바탕</span>은 빈칸이 두 개 이상 이어진 자리예요.
+      <div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;font-size:.76rem;border-collapse:collapse;background:rgba(255,255,255,.6);border-radius:8px;"><thead><tr><th style="${cell}border-top:0;">출고예정일 표에 적힌 것</th><th style="${cell}border-top:0;">주문 CSV에 있는 비슷한 것</th><th style="${cell}border-top:0;"></th></tr></thead><tbody>${u.need.map((x, i) => `<tr><td style="${cell}">${row(x)}</td><td style="${cell}">${x.cands.slice(0, 4).map(c => `<div>${x.kind === 'opt' ? '옵션 ' : ''}<b>${show(c.text)}</b> <span style="color:#6b7280;">· 주문 품목 ${fmt(c.n)}줄 · ${c.why}${x.kind === 'name' && !c.optOk ? ' · 옵션도 달라요' : ''}</span></div>`).join('')}${x.cands.length > 4 ? `<div style="color:#6b7280;">외 ${fmt(x.cands.length - 4)}개</div>` : ''}</td><td style="${cell}">${mbtn('need', i)}</td></tr>`).join('')}</tbody></table></div>`);
   }
   if (u.rest.length) {
     const noName = u.rest.filter(x => x.kind === 'name'), noOpt = u.rest.filter(x => x.kind === 'opt');
-    const li = x => `<div style="padding:4px 0;border-top:1px solid #f3f4f6;">${row(x)}${x.others && x.others.length ? `<div style="color:#9ca3af;">이 상품의 주문 옵션: ${x.others.map(o => `${escHtml(o.text)}(${fmt(o.n)})`).join(' · ')}</div>` : ''}</div>`;
-    out += `<details style="font-size:.76rem;color:#6b7280;margin-bottom:8px;"><summary style="cursor:pointer;">주문이 없는 것으로 보이는 출고예정일 줄 ${fmt(u.rest.length)}개 — 주문 CSV에 그 상품이 없음 ${fmt(noName.length)} · 그 옵션 주문이 없음 ${fmt(noOpt.length)}${u.need.length ? '' : ' (글자가 조금 달라 빠진 줄은 없어요)'}</summary>
+    const li = x => `<div style="display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px solid #f3f4f6;"><div style="flex:1;min-width:0;">${row(x)}${x.cName !== x.name ? `<div style="color:#4f46e5;">직접 매칭한 주문 상품: ${escHtml(x.cName)}</div>` : ''}${x.others && x.others.length ? `<div style="color:#9ca3af;">이 상품의 주문 옵션: ${x.others.map(o => `${escHtml(o.text)}(${fmt(o.n)})`).join(' · ')}</div>` : ''}</div>${mbtn('rest', u.rest.indexOf(x))}</div>`;
+    out += `<details${seState.restOpen ? ' open' : ''} style="font-size:.76rem;color:#6b7280;margin-bottom:8px;"><summary style="cursor:pointer;">주문이 없는 것으로 보이는 출고예정일 줄 ${fmt(u.rest.length)}개 — 주문 CSV에 그 상품이 없음 ${fmt(noName.length)} · 그 옵션 주문이 없음 ${fmt(noOpt.length)}${u.need.length ? '' : ' (글자가 조금 달라 빠진 줄은 없어요)'}</summary>
       <div style="margin-top:6px;line-height:1.6;color:#4b5563;">
-        ${noName.length ? `<div style="font-weight:700;margin-top:4px;">주문 CSV에 그 상품명이 없는 줄 ${fmt(noName.length)}개 <span style="font-weight:500;color:#6b7280;">— 주문이 없거나, 쇼핑몰(카페24) 상품명과 전혀 다르게 적힌 경우예요. 주문이 있을 상품이 여기 보이면 이름을 확인해 주세요.</span></div>${noName.map(li).join('')}` : ''}
+        ${noName.length ? `<div style="font-weight:700;margin-top:4px;">주문 CSV에 그 상품명이 없는 줄 ${fmt(noName.length)}개 <span style="font-weight:500;color:#6b7280;">— 주문이 없거나, 쇼핑몰(카페24) 상품명과 다르게(셀메이트 상품명 등) 적힌 경우예요. 주문이 있을 상품이 여기 보이면 [매칭하기]로 주문 상품을 골라 주세요.</span></div>${noName.map(li).join('')}` : ''}
         ${noOpt.length ? `<div style="font-weight:700;margin-top:8px;">상품은 있는데 그 옵션 주문이 없는 줄 ${fmt(noOpt.length)}개</div>${noOpt.map(li).join('')}` : ''}
       </div></details>`;
   }
@@ -5820,7 +5998,8 @@ function seResultsPaint() {
   if (old) notes.push(seNote('amber', `<b>이력 파일이 ${escHtml(old)}에 저장한 파일이에요.</b> 그 뒤에 [아이센드 발송용 받기]로 저장한 더 새 이력 파일이 있다면 그 파일을 올려 주세요 — 옛 이력을 쓰면 그 뒤에 안내한 주문에 문자가 한 번 더 갈 수 있어요. (그 뒤로 받은 적이 없다면 그대로 진행하면 돼요.)`));
   if (!r.hadHist) notes.push(seNote('amber', `<b>이력 파일 없이 분석했어요</b> — 맞는 주문을 모두 처음 안내하는 것으로 봤어요. [아이센드 발송용 받기]를 누르면 엑셀 2개와 함께 이력 파일이 저장되니, 내일은 그 이력 파일을 같이 올려 주세요.`));
   if (s.lateYear) notes.push(seNote('amber', `<b>${SE_HOLIDAY_LAST_YEAR + 1}년 공휴일은 목록에 아직 없어요.</b> ${SE_HOLIDAY_LAST_YEAR + 1}년 날짜는 주말만 빼고 영업일을 셌어요 — 관리자에게 공휴일 추가를 요청해 주세요.`));
-  if (s.htmlRows) notes.push(seSoftHtml(s.soft) + seUnmatchedHtml(s.unmatched));
+  if (s.htmlRows) notes.push(seManualHtml(s) + seSoftHtml(s.soft) + seUnmatchedHtml(s.unmatched));
+  notes.push(seMatchAllHtml());
   const col = k => s.cols[k] == null ? '<span style="color:#dc2626;">못 찾음</span>' : `‘${escHtml(s.cols[k])}’`;
   notes.push(`<details style="font-size:.76rem;color:#6b7280;margin-bottom:10px;"><summary style="cursor:pointer;">읽은 내용 자세히 — 주문 CSV ${fmt(s.csvRows)}줄 · 출고예정일 ${fmt(s.htmlRows)}줄(날짜 있는 줄 ${fmt(s.htmlDated)}) · 맞은 품목 ${fmt(s.matched)}개(주문 ${fmt(s.orders)}건)${r.hadHist ? ` · 이력 ${fmt(s.histCount)}건${s.histLatest ? `(가장 최근 안내일 ${escHtml(s.histLatest)})` : ''}` : ''}${s.todayOut ? ` · 발송예정일이 오늘이라 뺀 주문 ${fmt(s.todayOut)}건` : ''}</summary>
     <div style="margin-top:6px;line-height:1.7;">주문 CSV에서 읽은 칸 — 주문번호 ${col('ordNo')} · 품목별 주문번호 ${col('itemNo')} · 상품명 ${col('name')} · 옵션 ${col('opt')} · 휴대전화 ${col('phone')} · 고객명 ${col('cust')}<br>출고예정일에 날짜가 없거나 '다음주·미정·추후·협의'로 적힌 상품은 대상에서 빠져요.</div></details>`);
@@ -5867,7 +6046,7 @@ function seTablePaint() {
 function seFresh() {
   const r = seState.res; if (!r) return null;
   if (seToYMD(r.today) !== seToYMD(new Date())) {
-    seState.res = null; seResultsPaint();
+    seState.res = null; seState.txt = null; seMatchClose(); seResultsPaint();
     seStatus('<span style="color:#b45309;font-weight:700;">날짜가 바뀌어 앞의 분석 결과를 지웠어요 — [분석 시작]을 다시 눌러 주세요.</span>');
     showToast('날짜가 바뀌었어요 — [분석 시작]을 다시 눌러 주세요');
     return null;

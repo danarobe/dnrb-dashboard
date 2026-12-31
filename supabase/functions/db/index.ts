@@ -33,6 +33,7 @@ const TABLE_ROLES: Record<string, string[]> = {
   made_products: ["admin", "staff", "cs"],   // cs(물류·CS팀)는 읽기만(아래 규칙) — 입고 검수의 '입고 등록용 엑셀'이 셀메이트 옵션 짝을 계산할 때 읽음 (2026-12-01)
   made_item_flags: ["admin", "staff", "cs"],   // cs = 물류팀만 읽기(아래 규칙 — 2026-12-15)
   // ↑ 원래 설명:   // 주문 점검 — 상품별 '남은 수량 소진 후 품절'·최소 주문 수량(기입 날짜) (2026-11-20, migrations/0086)
+  shipeta_matches: ["admin", "staff", "cs"],   // 발송예정일 업데이트 › [매칭하기] — 출고예정일 표의 상품명·옵션 ↔ 주문(카페24) 상품명·옵션 (2026-12-31, 팀 공용. 읽기·추가·풀기 전원, 아래 규칙)
   rscan_naver: ["admin", "staff", "cs"],      // 반품 송장 스캔 — 네이버페이센터 엑셀에서 만든 수거 송장 표 (2026-09-22, 물류팀 포함)
   rscan_settings: ["admin", "staff", "cs"],   // 반품 송장 스캔 — 경고 사유 설정 (읽기 전원, 쓰기 admin은 커스텀 규칙)
   rscan_done: ["admin", "staff", "cs"],       // 반품 스캔 '불량·오배송 처리' 체크 상태 (2026-09-22, 전원 읽기·쓰기)
@@ -178,6 +179,29 @@ Deno.serve(async (req) => {
       for (const k of ["cafe24_url", "naver_url"]) { const v = st?.[k]; if (v && !/^https:\/\//i.test(String(v))) return json({ error: "바로가기 주소는 https:// 로 시작해야 해요" }, 400); }
     }
 
+    // 발송예정일 업데이트 › 직접 매칭(2026-12-31) — 추가는 한 줄씩·정해진 칸만(누가 짝지었는지는 서버가 적음), 고치기는 없음(풀고 다시), 풀기는 번호 하나씩
+    if (table === "shipeta_matches" && m !== "GET") {
+      if (m === "PATCH") return json({ error: "매칭은 고칠 수 없어요 — 풀고 다시 매칭해 주세요" }, 403);
+      if (m === "POST") {
+        if (qsAll.toString() !== "" || /merge-duplicates|resolution/i.test(String(prefer ?? ""))) return json({ error: "허용되지 않은 요청" }, 400);
+        if (Array.isArray(body) || !body || typeof body !== "object") return json({ error: "매칭은 한 줄씩만 보낼 수 있어요" }, 400);
+        const src = body as Record<string, unknown>;
+        const txt = (v: unknown) => (typeof v === "string" && v.length >= 1 && v.length <= 300 ? v : null);
+        // 옵션 = 나눈 값의 JSON 배열 글자(예: ["블랙","M"]) 또는 null(상품명 매칭). 모양이 다르면 undefined
+        const optOf = (v: unknown): string | null | undefined => {
+          if (v === null || v === undefined) return null;
+          if (typeof v !== "string" || v.length > 600) return undefined;
+          try { const a = JSON.parse(v); return Array.isArray(a) && a.length <= 20 && a.every((x) => typeof x === "string") ? JSON.stringify(a) : undefined; } catch { return undefined; }
+        };
+        const hn = txt(src.h_name), cn = txt(src.c_name), ho = optOf(src.h_opt), co = optOf(src.c_opt);
+        if (!hn || !cn || ho === undefined || co === undefined || (ho === null) !== (co === null)) return json({ error: "매칭 내용이 올바르지 않아요" }, 400);
+        body = { h_name: hn, h_opt: ho, c_name: cn, c_opt: co, by_id: me.id, by_name: String(me.name ?? "").slice(0, 60) };
+      }
+      if (m === "DELETE") {
+        const keys = [...qsAll.keys()];
+        if (keys.length !== 1 || keys[0] !== "id" || !/^eq\.\d{1,12}$/.test(qsAll.get("id") ?? "")) return json({ error: "매칭은 번호 하나씩만 풀 수 있어요" }, 400);
+      }
+    }
     if (table === "rscan_actions" && m !== "GET") return json({ error: "처리 기록은 수정할 수 없습니다" }, 403);   // 감사 기록 — 읽기 전용
     if (table === "push_diag") {   // 진단 기록 — 직원은 추가만(본인 명의), 읽기·수정·삭제는 관리자만
       if (m !== "POST" && me.role !== "admin") return json({ error: "관리자만 볼 수 있습니다" }, 403);
