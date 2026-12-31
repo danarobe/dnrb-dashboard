@@ -5589,18 +5589,33 @@ Deno.serve(async (req) => {
     }
 
     // ── 시즌 오프 체크 (#soff, 2026-12-30 대표 요청) — 관리자·MD ──
-    //   soff_list  GET → 판매중 상품(+이미 고른 상품)의 판매가·공급가(중국 사입 = 단가 × 250원, 종합 판매 데이터와 같은 규칙) + 고른 옵션 + 할인율
+    //   soff_list  GET → 카페24 상품 전부의 판매가·공급가(중국 사입 = 단가 × 250원, 종합 판매 데이터와 같은 규칙) + 고른 옵션 + 할인율
     //   soff_sales GET start_date,end_date(최대 62일) → 상품·옵션별로 날짜마다 주문·취소 수량(주문이 있던 날만). 3·7·14·30일 평균과 고른 기간 합계는 화면이 이걸로 계산
     //                (세는 법은 madeavg 와 같다 — 주문일 기준, 취소 = C40·R40)
     //   soff_set   POST {product_no, opts[], on} — 한 상품의 옵션 여러 개를 한 번에 고르기/풀기(DB 함수 season_off_set, 고른 옵션이 안 남으면 할인율도 지움)
     //   soff_rate  POST {product_no, pct|null} — 할인율(0 초과 100 미만, 소수 한 자리)
-    if (action === "soff_list" || action === "soff_sales" || action === "soff_set" || action === "soff_rate") {
+    //   soff_norerun POST {product_no, on} — '재진행 안 함'(이번 시즌만 하고 다시 진행하지 않는 상품, 2026-12-31) 표시/풀기. 상품마다 한 줄(season_off_norerun)
+    //   2026-12-31: soff_list 가 **카페24 상품 전부**(판매 안 함 포함)를 주고, 상품마다 sold_out(카페24가 손님 화면에 품절로 보여 주는 상품 — 판매 안 함이거나 모든 옵션이
+    //     재고관리 사용 + 품절표시 + 재고 0 이하)과 vs(옵션마다 [옵션 글자, 품절이면 1])를 붙인다. '소진 후 품절'은 여기서 다루지 않는다 — 화면이 주문 점검과 같은 표(made_item_flags)를 db 프록시로 읽고 쓴다.
+    if (action === "soff_list" || action === "soff_sales" || action === "soff_set" || action === "soff_rate" || action === "soff_norerun") {
       if (!["admin", "staff"].includes(authed.role)) return json({ error: "접근 권한이 없습니다" }, 403);
-      if (action === "soff_set" || action === "soff_rate") {
+      if (action === "soff_set" || action === "soff_rate" || action === "soff_norerun") {
         if (req.method !== "POST") return json({ error: "POST로 호출해주세요" }, 405);
         const b = await req.json().catch(() => ({})) as Record<string, any>;
         const no = Number(b.product_no);
-        if (!Number.isInteger(no) || no < 1) return json({ error: "상품이 올바르지 않아요" }, 400);
+        if (!Number.isInteger(no) || no < 1 || no > 2000000000) return json({ error: "상품이 올바르지 않아요" }, 400);
+        if (action === "soff_norerun") {
+          if (typeof b.on !== "boolean") return json({ error: "표시할지 풀지 알 수 없어요" }, 400);
+          if (!b.on) {
+            await sbRest(`season_off_norerun?product_no=eq.${no}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+            return json({ ok: true, product_no: no, row: null });
+          }
+          // 이미 표시된 상품이면 처음 표시한 사람·때를 그대로 둔다
+          await sbRest("season_off_norerun?on_conflict=product_no", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify({ product_no: no, by_name: String(authed.name ?? "").slice(0, 60) }) });
+          const row = (((await sbRest(`season_off_norerun?product_no=eq.${no}&select=product_no,by_name,created_at`)) ?? []) as Record<string, any>[])[0] ?? null;
+          if (!row) return json({ error: "저장하지 못했어요" }, 500);
+          return json({ ok: true, product_no: no, row });
+        }
         if (action === "soff_set") {
           const opts = (Array.isArray(b.opts) ? b.opts : []) as unknown[];
           if (!opts.length || opts.length > 300 || opts.some((o) => typeof o !== "string" || o.length > 200) || typeof b.on !== "boolean") return json({ error: "고른 옵션이 올바르지 않아요" }, 400);
@@ -5623,21 +5638,29 @@ Deno.serve(async (req) => {
           optRows.push(...page); if (page.length < 1000) break;
         }
         const rateRows = (((await sbRest("season_off_rates?select=product_no,pct,by_name,updated_at&order=product_no&limit=1000")) ?? []) as Record<string, any>[]).map((r) => ({ ...r, pct: Number(r.pct) }));
-        type P = { product_no: number; product_name: string; price: number; supply_price: number; display: string; selling: string; created_date: string | null };
-        let saved = noCache ? null : (await cacheGet("soff:products", 30 * 60 * 1000)) as { at: string; list: P[] } | null;
+        const noRerun = ((await sbRest("season_off_norerun?select=product_no,by_name,created_at&order=product_no&limit=5000")) ?? []) as Record<string, any>[];
+        // sold_out = 카페24의 품절 여부(판매 안 함이면 늘 품절 — 2026-12-31 실측 677개: 진열·판매 중인 상품은 '모든 옵션이 재고관리 사용 + 품절표시 + 재고 0 이하'일 때와 정확히 같았다.
+        //   재고가 남아 있으면 재고관리·품절표시를 켜 두었어도 품절이 아니다 — 그런 상품이 109개라 재고 수량을 빼고 판단하면 팔리는 상품이 품절로 나온다)
+        // vs = 옵션마다 [옵션 글자('컬러=네이비, 사이즈=M' — 주문의 옵션 글자와 같은 모양), 품절이면 1] — 옵션 품절 = 진열·판매를 껐거나, 재고관리 사용 + 품절표시 + 재고가 안전재고 이하
+        type P = { product_no: number; product_name: string; price: number; supply_price: number; display: string; selling: string; created_date: string | null; sold_out: boolean; vs: [string, number][] };
+        let saved = noCache ? null : (await cacheGet("soff:products2", 30 * 60 * 1000)) as { at: string; list: P[] } | null;
         if (!saved || !Array.isArray(saved.list)) {
           const list: P[] = [];
           for (let offset = 0; offset < 10000; offset += 100) {
-            const body = await apiGet(`${API_BASE}/admin/products?shop_no=1&limit=100&offset=${offset}&fields=product_no,product_name,price,supply_price,display,selling,created_date`, token);
+            const body = await apiGet(`${API_BASE}/admin/products?shop_no=1&limit=100&offset=${offset}&embed=variants&fields=product_no,product_name,price,supply_price,display,selling,created_date,sold_out,variants`, token);
             const page = (body.products ?? []) as Record<string, any>[];
-            list.push(...page.map((x) => ({ product_no: Number(x.product_no), product_name: String(x.product_name ?? ""), price: num(x.price), supply_price: num(x.supply_price), display: String(x.display ?? ""), selling: String(x.selling ?? ""), created_date: x.created_date ? String(x.created_date).slice(0, 10) : null })));
+            list.push(...page.map((x) => ({ product_no: Number(x.product_no), product_name: String(x.product_name ?? ""), price: num(x.price), supply_price: num(x.supply_price), display: String(x.display ?? ""), selling: String(x.selling ?? ""), created_date: x.created_date ? String(x.created_date).slice(0, 10) : null,
+              sold_out: String(x.sold_out ?? "") === "T" || String(x.selling ?? "") !== "T",
+              vs: ((Array.isArray(x.variants) ? x.variants : []) as Record<string, any>[]).map((v) => [
+                ((Array.isArray(v.options) ? v.options : []) as Record<string, any>[]).map((o) => `${String(o.name ?? "")}=${String(o.value ?? "")}`).join(", ").slice(0, 200),
+                v.display !== "T" || v.selling !== "T" || (v.use_inventory === "T" && v.display_soldout === "T" && num(v.quantity) <= Math.max(0, num(v.safety_inventory))) ? 1 : 0] as [string, number]) })));
             if (page.length < 100) break;
           }
           saved = { at: new Date().toISOString(), list };
-          await cacheSet("soff:products", saved);
+          await cacheSet("soff:products2", saved);
         }
         const picked = new Set(optRows.map((r) => Number(r.product_no)));
-        const products = saved.list.filter((x) => x.selling === "T" || picked.has(x.product_no)).map((x) => ({ ...x })) as (P & Record<string, unknown>)[];
+        const products = saved.list.map((x) => ({ ...x })) as (P & Record<string, unknown>)[];   // 2026-12-31: 판매 안 함 상품도 '품절'로 보여 준다(전에는 판매중 + 고른 상품만)
         // 중국 사입 상품의 공급가 = 단가(위안) × 250원(종합 판매 데이터·상품 분석과 같은 규칙). 못 읽으면 카페24 공급가 그대로 + 알림
         let cnCostError: string | null = null;
         try {
@@ -5659,7 +5682,7 @@ Deno.serve(async (req) => {
         for (const x of products) { const r = lvOf.get(x.product_no); if (r) x.lv = { s: r.live_since ?? null, sd: !!r.seeded, on: !!r.live, off: r.off_at ?? null, re: r.reon_at ?? null }; }
         const seedAt = liveRows.filter((r) => r.seeded).map((r) => String(r.first_seen ?? "")).filter(Boolean).sort()[0] ?? null;
         const known = new Set(saved.list.map((x) => x.product_no));
-        return json({ products, products_at: saved.at, opts: optRows, rates: rateRows, gone: [...picked].filter((n) => !known.has(n)), cn_cost_error: cnCostError, live_from: seedAt });
+        return json({ products, products_at: saved.at, opts: optRows, rates: rateRows, norerun: noRerun, gone: [...picked].filter((n) => !known.has(n)), cn_cost_error: cnCostError, live_from: seedAt });
       }
       // soff_sales
       const sd = url.searchParams.get("start_date") ?? "", ed = url.searchParams.get("end_date") ?? "";
