@@ -5355,6 +5355,66 @@ function seParseHistoryCsv(csvText) {
   return result;
 }
 
+/* ── 주문과 안 맞은 출고예정일 줄 찾기 (2026-12-31 대표 요청 — 원본 도구에 없던 것, 알림만: 분류·내려받는 파일에는 쓰지 않는다) ──
+   출고예정일 HTML의 상품명·옵션은 주문 CSV와 글자가 똑같아야 맞는다. 안 맞은 줄은 예전엔 아무 말 없이 빠져서(그 상품 손님에게 문자가 안 가고 발송예정일도 안 바뀜) 아무도 몰랐다.
+   need = 주문 CSV에 글자가 조금 다른 상품명·옵션이 있는 줄(오타·띄어쓰기·이름을 바꾼 상품·옵션을 덜 적음 → 사람이 봐야 함) / rest = 비슷한 것도 없는 줄(주문이 없는 것으로 보임).
+   날짜가 없는 줄(미정·다음주 등)은 어차피 대상이 아니라 넣지 않는다. 손님 정보는 쓰지 않는다(상품명·옵션·줄 수만). */
+function seLoose(s) { return String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, ''); }   // 띄어쓰기·기호·대소문자 무시
+function seCore(s) { return seLoose(String(s || '').replace(/\[[^\]]*\]|\([^)]*\)/g, '')); }     // (3 colors)·[후기BEST] 같은 꼬리표까지 뺀 이름 알맹이
+function seUnmatched(rows, cm, htmlItems) {
+  // 주문 CSV: 상품명 → 옵션(나눈 것) → 품목 줄 수
+  const byName = new Map();
+  rows.forEach(row => {
+    if (!(row[cm.ordNo] || '').trim()) return;
+    const name = (row[cm.name] || '').trim(), parts = seNormCSV((row[cm.opt] || '').trim()), k = seOptKey(parts);
+    if (!byName.has(name)) byName.set(name, new Map());
+    const m = byName.get(name), e = m.get(k) || { parts, n: 0 };
+    e.n++; m.set(k, e);
+  });
+  const total = m => [...m.values()].reduce((a, e) => a + e.n, 0);
+  const optText = parts => parts.length ? parts.join(', ') : '(옵션 없음)';
+  const need = [], rest = [], seen = new Set();
+  // 같은 상품명·옵션이 두 번 적혀 있으면 아래 줄의 날짜가 쓰인다(seBuildLookup과 같게) → 뒤에서부터 한 번씩만
+  [...htmlItems].reverse().forEach(({ name, opt, date }) => {
+    const hp = seNormHTML(opt), key = name + '\x01' + seOptKey(hp);
+    if (seen.has(key)) return; seen.add(key);
+    if (!seParseHTMLDate(date)) return;
+    const own = byName.get(name);
+    if (own && own.has(seOptKey(hp))) return;   // 맞은 줄
+    const item = { name, opt: optText(hp), date, cands: [] };
+    if (own) {
+      // 상품명은 맞음 — 옵션만 안 맞음
+      item.kind = 'opt';
+      const hl = hp.map(seLoose).filter(Boolean), hflat = hl.join(''), hsort = [...hl].sort().join('\x00');
+      own.forEach(e => {
+        const cl = e.parts.map(seLoose).filter(Boolean);
+        let why = '';
+        if (hflat && cl.join('') === hflat) why = '띄어쓰기·기호·쉼표만 달라요';
+        else if (hl.length && [...cl].sort().join('\x00') === hsort) why = '옵션 순서만 달라요';
+        else if (cl.length > hl.length && hl.every(x => cl.includes(x))) why = hl.length ? '옵션을 일부만 적었어요' : '옵션을 적지 않았어요';
+        else if (hl.length > cl.length && cl.length && cl.every(x => hl.includes(x))) why = '주문 쪽 옵션이 더 짧아요';
+        if (why) item.cands.push({ text: optText(e.parts), n: e.n, why });
+      });
+      if (!item.cands.length) item.others = [...own.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(e => ({ text: optText(e.parts), n: e.n }));
+    } else {
+      // 주문 CSV에 그 상품명이 없음 — 글자가 비슷한 상품명을 찾는다
+      item.kind = 'name';
+      const hlo = seLoose(name), hco = seCore(name);
+      byName.forEach((m, cn) => {
+        const clo = seLoose(cn), cco = seCore(cn);
+        let why = '';
+        if (hlo && clo === hlo) why = '띄어쓰기·기호만 달라요';
+        else if (hco.length >= 2 && cco === hco) why = '괄호 안 글(꼬리표)만 달라요';
+        else if (hco.length >= 4 && cco.length >= 4 && (cco.includes(hco) || hco.includes(cco))) why = '이름 일부가 같아요';
+        if (why) item.cands.push({ text: cn, n: total(m), why, optOk: m.has(seOptKey(hp)) });
+      });
+    }
+    item.cands.sort((a, b) => b.n - a.n);
+    (item.cands.length ? need : rest).push(item);
+  });
+  return { need: need.reverse(), rest: rest.reverse() };
+}
+
 /* ── 분류 (원본 run()의 계산 부분 그대로) — 글자만 받아 결과를 돌려준다. histTxt = null 이면 이력 없이 ── */
 function seCompute(csvTxt, htmlTxt, histTxt) {
   const historyData = histTxt != null ? seParseHistoryCsv(histTxt) : {};
@@ -5446,6 +5506,7 @@ function seCompute(csvTxt, htmlTxt, histTxt) {
     histCount: histKeys.length,
     histLatest: histKeys.map(k => historyData[k].notifiedAt).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v)).sort().pop() || '',
     lateYear: [...caseA, ...caseD].some(o => o.maxDate.getFullYear() > SE_HOLIDAY_LAST_YEAR),
+    unmatched: seUnmatched(rows, cm, htmlItems),   // 주문과 안 맞은 출고예정일 줄(알림만)
   };
   return { A: caseA, B: caseB, C: caseC, D: caseD, historyData, hadHist: histTxt != null, today, stat };
 }
@@ -5628,6 +5689,31 @@ function seNote(kind, html) {
   const c = kind === 'warn' ? ['#fef2f2', '#fca5a5', '#991b1b'] : kind === 'amber' ? ['#fffbeb', '#fcd34d', '#92400e'] : ['#f8f9ff', '#e0e7ff', '#4b5563'];
   return `<div style="background:${c[0]};border:1.5px solid ${c[1]};color:${c[2]};border-radius:10px;padding:9px 13px;font-size:.8rem;margin-bottom:8px;line-height:1.65;">${html}</div>`;
 }
+// '주문과 안 맞은 출고예정일 줄' 알림 — 확인이 필요한 줄(비슷한 주문이 있음)은 상자로 펼쳐 보이고, 주문이 없는 것으로 보이는 줄은 접어 둔다(날마다 몇 줄씩 있는 것이 보통)
+function seUnmatchedHtml(u) {
+  if (!u || (!u.need.length && !u.rest.length)) return '';
+  const cell = 'padding:6px 8px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;';
+  // 빈칸이 두 개 이상 이어진 자리는 화면에서 한 칸으로 보여 차이를 알 수 없다 → 노란 바탕으로 표시(가장 흔한 원인)
+  const show = v => escHtml(v).replace(/ {2,}/g, m => `<span style="background:#fde68a;white-space:pre;border-radius:3px;" title="빈칸 ${m.length}개">${m}</span>`);
+  const row = x => `<b>${show(x.name)}</b><div style="color:#6b7280;">옵션 ${show(x.opt)} · 출고예정일 ${escHtml(x.date)}</div>`;
+  let out = '';
+  if (u.need.length) {
+    const lines = u.need.reduce((a, x) => a + x.cands.reduce((b, c) => b + c.n, 0), 0);
+    out += seNote('warn', `<b><i class="fa-solid fa-triangle-exclamation"></i> 주문과 안 맞은 출고예정일 줄 — 확인이 필요한 줄 ${fmt(u.need.length)}개</b><br>
+      출고예정일 표의 상품명·옵션은 주문 CSV와 <b>글자가 똑같아야</b> 맞아요. 아래 줄은 주문 쪽에 글자가 조금 다른 것이 있어서(주문 품목 약 ${fmt(lines)}줄) 지금은 <b>문자 대상과 일괄변경 파일에서 빠져 있어요</b>. 같은 상품·옵션이 맞다면 출고예정일 표의 글자를 주문 쪽과 똑같이 고친 뒤 다시 올려 주세요. <span style="background:#fde68a;border-radius:3px;padding:0 3px;">노란 바탕</span>은 빈칸이 두 개 이상 이어진 자리예요.
+      <div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;font-size:.76rem;border-collapse:collapse;background:rgba(255,255,255,.6);border-radius:8px;"><thead><tr><th style="${cell}border-top:0;">출고예정일 표에 적힌 것</th><th style="${cell}border-top:0;">주문 CSV에 있는 비슷한 것</th></tr></thead><tbody>${u.need.map(x => `<tr><td style="${cell}">${row(x)}</td><td style="${cell}">${x.cands.slice(0, 4).map(c => `<div>${x.kind === 'opt' ? '옵션 ' : ''}<b>${show(c.text)}</b> <span style="color:#6b7280;">· 주문 품목 ${fmt(c.n)}줄 · ${c.why}${x.kind === 'name' && !c.optOk ? ' · 옵션도 달라요' : ''}</span></div>`).join('')}${x.cands.length > 4 ? `<div style="color:#6b7280;">외 ${fmt(x.cands.length - 4)}개</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`);
+  }
+  if (u.rest.length) {
+    const noName = u.rest.filter(x => x.kind === 'name'), noOpt = u.rest.filter(x => x.kind === 'opt');
+    const li = x => `<div style="padding:4px 0;border-top:1px solid #f3f4f6;">${row(x)}${x.others && x.others.length ? `<div style="color:#9ca3af;">이 상품의 주문 옵션: ${x.others.map(o => `${escHtml(o.text)}(${fmt(o.n)})`).join(' · ')}</div>` : ''}</div>`;
+    out += `<details style="font-size:.76rem;color:#6b7280;margin-bottom:8px;"><summary style="cursor:pointer;">주문이 없는 것으로 보이는 출고예정일 줄 ${fmt(u.rest.length)}개 — 주문 CSV에 그 상품이 없음 ${fmt(noName.length)} · 그 옵션 주문이 없음 ${fmt(noOpt.length)}${u.need.length ? '' : ' (글자가 조금 달라 빠진 줄은 없어요)'}</summary>
+      <div style="margin-top:6px;line-height:1.6;color:#4b5563;">
+        ${noName.length ? `<div style="font-weight:700;margin-top:4px;">주문 CSV에 그 상품명이 없는 줄 ${fmt(noName.length)}개 <span style="font-weight:500;color:#6b7280;">— 주문이 없거나, 쇼핑몰(카페24) 상품명과 전혀 다르게 적힌 경우예요. 주문이 있을 상품이 여기 보이면 이름을 확인해 주세요.</span></div>${noName.map(li).join('')}` : ''}
+        ${noOpt.length ? `<div style="font-weight:700;margin-top:8px;">상품은 있는데 그 옵션 주문이 없는 줄 ${fmt(noOpt.length)}개</div>${noOpt.map(li).join('')}` : ''}
+      </div></details>`;
+  }
+  return out;
+}
 function seResultsPaint() {
   const box = $('se-results'), r = seState.res; if (!box) return;
   box.style.display = r ? '' : 'none'; if (!r) return;
@@ -5639,6 +5725,7 @@ function seResultsPaint() {
   if (old) notes.push(seNote('amber', `<b>이력 파일이 ${escHtml(old)}에 저장한 파일이에요.</b> 그 뒤에 [아이센드 발송용 받기]로 저장한 더 새 이력 파일이 있다면 그 파일을 올려 주세요 — 옛 이력을 쓰면 그 뒤에 안내한 주문에 문자가 한 번 더 갈 수 있어요. (그 뒤로 받은 적이 없다면 그대로 진행하면 돼요.)`));
   if (!r.hadHist) notes.push(seNote('amber', `<b>이력 파일 없이 분석했어요</b> — 맞는 주문을 모두 처음 안내하는 것으로 봤어요. [아이센드 발송용 받기]를 누르면 엑셀 2개와 함께 이력 파일이 저장되니, 내일은 그 이력 파일을 같이 올려 주세요.`));
   if (s.lateYear) notes.push(seNote('amber', `<b>${SE_HOLIDAY_LAST_YEAR + 1}년 공휴일은 목록에 아직 없어요.</b> ${SE_HOLIDAY_LAST_YEAR + 1}년 날짜는 주말만 빼고 영업일을 셌어요 — 관리자에게 공휴일 추가를 요청해 주세요.`));
+  if (s.htmlRows) notes.push(seUnmatchedHtml(s.unmatched));
   const col = k => s.cols[k] == null ? '<span style="color:#dc2626;">못 찾음</span>' : `‘${escHtml(s.cols[k])}’`;
   notes.push(`<details style="font-size:.76rem;color:#6b7280;margin-bottom:10px;"><summary style="cursor:pointer;">읽은 내용 자세히 — 주문 CSV ${fmt(s.csvRows)}줄 · 출고예정일 ${fmt(s.htmlRows)}줄(날짜 있는 줄 ${fmt(s.htmlDated)}) · 맞은 품목 ${fmt(s.matched)}개(주문 ${fmt(s.orders)}건)${r.hadHist ? ` · 이력 ${fmt(s.histCount)}건${s.histLatest ? `(가장 최근 안내일 ${escHtml(s.histLatest)})` : ''}` : ''}${s.todayOut ? ` · 발송예정일이 오늘이라 뺀 주문 ${fmt(s.todayOut)}건` : ''}</summary>
     <div style="margin-top:6px;line-height:1.7;">주문 CSV에서 읽은 칸 — 주문번호 ${col('ordNo')} · 품목별 주문번호 ${col('itemNo')} · 상품명 ${col('name')} · 옵션 ${col('opt')} · 휴대전화 ${col('phone')} · 고객명 ${col('cust')}<br>출고예정일에 날짜가 없거나 '다음주·미정·추후·협의'로 적힌 상품은 대상에서 빠져요.</div></details>`);
